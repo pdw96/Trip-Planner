@@ -230,7 +230,9 @@ await pool(COUNTRY_CODES, async (code) => {
     return;
   }
   countryIdOf.set(code, id);
-  addRow([id, "country", code, names.of(code) ?? code, null], `나라 ${code}`);
+  // 한국은 화면 문구("한국 · 지역 모름")에 맞춰 짧게 쓴다(Intl 은 "대한민국").
+  const name = code === "KR" ? "한국" : (names.of(code) ?? code);
+  addRow([id, "country", code, name, null], `나라 ${code}`);
 });
 console.error(`나라 ${countryIdOf.size}/${COUNTRY_CODES.length}`);
 
@@ -255,7 +257,12 @@ await pool(neRows, async (p) => {
 for (const [regionId, list] of groups) {
   const codes = new Set(list.map((x) => x.p.iso_a2));
   const countryIds = new Set(list.map((x) => x.countryId).filter(Boolean));
-  const { p } = list[0];
+  // 여러 줄이면 광역 단위(County·Region·Province 등) 줄을 시 줄보다 앞세운다. 주요 나라는 manual-names.json 이 정한다.
+  const admin = (x) =>
+    /county|region|province|state|prefecture|department|governorate|district/i.test(
+      x.p.type_en ?? "",
+    ) && !/urban|city|municipal/i.test(x.p.type_en ?? "");
+  const { p } = list.find(admin) ?? list[0];
   const countryId = [...countryIds][0] ?? countryIdOf.get(p.iso_a2) ?? null;
   const country = countryId ? rows.get(countryId) : null;
   if (!country) {
@@ -263,7 +270,7 @@ for (const [regionId, list] of groups) {
     continue;
   }
   let name = p.name_ko || p.name_en || p.name;
-  if (list.length > 1) {
+  if (list.length > 1 && !manual[regionId]) {
     review.push(
       `여러 NE 줄 → 한 도 ${regionId} [${country[2]}] ${list.length}줄: ${list
         .map((x) => x.p.name_ko || x.p.name)
@@ -343,12 +350,25 @@ const header = `// 지역 표(#133): Google 지역 Place ID → [종류, 나라 
 // - 해외 광역 지역: Natural Earth admin-1 (nvkelso/natural-earth-vector 5.2.0-pre, ${today} 받음), 퍼블릭 도메인.
 // - 한국 시도·시군: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 vuski/admdongkor ver20261001 (${today} 받음), CC BY 4.0.
 // - 나라 이름: Intl.DisplayNames("ko").
-import type { RegionRow } from "./regions.ts";
+// 한 줄 = 지역 ID, 종류, 나라 코드, 이름, 위 지역 ID(없으면 빈칸)를 탭으로 나눈 것.
+import type { RegionKind, RegionRow } from "./regions.ts";
 
-export const REGION_ROWS: readonly RegionRow[] = [
-${sorted.map((r) => `  ${JSON.stringify(r)},`).join("\n")}
-];
+const DATA = \`
+${sorted.map((r) => r.map((v) => v ?? "").join("\t")).join("\n")}
+\`;
+
+export const REGION_ROWS: readonly RegionRow[] = DATA.trim()
+  .split("\\n")
+  .map((line) => {
+    const [id, kind, countryCode, name, parentId] = line.split("\\t");
+    return [id, kind as RegionKind, countryCode, name, parentId || null];
+  });
 `;
+for (const r of sorted) {
+  if (r.some((v) => typeof v === "string" && /[\t\n`$\\]/.test(v))) {
+    throw new Error(`표에 쓸 수 없는 글자: ${JSON.stringify(r)}`);
+  }
+}
 writeFileSync(args.out, header);
 writeFileSync(args.review, `${review.join("\n")}\n`);
 console.error(`줄 ${sorted.length}, 검토 ${review.length}, 호출 ${calls}`);
