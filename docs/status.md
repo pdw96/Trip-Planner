@@ -1,6 +1,6 @@
 # 지금 상태
 
-2026-11-26 기준. 새 세션은 이 파일부터 읽는다. 무엇을 적고 무엇을 적지 않는지는 `CLAUDE.md` '작업 흐름'(끝난 기록은 PR·git 이 맡는다, #108).
+2026-12-01 기준. 새 세션은 이 파일부터 읽는다. 무엇을 적고 무엇을 적지 않는지는 `CLAUDE.md` '작업 흐름'(끝난 기록은 PR·git 이 맡는다, #108).
 
 ## 다음 할 일
 
@@ -8,7 +8,7 @@
 
 - #23·#24 는 노선도 틀(#53)에 맞춰 넣는다.
 - #104 함께하는 사람 권한 나누기(보기만 / 고치기). 권한 칸을 더하면 옛 배포로 되돌릴 때 "보기만" 이 풀리므로 롤백 금지선 후보(#107 규칙으로 판정). #103 이 만든 `editableTrips`(모두의 것 쓰기)·기록의 "내 것만" 조건과 같은 자리에 권한 조건을 건다. 보기만인 사람도 "내 것"(나만 일정, 내 돈)은 쓸 수 있어야 하는지 정한다
-- #122 다음(사용자와 정한 순서): #126 추억의 다녀온 곳 지도 → #127 추억의 내가 쓴 돈. #128 홈만의 기능(피드·자랑하기 등)은 무엇을 누구에게 보일지부터 정한다. 홈은 칸을 쌓는 구조(`src/app/(tabs)/page.tsx` 의 `HomeScreen`)라 칸 하나로 더한다
+- #126 을 나눈 순서(2026-11-30): #133 장소 지역 저장(끝) → **#134 새 여행 양식·나라·지역 한 줄** → #126 다녀온 곳 지도 → #135 나라·지역으로 고르기. 지역은 장소의 Google 지역 Place ID 와 우리 표로 읽는다('알아 둘 것' 지역). #134 를 시작하기 전에 운영 장소의 지역이 채워졌는지 DB 로 본다(여행을 열어야 채워진다, #117). 그다음 #127 추억의 내가 쓴 돈. #128 홈만의 기능(피드·자랑하기 등)은 무엇을 누구에게 보일지부터 정한다. 홈은 칸을 쌓는 구조(`src/app/(tabs)/page.tsx` 의 `HomeScreen`)라 칸 하나로 더한다
 - #121 따로 만든 여행을 함께 가는 여행에 합치기
 - 기능: #109 네이버 길찾기 바로 열기 — #36 을 부산 여행에서 써 본 뒤 한 번 더 누르는 게 불편하면 한다
 - 개선: #23 달력 키보드 이동, #24 자잘한 개선 모음, #120 남은 지적 모음(PR 리뷰에서 고치지 않은 것)
@@ -107,8 +107,8 @@
 - **Vercel 무료 한도**: 계정 전체(job-hunter·erp 포함) 하루 배포 100회(`api-deployments-free-per-day`). 걸리면 상태가 실패로 뜨고 24시간 뒤 풀린다. 코드 문제가 아니다. `vercel.json`(#29)이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 같은 커밋을 다시 배포(Redeploy, 예: 환경 변수를 바꾼 뒤)하면 빌드한다(전에는 "바뀐 것 없음"으로 취소됐다). 그래서 PR 에는 Vercel 미리보기 링크·상태가 없고, `next build` 는 CI `check` 가 가짜 환경 변수로 확인한다.
 - **Google 지도 플랫폼(#13)**:
   - 키: 서버 키 `GOOGLE_MAPS_SERVER_KEY`(Routes·Places (New), 서버에서만, 머리글 `X-Goog-Api-Key`), 브라우저 키 `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`(웹사이트 제한, 운영·개발 따로), 지도 ID `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID`(Advanced Marker 에 필요, 없으면 "지도를 쓸 수 없어요"). 프로젝트 하루 할당량(2026-11-19 콘솔 확인): 지도 로드 300(사용자가 줄임). Places (New) 는 Google 기본값 그대로 — 자동완성(`AutocompletePlacesRequest`) 175,000, 장소 정보(`GetPlaceRequest`) 125,000. 전에 적었던 "Places 300"은 실제로 걸려 있지 않았다. 비용 상한을 원하면 사용자가 콘솔에서 두 줄을 낮춘다(제안: GetPlace 300, 자동완성 2,000–3,000). 사용량 그래프는 몇 분 늦게 반영된다.
-  - 클라우드 세션: 서버 키는 환경 Network secret 으로 프록시가 `routes.googleapis.com`·`places.googleapis.com` 요청에 넣는다(브라우저의 장소 자동완성 요청에도 넣으므로 운영 브라우저 키 제한은 여기서 드러나지 않는다). 환경 변수 `GOOGLE_MAPS_SERVER_KEY=injected-by-proxy`, 허용 호스트 `maps.googleapis.com`·`maps.gstatic.com`. Node 의 fetch 가 프록시를 쓰려면 `NODE_USE_ENV_PROXY=1` 로 `npm run dev` 를 띄운다.
-  - 약관: DB 에 저장하는 Google 값은 `google_place_id`(무기한)와 좌표(30일마다 갱신, 실패하면 비움)뿐. 경로 정보·이름·주소·나라·시간대는 저장하지 않는다(설계 §3.2). 장소 이름은 사용자가 확인한 이름표(`label`).
+  - 클라우드 세션: 서버 키는 환경 Network secret 으로 프록시가 `routes.googleapis.com`·`places.googleapis.com`·`geocode.googleapis.com` 요청에 넣는다(브라우저의 장소 자동완성 요청에도 넣으므로 운영 브라우저 키 제한은 여기서 드러나지 않는다). 환경 변수 `GOOGLE_MAPS_SERVER_KEY=injected-by-proxy`, 허용 호스트 `maps.googleapis.com`·`maps.gstatic.com`. Node 의 fetch 가 프록시를 쓰려면 `NODE_USE_ENV_PROXY=1` 로 `npm run dev` 를 띄운다(스크립트·tsx 하네스도 같다. 빠뜨리면 Google 이 403/400 키 오류를 준다).
+  - 약관: DB 에 저장하는 Google 값은 `google_place_id`·지역 Place ID 셋(무기한, #133)과 좌표(30일마다 갱신, 실패하면 비움)뿐. 경로 정보·이름·주소·나라·시간대는 저장하지 않는다(설계 §3.2). 장소 이름은 사용자가 확인한 이름표(`label`).
   - Routes API: 한국은 대중교통만(도보·자동차 빈 응답), 일본은 대중교통이 오지 않는다. 과거 시각은 받고 약 100일 뒤부터 빈 응답 → 요청 시각 상한 90일. Places Details 는 풀 수 없는 id 에 400 `INVALID_ARGUMENT`.
   - 하루 동선은 Server Action 이 아니라 Route Handler(`GET /trips/[id]/day-route?date=`)로 받는다. Next 는 Server Action 을 하나씩 돌려, 느린 Google 호출 동안 다른 저장이 기다렸다(#31 브라우저 확인).
 - **Google 장소 검색칸(#35)**: '가 볼 곳'과 일정 장소 칸이 `google-place-search.tsx` 를 같이 쓴다. 일정 칸도 `APIProvider` 로 감싼다(지도 칸과 같은 `apiKey`·`language` 여야 한다. 스크립트는 페이지에 한 번만 불러온다). 휴대폰 너비에서는 Google 이 전체 화면 고르기로 연다. Playwright 로는 `gmp-place-autocomplete` 를 클릭하고 글자를 친 뒤 ArrowDown·Enter 로 고른다.
@@ -130,4 +130,11 @@
 - **나라·지명(#100)**: 지명 표를 다시 만들려면 `cities15000.zip` 을 받아(`download.geonames.org`, 이 환경의 허용 호스트에 있음) `node scripts/build-place-names.mjs <txt>` 뒤 `npx biome format --write src/lib/place-names.ts`. 한 글자 이름·흔한 낱말("나라")은 스크립트가 버리고, GeoNames 에 없는 여행지·흔한 나라 이름(호주·터키·한국)은 스크립트의 `EXTRA` 에 더한다. 출처 표기는 나라 칸 아래.
 - **React 양식 reset 과 제어 select(#100)**: `useActionState` 양식은 action 이 끝난 뒤(다시 그린 다음) React 가 `form.reset()` 한다. 제어 `<select value>` 는 첫 항목으로 돌아가고 React 가 다시 맞추지 않아, 검증 오류 뒤 다시 저장하면 그 값이 빠진다. `country-field.tsx` 처럼 form 의 `reset` 이벤트 뒤(microtask) 값을 되돌린다. 예산 설정 양식(`budget-forms.tsx`)의 select 들도 같을 수 있다(확인 안 함, PR #112 남은 지적).
 - **공휴일**: Vercel 환경 변수 `DATA_GO_KR_SERVICE_KEY`(Production·Preview). 이 세션에서는 `apis.data.go.kr` 접속이 막혀 있다. 실패하면 Vercel 로그에 `[holidays]` 한 줄(키는 가림)이 남는다.
+- **장소 지역(#133)**:
+  - 저장: `places` 의 `country_place_id`·`region_place_id`·`city_place_id`(Google 지역 Place ID), `region_source`('google'/'user'), `region_checked_at`. 이름은 저장하지 않고 `src/lib/region-lookup.ts`(서버 전용)가 표 `src/lib/region-table.ts` 로 만든다(`placeRegionLabel`). 순수 규칙은 `region-ids.ts`(응답에서 ID 꺼내기·다시 묻기·주변 점)와 `regions.ts`(이름·고르기·검증).
+  - 받기: Geocoding API **v4** 역지오코딩(`geocode.googleapis.com/v4/geocode/location`, 머리글 키, 필드 마스크 `results.placeId,results.types`). v3 웹 서비스는 키를 `key` 쿼리로만 받아 쓰지 않는다. 해안 끝 장소는 나라만 와서 약 300m 주변 네 점을 한꺼번에 묻는다. 프로젝트 한도는 분당 1,500건이지만 한꺼번에 몰리면 일부가 429 라 자동 채우기는 동시 3건·429 한 번 다시.
+  - 채우기: 넣을 때(두 경로) + 여행 화면 지도 칸 로더의 `after()`(한 번 방문에 20곳). 사용자가 고른 행(`region_source='user'`)은 자동으로 쓰지 않는다.
+  - 표 다시 만들기: `scripts/region-table/build.mjs`(파일 머리에 실행법). Natural Earth admin-1 GeoJSON 과 admdongkor `ver20261001` GeoJSON 을 `raw.githubusercontent.com` 에서 받아 scratchpad 에 두고 `NODE_USE_ENV_PROXY=1` 로 돌린다(약 3,400번 호출, 응답은 `--cache` 폴더에 캐시). 결과는 탭으로 나눈 템플릿 문자열이라 Biome 이 다시 쓰지 않는다. Google 도 하나에 여러 줄이 걸린 나라는 `manual-names.json` 에 이름을 적는다. 표에 없는 ID 는 Vercel 로그 `[regions] 표에 없는 ID: <종류> <ID>` 로 보인다(행정구역 개편·새 지역 신호).
+  - Google 단위는 ISO·행안부를 그대로 따르지 않는다(2026-12-01: 전북은 "전북특별자치도", 광주·전남 통합과 영종구는 아직 반영 안 됨, 군위는 Geocoding 이 경상북도). 이름은 표가 정하고 구조는 Google 을 따른다.
+  - 마이그레이션 전 화면 확인: 운영 DB 에 새 칸이 없으면 로그인한 화면을 띄울 수 없어 '#97 DB 없이 화면 확인' 방식으로 실제 `fetchRegionIds` 결과를 임시 라우트에 그려 봤다.
 - **낡은 `node_modules`(#91)**: 클라우드 컨테이너의 `node_modules` 가 lock 보다 낡을 수 있다. lint 가 `biome.json` 을 못 읽는 등 설정 오류가 나면 `npm ci`.
