@@ -159,7 +159,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA stats GRANT SELECT ON T
   - 기록: 해결한 뒤 열린 '원본 조회 기록' 이슈(없으면 만든다)에 댓글을 남긴다. 적는 것: 날짜, 사유(문의 / 장애), 조회한 테이블과 칸 종류와 줄 수, 자유 입력 칸을 봤다면 봤다는 사실, 조치(PR 링크 또는 "데이터 수정 없음, 답변만"). **적지 않는 것: 회원 내용, 문의 원문, 이름·이메일, 여행·회원 id.** 저장소가 공개라서다.
   - 대화에 원본을 옮겨 적는 것은 해결에 필요한 만큼만 한다(결과를 통째로 출력하지 않는다).
   - 예외 조회 접속(제 판단): Neon MCP `run_sql`(읽기 전용 설정)로 한다. 실수로 데이터를 바꿀 수 없다. `PROD_DATABASE_URL` 은 마이그레이션 전용으로 남긴다.
-  - 프로덕션 데이터 직접 수정: (사용자 답을 받아 채운다, §8)
+  - 프로덕션 데이터 직접 수정(사용자 결정 2026-12-01): 문의 해결에 필요하면 한다. **고치기 직전에 쉬운 말로 운영자 확인을 받는다**("그 여행의 지출 1줄 금액을 바꿉니다"). SQL 이 아니라 어느 건의 무엇을 어떻게 바꾸는지를 알린다. 읽기는 확인 없이 하지만 쓰기는 되돌리기 어렵고 남의 데이터까지 건드릴 수 있어서다. 수정은 Neon MCP 가 읽기 전용이라 `PROD_DATABASE_URL` 로 하는 node 스크립트로 하고, 바꾸기 전 값을 대화에 남겨 되돌릴 수 있게 한다. 기록의 조치 칸에 "데이터 수정: 지출 1줄"처럼 적는다.
 - 통계 뷰만 바꾸는 마이그레이션의 `DROP VIEW`(`stats` 스키마)는 데이터가 사라지지 않으니 '파괴적 마이그레이션(PR 전 멈추고 보고)'에 넣지 않는다고 적는다(제 판단). `human-approved` 는 그대로 필요하다.
 - 작업 흐름의 마이그레이션 PR: PR 을 열기 전 `db:migrate:dev` 로 개발 브랜치에 먼저 적용해 확인한다. 프로덕션 적용은 지금처럼 `human-approved` 뒤 `npm run db:migrate`(실행 직전 사람 확인).
 
@@ -175,11 +175,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA stats GRANT SELECT ON T
 
 1. 구현 PR(뷰 마이그레이션, `drizzle.config.ts`, `stats` 스크립트, `.env.example`, `CLAUDE.md`, `docs/status.md`). 마이그레이션 PR 이라 자동 머지를 켜지 않는다.
 2. **사용자: Neon 콘솔에서 schema-only 브랜치 `dev` 를 만든다.** 사용자가 클라우드 환경에 `PROD_DATABASE_URL`(지금 `DATABASE_URL` 값)을 더하고, `DATABASE_URL` 을 `dev` 접속 문자열로 바꾼다. 세션을 다시 열어야 환경 변수가 들어온다. 그 전까지 이 세션은 `DATABASE_URL` 이 프로덕션이니, 단계 3 의 개발 브랜치 작업은 새 변수가 들어온 뒤에 한다.
-   - 이 순서 문제를 피하는 방법(제안): 이 단계를 구현 PR 보다 먼저 하고 새 세션에서 구현한다. 그러면 처음부터 개발 브랜치로 시험할 수 있다.
+   - **이 단계를 구현보다 먼저 한다(2026-12-01 정함).** 설계 세션에서 브랜치를 만들고 환경 변수를 바꾼 뒤, 새 세션에서 구현한다. 처음부터 개발 브랜치로 시험할 수 있다.
 3. Claude: 개발 브랜치에 적용 기록을 복사하고(§5.2) `db:migrate:dev` 로 뷰를 적용한다. **사용자: 개발 브랜치에서 §5.3 SQL 을 실행한다.** Claude: `npm run stats` 와 권한 검증을 개발 브랜치로 먼저 해 본다(이때는 `STATS_DATABASE_URL` 을 개발 브랜치 쪽으로 임시로 두거나 스크립트에 대상 인자를 둔다. 빌더가 정한다).
 4. 리뷰 → **사용자: `human-approved`** → Claude: `npm run db:migrate`(프로덕션, 실행 직전 확인).
 5. **사용자: 프로덕션에서 §5.3 SQL 을 실행하고 `STATS_DATABASE_URL` 을 넣는다.** Claude: 권한 검증(§5.3) → 자동 머지.
 6. 배포 확인 뒤 `docs/status.md` 정리, 이슈 닫기.
+
+### 진행 상황 (설계 세션, 2026-12-01)
+
+- 단계 2 의 브랜치: 사용자가 `dev`(`br-wispy-wind-a1ctnjmj`, 접속 호스트 `ep-floral-tooth-a1iadxpy-pooler…`, schema-only, 자동 삭제 없음)를 만들었다. `public` 구조는 `main` 과 같고(`compare_database_schema`, 차이는 쓰지 않는 Neon Auth 스키마 `neon_auth` 의 소유자 표기뿐, 프로덕션의 `neon_auth` 테이블도 0줄), 회원 데이터 0줄.
+- 적용 기록: 프로덕션의 `drizzle.__drizzle_migrations` 13줄(0000–0012, 해시·시각)을 `dev` 에 넣고 시퀀스를 13 으로 맞췄다. `drizzle-kit migrate` 를 `dev` 로 돌려 아무것도 다시 적용하지 않는 것을 확인했다. `neondb_owner` 비밀번호는 `dev` 에서도 같다(프로덕션 접속 정보에서 호스트만 바꿔 붙었다).
+- 남은 것: 사용자가 클라우드 환경에 `PROD_DATABASE_URL` 을 더하고 `DATABASE_URL` 을 `dev` 로 바꾼다. 그 뒤 새 세션에서 구현한다.
 
 ### 옛 코드와 새 DB (PR 본문에 옮긴다)
 
@@ -199,5 +205,4 @@ ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA stats GRANT SELECT ON T
 
 (빌더 확인에서 나온 것. 답을 받으면 해당 절에 옮기고 이 절을 지운다.)
 
-1. 문의 해결을 위한 프로덕션 데이터 직접 수정을 허용할지, 한다면 직전 확인을 받을지.
-2. 개발 브랜치를 구현보다 먼저 만들지(§6 단계 2).
+없음. 데이터 직접 수정은 §5.6, 개발 브랜치 순서는 §6 에 반영했다.
