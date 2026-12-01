@@ -184,14 +184,15 @@ export async function fetchRegionIds(coords: LatLng): Promise<FetchedRegion> {
   if (!key) return failed;
   const first = await askRegion(key, coords);
   if (first === null) return failed;
-  // 해안 끝 장소는 나라만 온다. 주변 점(약 300m)을 차례로 물어 처음 나온 도를 쓴다(NEARBY_OFFSETS).
-  // 주변 점 묻기가 실패해도 첫 답(나라만)으로 저장한다.
+  // 해안 끝 장소는 나라만 온다. 주변 점(약 300m) 넷을 한꺼번에 물어 순서(북·서·남·동)대로 처음 나온 도를 쓴다
+  // (NEARBY_OFFSETS). 장소 넣기가 기다리는 시간은 한 번 묻는 것과 같다. 주변 점 묻기가 실패해도 첫 답(나라만)으로 저장한다.
   if (first.regionPlaceId === null && first.countryPlaceId !== null) {
-    for (const [dLat, dLng] of NEARBY_OFFSETS) {
-      const nearby = await askRegion(key, {
-        lat: coords.lat + dLat,
-        lng: coords.lng + dLng,
-      });
+    const answers = await Promise.all(
+      NEARBY_OFFSETS.map(([dLat, dLng]) =>
+        askRegion(key, { lat: coords.lat + dLat, lng: coords.lng + dLng }),
+      ),
+    );
+    for (const nearby of answers) {
       const merged = nearby ? withNearbyRegion(first, nearby) : null;
       if (merged) return { ids: merged, checked: true };
     }

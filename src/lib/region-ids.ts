@@ -28,7 +28,8 @@ export const NEARBY_OFFSETS: readonly (readonly [number, number])[] = [
 ];
 
 // 주변 점 묻기를 넣기 전에 "나라만" 받은 행은 한 번 다시 묻는다.
-export const NEARBY_SINCE = new Date("2026-12-01T12:00:00Z");
+// 배포 시각보다 넉넉히 뒤로 둔다(그 사이 새 방식으로 나라만 받은 행은 한 번 더 묻게 될 뿐이다).
+export const NEARBY_SINCE = new Date("2026-12-02T00:00:00Z");
 
 // 주변 점의 답에 도가 있고 나라가 같으면, 나라는 원래 답, 도·시군은 주변 점의 것을 쓴다. 아니면 null.
 export function withNearbyRegion(
@@ -119,7 +120,6 @@ export function needsRegionCheck(
     return true;
   }
   if (p.regionSource !== null) return false;
-  if (p.lat === null || p.lng === null) return false;
   if (p.regionCheckedAt === null) return true;
   return (
     p.countryPlaceId === null &&
