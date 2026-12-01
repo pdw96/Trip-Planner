@@ -42,7 +42,7 @@ async function geocode(path, params = {}) {
   const url = `${BASE}/${path}?${new URLSearchParams(params)}`;
   const file = join(
     args.cache,
-    `${createHash("sha1").update(url).digest("hex")}.json`,
+    `${createHash("sha256").update(url).digest("hex")}.json`,
   );
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
   for (let attempt = 0; attempt < 4; attempt++) {
