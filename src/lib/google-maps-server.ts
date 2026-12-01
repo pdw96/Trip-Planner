@@ -179,17 +179,20 @@ export async function fetchRegionIds(coords: LatLng): Promise<FetchedRegion> {
   const failed: FetchedRegion = { ids: EMPTY_REGION_IDS, checked: false };
   const key = serverKey();
   if (!key) return failed;
-  const res = await call(
-    "geocoding",
-    "region",
-    key,
-    `${GEOCODE_URL}?${new URLSearchParams({
-      "location.latitude": String(coords.lat),
-      "location.longitude": String(coords.lng),
-    })}`,
-    "results.placeId,results.types",
-    { method: "GET" },
-  );
+  const url = `${GEOCODE_URL}?${new URLSearchParams({
+    "location.latitude": String(coords.lat),
+    "location.longitude": String(coords.lng),
+  })}`;
+  const ask = () =>
+    call("geocoding", "region", key, url, "results.placeId,results.types", {
+      method: "GET",
+    });
+  let res = await ask();
+  // 분당 한도에 순간적으로 걸리면(429) 잠깐 쉬고 한 번만 다시 묻는다.
+  if (res && !res.ok && res.status === 429) {
+    await new Promise((r) => setTimeout(r, 800));
+    res = await ask();
+  }
   if (!res?.ok) return failed;
   const picked = pickRegionIds(res.body, regionIsMetroCounty);
   if (!picked.ok) {

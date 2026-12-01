@@ -26,10 +26,19 @@ const ids = (countryPlaceId, regionPlaceId, cityPlaceId) => ({
 });
 
 test("labels overseas places with country and region only", () => {
+  // 해외 시군은 표에 일부러 넣지 않으므로 "표에 없는 ID" 로 세지 않는다.
   assert.deepEqual(regionLabel(index, ids("JP", "JP_FK", "X")), {
     countryCode: "JP",
     label: "일본 · 후쿠오카현",
-    unknownIds: ["X"],
+    unknownIds: [],
+  });
+});
+
+test("reports an unknown Korean city id", () => {
+  assert.deepEqual(regionLabel(index, ids("KR", "KR_GW", "NEWCITY")), {
+    countryCode: "KR",
+    label: "강원특별자치도",
+    unknownIds: ["NEWCITY"],
   });
 });
 

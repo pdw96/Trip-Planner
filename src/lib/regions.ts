@@ -67,14 +67,17 @@ export function regionLabel(
   index: RegionIndex,
   ids: RegionIds,
 ): { countryCode: string | null; label: string; unknownIds: string[] } {
-  const unknownIds = [ids.countryPlaceId, ids.regionPlaceId, ids.cityPlaceId]
-    .filter((id): id is string => id !== null && !index.byId.has(id))
-    .filter((id, i, all) => all.indexOf(id) === i);
   const region = entryOf(index, ids.regionPlaceId, ["region", "metro"]);
   const country =
     entryOf(index, ids.countryPlaceId, ["country"]) ??
     (region ? countryEntry(index, region.countryCode) : null);
   const countryCode = country?.countryCode ?? region?.countryCode ?? null;
+  // 해외 시군은 표에 일부러 넣지 않으므로 한국일 때만 시군 ID 를 "표에 없는 ID" 로 센다.
+  const checked = [ids.countryPlaceId, ids.regionPlaceId];
+  if (countryCode === "KR") checked.push(ids.cityPlaceId);
+  const unknownIds = checked
+    .filter((id): id is string => id !== null && !index.byId.has(id))
+    .filter((id, i, all) => all.indexOf(id) === i);
   if (!region) {
     // Google 에 도 단위가 없는 나라(싱가포르·모나코 등)는 나라 이름만 보인다.
     const hasRegions = country
