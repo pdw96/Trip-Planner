@@ -1,16 +1,36 @@
 import "server-only";
-import { and, asc, count, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { type Place, places, scheduleItems, trips } from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { PlaceCategory, PlaceInput } from "@/lib/place-input";
+import type { FetchedRegion, RegionIds } from "@/lib/region-ids";
 import { accessibleTrips, editableTrips } from "./trips";
 
 // 장소 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(schedule-items.ts 와 같은 방식).
 // neon-http 는 대화형 트랜잭션이 없으므로, 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다.
 
 type Coords = { lat: number; lng: number };
+
+// 새 장소에 넣는 지역 칸(#133). checked=false(일시적 실패)면 비워 두고 지도 칸 로더가 나중에 다시 묻는다.
+export function regionColumns(region: FetchedRegion) {
+  return region.checked
+    ? {
+        countryPlaceId: region.ids.countryPlaceId,
+        regionPlaceId: region.ids.regionPlaceId,
+        cityPlaceId: region.ids.cityPlaceId,
+        regionSource: "google" as const,
+        regionCheckedAt: new Date(),
+      }
+    : {
+        countryPlaceId: null,
+        regionPlaceId: null,
+        cityPlaceId: null,
+        regionSource: null,
+        regionCheckedAt: null,
+      };
+}
 
 const DUPLICATE_CONSTRAINT = "places_trip_google_place_idx";
 
@@ -125,6 +145,7 @@ export async function createPlace(
   tripId: string,
   input: PlaceInput,
   coords: Coords,
+  region: FetchedRegion,
 ): Promise<
   { ok: true; id: string } | { ok: false; reason: "not_found" | "duplicate" }
 > {
@@ -147,6 +168,7 @@ export async function createPlace(
         lat: coords.lat,
         lng: coords.lng,
         coordsFetchedAt: new Date(),
+        ...regionColumns(region),
       })
       .returning({ id: places.id });
     return { ok: true, id: row.id };
@@ -160,17 +182,38 @@ export async function createPlace(
 // 이름표가 바뀌면 같은 여행에서 이 장소에 이어진 일정의 place 글자도 새 이름표로 바꾼다.
 // 둘을 한 문(데이터를 바꾸는 CTE)으로 묶어, 장소 행이 바뀐 경우에만 일정 글자도 바뀐다. 두 쪽 모두 접근 조건을 건다.
 // 기록 여행(#103)에서는 장소가 사본이라 고치지 않는다(두 쪽 모두 editable 조건, 0행 → false).
+// region 이 있으면 사용자가 고른 지역으로 같은 UPDATE 에서 바꾼다(#133, 출처 'user' → 자동 채우기가 덮어쓰지 않음).
+// 지역 ID 가 표에 있고 서로 맞는지는 호출하는 쪽이 검증했다.
 export async function updatePlace(
   userId: string,
   tripId: string,
   placeId: string,
-  input: { label: string; category: PlaceCategory; memo: string | null },
+  input: {
+    label: string;
+    category: PlaceCategory;
+    memo: string | null;
+    region: RegionIds | null;
+  },
 ): Promise<boolean> {
   if (!validIds(tripId, placeId)) return false;
+  const regionSet = input.region
+    ? {
+        countryPlaceId: input.region.countryPlaceId,
+        regionPlaceId: input.region.regionPlaceId,
+        cityPlaceId: input.region.cityPlaceId,
+        regionSource: "user",
+        regionCheckedAt: new Date(),
+      }
+    : {};
   const updatedPlace = db.$with("updated_place").as(
     db
       .update(places)
-      .set({ label: input.label, category: input.category, memo: input.memo })
+      .set({
+        label: input.label,
+        category: input.category,
+        memo: input.memo,
+        ...regionSet,
+      })
       .where(editablePlaceCondition(userId, tripId, placeId))
       .returning({ id: places.id }),
   );
@@ -210,6 +253,36 @@ export async function deletePlace(
     .where(editablePlaceCondition(userId, tripId, placeId))
     .returning({ id: places.id });
   return rows.length > 0;
+}
+
+// 지역 자동 채우기(#133, 지도 칸 로더). 좌표 갱신과 같은 조건(접근 가능한 여행, 시스템 동작)에
+// 사용자가 고른 행은 건드리지 않는 조건을 더한다. checked=false(일시적 실패)면 지역은 그대로 두고 물은 시각만 쓴다(하루 뒤 다시).
+export async function setPlaceRegion(
+  userId: string,
+  tripId: string,
+  placeId: string,
+  region: FetchedRegion,
+  checkedAt: Date,
+): Promise<void> {
+  if (!validIds(tripId, placeId)) return;
+  const set = region.checked
+    ? {
+        countryPlaceId: region.ids.countryPlaceId,
+        regionPlaceId: region.ids.regionPlaceId,
+        cityPlaceId: region.ids.cityPlaceId,
+        regionSource: "google",
+        regionCheckedAt: checkedAt,
+      }
+    : { regionCheckedAt: checkedAt };
+  await db
+    .update(places)
+    .set(set)
+    .where(
+      and(
+        placeCondition(userId, tripId, placeId),
+        sql`${places.regionSource} is distinct from 'user'`,
+      ),
+    );
 }
 
 // 30일 좌표 갱신용. 다른 쓰기와 같이 장소 id·여행 id·접근 가능한 여행을 한 조건으로 묶는다.

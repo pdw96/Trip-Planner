@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 import { isUuid } from "@/lib/ids";
+import type { FetchedRegion } from "@/lib/region-ids";
 import type { GooglePlacePick, ScheduleInput } from "@/lib/schedule-input";
 import type { OrderItem } from "@/lib/schedule-order";
 import { accessibleTrips, editableTrips, isRecordTripSql } from "./trips";
@@ -273,16 +274,25 @@ type Coords = { lat: number; lng: number };
 type GoogleScheduleInput = ScheduleInput & { google: GooglePlacePick };
 
 // t(여행 하나 또는 없음)에서 장소를 넣거나 이미 있는 것을 골라 chosen(id, label) 한 행으로.
+// 새 장소에는 지역 Place ID(#133)도 넣는다. 이미 있던 장소의 지역은 그대로다.
 function chosenPlaceCtes(
   tripRows: SQL,
   google: GooglePlacePick,
   coords: Coords,
+  region: FetchedRegion,
 ) {
+  const ids = region.checked
+    ? region.ids
+    : { countryPlaceId: null, regionPlaceId: null, cityPlaceId: null };
+  const source = region.checked ? "google" : null;
   return sql`t AS (${tripRows}),
     new_place AS (
-      INSERT INTO places (trip_id, google_place_id, label, category, memo, lat, lng, coords_fetched_at)
+      INSERT INTO places (trip_id, google_place_id, label, category, memo, lat, lng, coords_fetched_at,
+        country_place_id, region_place_id, city_place_id, region_source, region_checked_at)
       SELECT t.id, ${google.googlePlaceId}::text, ${google.label}::text, ${google.category}::text, NULL,
-        ${coords.lat}::double precision, ${coords.lng}::double precision, now()
+        ${coords.lat}::double precision, ${coords.lng}::double precision, now(),
+        ${ids.countryPlaceId}::text, ${ids.regionPlaceId}::text, ${ids.cityPlaceId}::text,
+        ${source}::text, CASE WHEN ${source}::text IS NULL THEN NULL ELSE now() END
       FROM t
       ON CONFLICT (trip_id, google_place_id) DO NOTHING
       RETURNING id, label
@@ -305,6 +315,7 @@ export async function createScheduleItemWithNewPlace(
   tripId: string,
   input: GoogleScheduleInput,
   coords: Coords,
+  region: FetchedRegion,
 ): Promise<string | null> {
   if (!validIds(tripId)) return null;
   const tripRows = db
@@ -319,7 +330,7 @@ export async function createScheduleItemWithNewPlace(
     )
     .getSQL();
   const result = await db.execute<{ id: string }>(sql`
-    WITH ${chosenPlaceCtes(tripRows, input.google, coords)}
+    WITH ${chosenPlaceCtes(tripRows, input.google, coords, region)}
     INSERT INTO schedule_items (trip_id, date, time, title, place, place_id, memo, for_user_id)
     SELECT ${tripId}::uuid, ${input.date}::date, ${input.time}::time, ${input.title}::text,
       chosen.label, chosen.id, ${input.memo}::text, ${input.forUserId}::text
@@ -337,6 +348,7 @@ export async function updateScheduleItemWithNewPlace(
   itemId: string,
   input: GoogleScheduleInput,
   coords: Coords,
+  region: FetchedRegion,
 ): Promise<boolean> {
   if (!validIds(tripId, itemId)) return false;
   const tripRows = db
@@ -352,7 +364,7 @@ export async function updateScheduleItemWithNewPlace(
     )
     .getSQL();
   const result = await db.execute<{ id: string }>(sql`
-    WITH ${chosenPlaceCtes(tripRows, input.google, coords)}
+    WITH ${chosenPlaceCtes(tripRows, input.google, coords, region)}
     UPDATE schedule_items SET
       date = ${input.date}::date,
       time = ${input.time}::time,

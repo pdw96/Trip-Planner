@@ -37,8 +37,9 @@ import {
   parseSide,
 } from "@/lib/budget-input";
 import type { Side } from "@/lib/budget-wallets";
-import { fetchPlaceCoords } from "@/lib/google-maps-server";
+import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
+import type { FetchedRegion } from "@/lib/region-ids";
 import {
   EMPTY_SCHEDULE_FIELDS,
   FOR_USER_INVALID,
@@ -342,11 +343,16 @@ async function settleDayOrder(
 
 type GoogleResolution =
   | { kind: "existing"; placeId: string }
-  | { kind: "new"; coords: { lat: number; lng: number } }
+  | {
+      kind: "new";
+      coords: { lat: number; lng: number };
+      region: FetchedRegion;
+    }
   | { kind: "error"; message: string };
 
 // 같은 Google 장소가 이 여행에 이미 있으면 그 장소로(Google 을 부르지 않음).
-// 없으면 장소 수 상한을 먼저 확인하고(호출 비용 상한, place-actions 와 같은 이유) 서버 키로 좌표를 받는다.
+// 없으면 장소 수 상한을 먼저 확인하고(호출 비용 상한, place-actions 와 같은 이유) 서버 키로 좌표와 지역 Place ID(#133)를 받는다.
+// 지역은 못 받아도 계속한다(지도 칸 로더가 나중에 다시 묻는다).
 // 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
 async function resolveGooglePlace(
   userId: string,
@@ -369,7 +375,8 @@ async function resolveGooglePlace(
       message: coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED,
     };
   }
-  return { kind: "new", coords: { lat: coords.lat, lng: coords.lng } };
+  const point = { lat: coords.lat, lng: coords.lng };
+  return { kind: "new", coords: point, region: await fetchRegionIds(point) };
 }
 
 // 쓰기 결과. placeLinked: 장소를 이으려 했는가(0행일 때 "장소를 다시 골라 주세요"로 돌려줄지 정한다).
@@ -388,6 +395,7 @@ async function writeWithPlace(
   writeWithNewPlace: (
     input: ScheduleInput & { google: GooglePlacePick },
     coords: { lat: number; lng: number },
+    region: FetchedRegion,
   ) => Promise<boolean>,
 ): Promise<WriteOutcome> {
   const { google } = input;
@@ -404,6 +412,7 @@ async function writeWithPlace(
       written = await writeWithNewPlace(
         { ...input, google },
         resolution.coords,
+        resolution.region,
       );
     } else if (resolution?.kind === "existing") {
       written = await write({
@@ -472,12 +481,13 @@ export async function createScheduleItemAction(
       created.id = await createScheduleItem(user.id, tripId, input);
       return created.id !== null;
     },
-    async (input, coords) => {
+    async (input, coords, region) => {
       created.id = await createScheduleItemWithNewPlace(
         user.id,
         tripId,
         input,
         coords,
+        region,
       );
       return created.id !== null;
     },
@@ -611,8 +621,15 @@ export async function updateScheduleItemAction(
     trip.detachedAt !== null,
     parsed.value,
     (input) => updateScheduleItem(user.id, tripId, itemId, input),
-    (input, coords) =>
-      updateScheduleItemWithNewPlace(user.id, tripId, itemId, input, coords),
+    (input, coords, region) =>
+      updateScheduleItemWithNewPlace(
+        user.id,
+        tripId,
+        itemId,
+        input,
+        coords,
+        region,
+      ),
   );
   if (outcome.kind === "error") {
     return {

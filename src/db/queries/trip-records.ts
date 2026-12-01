@@ -26,7 +26,7 @@ import { isUuid } from "@/lib/ids";
 //                   NULL 이면 FK 검사가 없어 순서에 기대지 않는다. T 가 같은 문에서 지워지므로 어차피 마지막 값도 NULL 이다.
 //  2 companions     T 의 주인(was_owner, R 마다 정확히 하나 — listTrips 가 이 행으로 결합한다)과 P 를 뺀 멤버.
 //                   문 시작 스냅숏을 보므로 같은 문에서 지운 멤버도 보인다(여행 지우기에서 A·C 가 서로를 적는다).
-//  3 new_places     T 의 장소 모두 복사(좌표·coords_fetched_at·created_at 포함). 장소 id 는 google_place_id 로 맞춘다(여행마다 고유).
+//  3 new_places     T 의 장소 모두 복사(좌표·coords_fetched_at·created_at·지역 칸 포함). 장소 id 는 google_place_id 로 맞춘다(여행마다 고유).
 //  4 new_bases      기준점 복사, 장소는 R 의 사본.
 //  5 new_budget     예산 설정 복사.
 //  6 new_items      모두 일정 복사(copied_from_id = 원래 id, 장소는 R 의 사본, position·done 도).
@@ -111,8 +111,10 @@ export function detachMembersCtes(
       RETURNING trip_id
     ),
     new_places AS (
-      INSERT INTO places (trip_id, google_place_id, label, lat, lng, coords_fetched_at, category, memo, created_at)
-      SELECT rec.id, p.google_place_id, p.label, p.lat, p.lng, p.coords_fetched_at, p.category, p.memo, p.created_at
+      INSERT INTO places (trip_id, google_place_id, label, lat, lng, coords_fetched_at, category, memo, created_at,
+        country_place_id, region_place_id, city_place_id, region_source, region_checked_at)
+      SELECT rec.id, p.google_place_id, p.label, p.lat, p.lng, p.coords_fetched_at, p.category, p.memo, p.created_at,
+        p.country_place_id, p.region_place_id, p.city_place_id, p.region_source, p.region_checked_at
       FROM records rec
       JOIN places p ON p.trip_id = rec.from_trip_id
       RETURNING id, trip_id, google_place_id

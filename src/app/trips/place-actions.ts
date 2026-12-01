@@ -11,7 +11,7 @@ import {
 } from "@/db/queries/places";
 import { setTripBase } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
-import { fetchPlaceCoords } from "@/lib/google-maps-server";
+import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import {
   type PlaceFields,
@@ -104,12 +104,13 @@ export async function createPlaceAction(
     return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);
   }
 
+  // 지역 Place ID(#133). 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
+  const point = { lat: coords.lat, lng: coords.lng };
+  const region = await fetchRegionIds(point);
+
   let created: Awaited<ReturnType<typeof createPlace>>;
   try {
-    created = await createPlace(user.id, trip.id, parsed.value, {
-      lat: coords.lat,
-      lng: coords.lng,
-    });
+    created = await createPlace(user.id, trip.id, parsed.value, point, region);
   } catch {
     return failed(SAVE_FAILED);
   }
@@ -150,7 +151,10 @@ export async function updatePlaceAction(
 
   let updated: boolean;
   try {
-    updated = await updatePlace(user.id, tripId, placeId, parsed.value);
+    updated = await updatePlace(user.id, tripId, placeId, {
+      ...parsed.value,
+      region: null,
+    });
   } catch {
     return {
       values,
