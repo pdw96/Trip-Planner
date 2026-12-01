@@ -20,6 +20,7 @@ import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { usesNaverMap } from "@/lib/leg-display";
 import { needsRegionCheck } from "@/lib/region-ids";
+import { placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { TripMapPanel } from "./trip-map-panel";
@@ -68,6 +69,7 @@ export async function MapSection({
     lat: p.lat,
     lng: p.lng,
     scheduleDays: [...(scheduleDays.get(p.id) ?? [])].sort((a, b) => a - b),
+    ...placeRegion(p),
   }));
 
   const routePlaces = new Map<string, RoutePlace>(
@@ -215,6 +217,15 @@ async function refreshStaleCoords(
       };
     }),
   );
+}
+
+function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
+  const region = {
+    countryPlaceId: p.countryPlaceId,
+    regionPlaceId: p.regionPlaceId,
+    cityPlaceId: p.cityPlaceId,
+  };
+  return { regionLabel: placeRegionLabel(region).label, region };
 }
 
 // 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). 좌표 갱신 뒤에 부른다.

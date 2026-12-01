@@ -24,6 +24,7 @@ import {
   scheduleDaysText,
 } from "./map-types";
 import { PlaceFieldInputs } from "./place-fields";
+import { RegionField } from "./region-field";
 
 // "가 볼 곳" 목록의 한 줄. ⋯ 메뉴에서 그 자리 고치기(이름표·종류·메모)와 삭제.
 // 고치기 칸은 한 번에 하나다: 어느 줄이 열렸는지는 패널이 쥐고 있다(editing, onEdit, onCloseEdit).
@@ -93,6 +94,7 @@ export function PlaceRow({
         {place.memo && (
           <p className="text-sm break-words text-sub">“{place.memo}”</p>
         )}
+        <p className="text-sm text-sub">{place.regionLabel}</p>
         {(days || distance) && (
           <p className="text-sm text-sub">
             {[distance, days].filter(Boolean).join(" · ")}
@@ -262,6 +264,11 @@ function PlaceEditForm({
         values={state.values}
         errors={state.errors}
         labelRef={labelRef}
+      />
+      <RegionField
+        label={place.regionLabel}
+        region={place.region}
+        error={state.errors.region}
       />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>

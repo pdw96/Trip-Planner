@@ -33,7 +33,10 @@ export type PlaceInput = {
   memo: string | null;
 };
 
-export type PlaceFieldErrors = Partial<Record<keyof PlaceFields, string>>;
+// region: 장소 고치기의 지역 칸(#133). 값은 PlaceFields 에 두지 않는다(접힌 동안 보내지 않으므로).
+export type PlaceFieldErrors = Partial<
+  Record<keyof PlaceFields | "region", string>
+>;
 
 // savedAt: 저장에 성공할 때마다 새 값(Date.now()). 클라이언트가 바뀐 것을 보고 입력칸을 비우거나 접는다.
 export type PlaceFormState = {
