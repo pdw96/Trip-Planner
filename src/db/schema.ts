@@ -216,6 +216,15 @@ export const places = pgTable(
     }).notNull(),
     category: text("category").notNull(),
     memo: text("memo"),
+    // 나라·도·시군의 Google 지역 Place ID(#133). Place ID 만 저장한다(서비스별 약관 일반 조항 3 "Google ID Caching").
+    // 이름은 저장하지 않고 우리 지역 표(src/lib/region-lookup.ts)에서 꺼낸다.
+    countryPlaceId: text("country_place_id"),
+    regionPlaceId: text("region_place_id"),
+    cityPlaceId: text("city_place_id"),
+    // 'google' = Geocoding 으로 받음, 'user' = 사용자가 장소 고치기에서 고름(자동 채우기가 덮어쓰지 않음).
+    regionSource: text("region_source"),
+    // 마지막으로 Google 에 물은 시각. 일시적 실패면 하루 뒤 다시 묻는다(src/lib/region-ids.ts needsRegionCheck).
+    regionCheckedAt: timestamp("region_checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -230,6 +239,10 @@ export const places = pgTable(
     check(
       "places_category_check",
       sql`${t.category} in ('lodging', 'sight', 'food', 'cafe', 'etc')`,
+    ),
+    check(
+      "places_region_source_check",
+      sql`${t.regionSource} in ('google', 'user')`,
     ),
   ],
 );
