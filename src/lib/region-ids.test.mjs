@@ -8,12 +8,11 @@ import {
 } from "./region-ids.ts";
 
 const never = () => false;
-const row = (place_id, ...types) => ({ place_id, types });
+const row = (placeId, ...types) => ({ placeId, types });
 
 test("picks country, admin1 and locality ids", () => {
   // 경포해변 모양(2026-12-01 시험)
   const body = {
-    status: "OK",
     results: [
       row("D", "political", "sublocality", "sublocality_level_2"),
       row("L", "locality", "political"),
@@ -29,7 +28,6 @@ test("picks country, admin1 and locality ids", () => {
 
 test("takes the first result of each type", () => {
   const body = {
-    status: "OK",
     results: [
       row("L1", "locality", "political"),
       row("L2", "locality", "political"),
@@ -43,7 +41,6 @@ test("takes the first result of each type", () => {
 test("uses a metro county from sublocality_level_1", () => {
   // 기장 해동용궁사 모양
   const body = {
-    status: "OK",
     results: [
       row("K", "political", "sublocality", "sublocality_level_1"),
       row("BUSAN_L", "locality", "political"),
@@ -65,7 +62,6 @@ test("uses a metro county from sublocality_level_1", () => {
 test("keeps only the country when no region rows come back", () => {
   // 해운대해수욕장 모양
   const body = {
-    status: "OK",
     results: [
       row("S", "street_address"),
       row("P", "postal_code"),
@@ -78,35 +74,29 @@ test("keeps only the country when no region rows come back", () => {
   });
 });
 
-test("ZERO_RESULTS is a checked empty answer", () => {
-  assert.deepEqual(
-    pickRegionIds({ status: "ZERO_RESULTS", results: [] }, never),
-    { ok: true, ids: EMPTY_REGION_IDS },
-  );
+test("an empty answer is a checked empty answer", () => {
+  // v4 는 결과가 없으면 results 를 빼고 {} 를 준다.
+  assert.deepEqual(pickRegionIds({}, never), {
+    ok: true,
+    ids: EMPTY_REGION_IDS,
+  });
+  assert.deepEqual(pickRegionIds({ results: [] }, never), {
+    ok: true,
+    ids: EMPTY_REGION_IDS,
+  });
 });
 
-test("transient statuses and malformed bodies fail", () => {
-  for (const status of [
-    "OVER_QUERY_LIMIT",
-    "REQUEST_DENIED",
-    "UNKNOWN_ERROR",
-    "INVALID_REQUEST",
-  ]) {
-    assert.deepEqual(pickRegionIds({ status, results: [] }, never), {
-      ok: false,
-    });
-  }
-  for (const body of [null, "x", { status: "OK" }, []]) {
+test("malformed bodies fail", () => {
+  for (const body of [null, "x", [], { results: "x" }]) {
     assert.deepEqual(pickRegionIds(body, never), { ok: false });
   }
 });
 
-test("ignores rows without a string place_id or types", () => {
+test("ignores rows without a string placeId or types", () => {
   const body = {
-    status: "OK",
     results: [
-      { place_id: 7, types: ["country"] },
-      { place_id: "X" },
+      { placeId: 7, types: ["country"] },
+      { placeId: "X" },
       null,
       row("C", "country", "political"),
     ],

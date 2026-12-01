@@ -1,4 +1,4 @@
-// 장소의 지역 Place ID(#133). Google Geocoding 역지오코딩 응답에서 나라·도·시군의 place_id 만 꺼낸다.
+// 장소의 지역 Place ID(#133). Google Geocoding API v4 역지오코딩 응답에서 나라·도·시군의 placeId 만 꺼낸다.
 // 이름·주소는 읽지 않는다(약관: Place ID 만 저장 가능, 설계 §3.1). node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
 
 export type RegionIds = {
@@ -27,29 +27,26 @@ type Row = { placeId: string; types: string[] };
 function rowsOf(results: unknown[]): Row[] {
   const rows: Row[] = [];
   for (const r of results) {
-    if (!isRecord(r) || typeof r.place_id !== "string" || r.place_id === "") {
+    if (!isRecord(r) || typeof r.placeId !== "string" || r.placeId === "") {
       continue;
     }
     if (!Array.isArray(r.types)) continue;
     const types = r.types.filter((t): t is string => typeof t === "string");
-    rows.push({ placeId: r.place_id, types });
+    rows.push({ placeId: r.placeId, types });
   }
   return rows;
 }
 
-// status 가 OK 면 종류별 첫 place_id, ZERO_RESULTS 면 빈 답(다시 묻지 않음), 그 밖은 실패.
+// HTTP 200 본문을 받는다(HTTP 오류는 부르는 쪽이 일시적 실패로 본다). 결과가 없으면 v4 는 results 를 빼고 {} 를 주므로
+// 빈 답(다시 묻지 않음)으로, 모양이 틀리면 실패로 본다. 종류별 첫 placeId 를 쓴다.
 // 한국 광역시 아래 군은 sublocality_level_1 로 오므로, 그 ID 가 표의 "광역시 아래 군"이면 시군 칸에 쓴다.
 export function pickRegionIds(
   body: unknown,
   isMetroCounty: (placeId: string) => boolean,
 ): { ok: true; ids: RegionIds } | { ok: false } {
   if (!isRecord(body)) return { ok: false };
-  if (body.status === "ZERO_RESULTS") {
-    return { ok: true, ids: EMPTY_REGION_IDS };
-  }
-  if (body.status !== "OK" || !Array.isArray(body.results)) {
-    return { ok: false };
-  }
+  if (body.results === undefined) return { ok: true, ids: EMPTY_REGION_IDS };
+  if (!Array.isArray(body.results)) return { ok: false };
   const rows = rowsOf(body.results);
   const first = (type: string) =>
     rows.find((r) => r.types.includes(type))?.placeId ?? null;
