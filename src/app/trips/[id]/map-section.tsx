@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import {
   listPlaces,
   setPlaceCoords,
@@ -42,11 +43,13 @@ export async function MapSection({
     listTripBases(userId, trip.id),
     listScheduleItems(userId, trip.id),
   ]);
-  const placesNow = await fillMissingRegions(
-    userId,
-    await refreshStaleCoords(userId, placeRows),
-    new Date(),
-  );
+  const placesNow = await refreshStaleCoords(userId, placeRows);
+  // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
+  const now = new Date();
+  const missing = placesNow.filter((p) => needsRegionCheck(p, now));
+  if (missing.length > 0) {
+    after(() => fillMissingRegions(userId, missing, now));
+  }
 
   const days = tripDays(trip.startDate, trip.endDate);
   const dayNumberOf = new Map(days.map((d) => [d.date, d.dayNumber]));
@@ -229,32 +232,27 @@ function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
   return { regionLabel: placeRegionLabel(region).label, region };
 }
 
-// 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). 좌표 갱신 뒤에 부른다.
-// 한 장소는 한 번 묻고, 일시적 실패만 하루 뒤 다시 묻는다(needsRegionCheck). 사용자가 고른 지역은 묻지도 쓰지도 않는다.
-// 저장에 실패해도 화면은 그린다(행은 그대로, 다음 방문에 다시 시도).
-// Geocoding 분당 한도는 한꺼번에 몰리면 일부를 429 로 거절하므로 동시에 3개까지만 묻는다.
+// 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). after() 에서 부른다.
+// 한 장소는 한 번 묻고, 일시적 실패만 하루 뒤 다시 묻는다(needsRegionCheck). 사용자가 고른 지역은 쓰지 않는다(setPlaceRegion 조건).
+// 한 번 방문에 최대 20곳, 동시에 3곳까지만 묻는다(Geocoding 분당 한도에 한꺼번에 몰리면 일부를 429 로 거절한다).
+const REGION_FILLS_PER_VISIT = 20;
+
 async function fillMissingRegions(
   userId: string,
   rows: Place[],
   now: Date,
-): Promise<Place[]> {
-  return mapWithLimit(rows, 3, async (place) => {
-    if (!needsRegionCheck(place, now)) return place;
-    if (place.lat === null || place.lng === null) return place;
-    const region = await fetchRegionIds({ lat: place.lat, lng: place.lng });
-    try {
-      await setPlaceRegion(userId, place.tripId, place.id, region, now);
-    } catch {
-      console.error("[places] region: 지역 저장 실패");
-      return place;
-    }
-    return region.checked
-      ? {
-          ...place,
-          ...region.ids,
-          regionSource: "google",
-          regionCheckedAt: now,
-        }
-      : { ...place, regionCheckedAt: now };
-  });
+): Promise<void> {
+  await mapWithLimit(
+    rows.slice(0, REGION_FILLS_PER_VISIT),
+    3,
+    async (place) => {
+      if (place.lat === null || place.lng === null) return;
+      const region = await fetchRegionIds({ lat: place.lat, lng: place.lng });
+      try {
+        await setPlaceRegion(userId, place.tripId, place.id, region, now);
+      } catch {
+        console.error("[places] region: 지역 저장 실패");
+      }
+    },
+  );
 }

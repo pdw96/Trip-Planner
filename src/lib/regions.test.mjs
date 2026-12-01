@@ -123,6 +123,12 @@ test("isValidRegionPick checks the parent chain", () => {
   assert.equal(isValidRegionPick(index, ids(null, "KR_GW", null)), false);
 });
 
+test("isValidRegionPick accepts a country alone only when it has no regions", () => {
+  assert.equal(isValidRegionPick(index, ids("SG", null, null)), true);
+  assert.equal(isValidRegionPick(index, ids("SG", null, "GN")), false);
+  assert.equal(isValidRegionPick(index, ids("JP", null, null)), false);
+});
+
 test("regionPickerOptions lists countries and the chosen country's regions", () => {
   const kr = regionPickerOptions(index, "KR");
   assert.deepEqual(kr.countries, [

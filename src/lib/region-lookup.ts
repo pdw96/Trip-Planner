@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import type { RegionIds } from "./region-ids";
 import { REGION_ROWS } from "./region-table";
 import {
@@ -13,8 +14,8 @@ import {
 
 const index = indexRegions(REGION_ROWS);
 
-// 표에 없는 ID 는 서버 인스턴스마다 한 번만 로그에 남긴다(Google ID 라 남겨도 된다, 설계 §6.7).
-const logged = new Set<string>();
+// 표에 없는 ID 는 요청마다 한 번만 로그에 남긴다(Google ID 라 남겨도 된다, 설계 §6.7).
+const loggedThisRequest = cache(() => new Set<string>());
 const KIND: (keyof RegionIds)[] = [
   "countryPlaceId",
   "regionPlaceId",
@@ -26,6 +27,7 @@ export function placeRegionLabel(ids: RegionIds): {
   label: string;
 } {
   const { countryCode, label, unknownIds } = regionLabel(index, ids);
+  const logged = loggedThisRequest();
   for (const id of unknownIds) {
     if (logged.has(id)) continue;
     logged.add(id);

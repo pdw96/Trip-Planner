@@ -80,14 +80,9 @@ export function regionLabel(
     .filter((id, i, all) => all.indexOf(id) === i);
   if (!region) {
     // Google 에 도 단위가 없는 나라(싱가포르·모나코 등)는 나라 이름만 보인다.
-    const hasRegions = country
-      ? (index.children.get(country.id) ?? []).some(
-          (e) => e.kind === "region" || e.kind === "metro",
-        )
-      : false;
     const label = !country
       ? "지역 모름"
-      : hasRegions
+      : hasRegions(index, country)
         ? `${country.name} · 지역 모름`
         : country.name;
     return { countryCode, label, unknownIds };
@@ -142,12 +137,27 @@ export function regionPickerOptions(
   return { countries, regions };
 }
 
+function hasRegions(index: RegionIndex, country: Entry): boolean {
+  return (index.children.get(country.id) ?? []).some(
+    (e) => e.kind === "region" || e.kind === "metro",
+  );
+}
+
 // 사용자가 고른 지역이 표에 있고 위 지역이 서로 맞는지. 나라·도는 필수, 시군은 선택.
+// 도가 없는 나라(싱가포르 등)는 나라만 고르면 된다.
 export function isValidRegionPick(
   index: RegionIndex,
   pick: RegionIds,
 ): boolean {
   const country = entryOf(index, pick.countryPlaceId, ["country"]);
+  if (
+    country &&
+    pick.regionPlaceId === null &&
+    pick.cityPlaceId === null &&
+    !hasRegions(index, country)
+  ) {
+    return true;
+  }
   const region = entryOf(index, pick.regionPlaceId, ["region", "metro"]);
   if (!country || !region || region.parentId !== country.id) return false;
   if (pick.cityPlaceId === null) return true;
