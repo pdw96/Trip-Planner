@@ -1,4 +1,8 @@
-import { listPlaces, setPlaceCoords } from "@/db/queries/places";
+import {
+  listPlaces,
+  setPlaceCoords,
+  setPlaceRegion,
+} from "@/db/queries/places";
 import { listScheduleItems } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import type { TripRow as Trip } from "@/db/queries/trips";
@@ -13,8 +17,9 @@ import {
   routesByDate,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
-import { fetchPlaceCoords } from "@/lib/google-maps-server";
+import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { usesNaverMap } from "@/lib/leg-display";
+import { needsRegionCheck } from "@/lib/region-ids";
 import { tripDays } from "@/lib/schedule";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { TripMapPanel } from "./trip-map-panel";
@@ -35,7 +40,11 @@ export async function MapSection({
     listTripBases(userId, trip.id),
     listScheduleItems(userId, trip.id),
   ]);
-  const placesNow = await refreshStaleCoords(userId, placeRows);
+  const placesNow = await fillMissingRegions(
+    userId,
+    await refreshStaleCoords(userId, placeRows),
+    new Date(),
+  );
 
   const days = tripDays(trip.startDate, trip.endDate);
   const dayNumberOf = new Map(days.map((d) => [d.date, d.dayNumber]));
@@ -204,6 +213,37 @@ async function refreshStaleCoords(
         lng: coords?.lng ?? null,
         coordsFetchedAt: fetchedAt,
       };
+    }),
+  );
+}
+
+// 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). 좌표 갱신 뒤에 부른다.
+// 한 장소는 한 번 묻고, 일시적 실패만 하루 뒤 다시 묻는다(needsRegionCheck). 사용자가 고른 지역은 묻지도 쓰지도 않는다.
+// 저장에 실패해도 화면은 그린다(행은 그대로, 다음 방문에 다시 시도).
+async function fillMissingRegions(
+  userId: string,
+  rows: Place[],
+  now: Date,
+): Promise<Place[]> {
+  return Promise.all(
+    rows.map(async (place) => {
+      if (!needsRegionCheck(place, now)) return place;
+      if (place.lat === null || place.lng === null) return place;
+      const region = await fetchRegionIds({ lat: place.lat, lng: place.lng });
+      try {
+        await setPlaceRegion(userId, place.tripId, place.id, region, now);
+      } catch {
+        console.error("[places] region: 지역 저장 실패");
+        return place;
+      }
+      return region.checked
+        ? {
+            ...place,
+            ...region.ids,
+            regionSource: "google",
+            regionCheckedAt: now,
+          }
+        : { ...place, regionCheckedAt: now };
     }),
   );
 }
