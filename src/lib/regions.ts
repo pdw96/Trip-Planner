@@ -72,9 +72,12 @@ export function regionLabel(
     entryOf(index, ids.countryPlaceId, ["country"]) ??
     (region ? countryEntry(index, region.countryCode) : null);
   const countryCode = country?.countryCode ?? region?.countryCode ?? null;
-  // 해외 시군은 표에 일부러 넣지 않으므로 한국일 때만 시군 ID 를 "표에 없는 ID" 로 센다.
+  // 해외 시군과 광역시 자체의 locality ID 는 표에 일부러 넣지 않으므로, 한국 도 아래일 때만 시군 ID 를 "표에 없는 ID" 로 센다
+  // (광역시 아래 군은 표에 있어 그대로 이름이 붙는다).
   const checked = [ids.countryPlaceId, ids.regionPlaceId];
-  if (countryCode === "KR") checked.push(ids.cityPlaceId);
+  if (countryCode === "KR" && region?.kind !== "metro") {
+    checked.push(ids.cityPlaceId);
+  }
   const unknownIds = checked
     .filter((id): id is string => id !== null && !index.byId.has(id))
     .filter((id, i, all) => all.indexOf(id) === i);

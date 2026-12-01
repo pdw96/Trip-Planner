@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   EMPTY_REGION_IDS,
+  NEARBY_OFFSETS,
+  NEARBY_SINCE,
   needsRegionCheck,
   pickRegionIds,
   REGION_RETRY_MS,
+  withNearbyRegion,
 } from "./region-ids.ts";
 
 const never = () => false;
@@ -139,6 +142,82 @@ test("needsRegionCheck follows the retry rule", () => {
   assert.equal(
     needsRegionCheck(
       { ...base, regionSource: "google", regionCheckedAt: hoursAgo(25) },
+      now,
+    ),
+    false,
+  );
+});
+
+test("withNearbyRegion takes the region and city from a nearby point in the same country", () => {
+  const original = {
+    countryPlaceId: "KR",
+    regionPlaceId: null,
+    cityPlaceId: null,
+  };
+  assert.deepEqual(
+    withNearbyRegion(original, {
+      countryPlaceId: "KR",
+      regionPlaceId: "BUSAN_R",
+      cityPlaceId: "BUSAN_L",
+    }),
+    { countryPlaceId: "KR", regionPlaceId: "BUSAN_R", cityPlaceId: "BUSAN_L" },
+  );
+});
+
+test("withNearbyRegion ignores a nearby point without a region or in another country", () => {
+  const original = {
+    countryPlaceId: "KR",
+    regionPlaceId: null,
+    cityPlaceId: null,
+  };
+  assert.equal(withNearbyRegion(original, original), null);
+  assert.equal(
+    withNearbyRegion(original, {
+      countryPlaceId: "JP",
+      regionPlaceId: "JP_R",
+      cityPlaceId: null,
+    }),
+    null,
+  );
+});
+
+test("NEARBY_OFFSETS are four points about 300m away", () => {
+  assert.equal(NEARBY_OFFSETS.length, 4);
+  for (const [dLat, dLng] of NEARBY_OFFSETS) {
+    assert.equal(Math.abs(dLat) + Math.abs(dLng), 0.003);
+  }
+});
+
+test("needsRegionCheck asks again, once, for country-only rows checked before the nearby fallback", () => {
+  const base = {
+    regionSource: "google",
+    countryPlaceId: "KR",
+    regionPlaceId: null,
+    lat: 35.15,
+    lng: 129.16,
+  };
+  const now = new Date("2026-12-02T00:00:00Z");
+  assert.equal(
+    needsRegionCheck(
+      { ...base, regionCheckedAt: new Date(NEARBY_SINCE.getTime() - 1000) },
+      now,
+    ),
+    true,
+  );
+  assert.equal(
+    needsRegionCheck(
+      { ...base, regionCheckedAt: new Date(NEARBY_SINCE.getTime() + 1000) },
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    needsRegionCheck(
+      {
+        ...base,
+        regionPlaceId: "R",
+        regionCheckedAt: new Date(NEARBY_SINCE.getTime() - 1000),
+      },
       now,
     ),
     false,

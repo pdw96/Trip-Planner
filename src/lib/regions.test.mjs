@@ -34,6 +34,15 @@ test("labels overseas places with country and region only", () => {
   });
 });
 
+test("does not report a metro city's own locality id", () => {
+  // Google 은 광역시 장소의 시군 자리에 광역시 자체의 locality ID(도 ID 와 다름)를 준다. 표에 일부러 넣지 않는다.
+  assert.deepEqual(regionLabel(index, ids("KR", "KR_BS", "BUSAN_LOCALITY")), {
+    countryCode: "KR",
+    label: "부산",
+    unknownIds: [],
+  });
+});
+
 test("reports an unknown Korean city id", () => {
   assert.deepEqual(regionLabel(index, ids("KR", "KR_GW", "NEWCITY")), {
     countryCode: "KR",
