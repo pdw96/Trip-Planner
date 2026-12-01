@@ -62,7 +62,7 @@ function countryEntry(index: RegionIndex, code: string): Entry | null {
 }
 
 // 한 줄 이름(설계 §6.2): 해외 "일본 · 후쿠오카현", 한국 도 "강원특별자치도 · 강릉", 광역시 "부산"(군이면 "부산 · 기장"),
-// 나라만 "한국 · 지역 모름", 모름 "지역 모름". unknownIds 는 표에 없는 ID(로그용).
+// 나라만 "한국 · 지역 모름"(도가 없는 나라는 "싱가포르"), 모름 "지역 모름". unknownIds 는 표에 없는 ID(로그용).
 export function regionLabel(
   index: RegionIndex,
   ids: RegionIds,
@@ -76,11 +76,18 @@ export function regionLabel(
     (region ? countryEntry(index, region.countryCode) : null);
   const countryCode = country?.countryCode ?? region?.countryCode ?? null;
   if (!region) {
-    return {
-      countryCode,
-      label: country ? `${country.name} · 지역 모름` : "지역 모름",
-      unknownIds,
-    };
+    // Google 에 도 단위가 없는 나라(싱가포르·모나코 등)는 나라 이름만 보인다.
+    const hasRegions = country
+      ? (index.children.get(country.id) ?? []).some(
+          (e) => e.kind === "region" || e.kind === "metro",
+        )
+      : false;
+    const label = !country
+      ? "지역 모름"
+      : hasRegions
+        ? `${country.name} · 지역 모름`
+        : country.name;
+    return { countryCode, label, unknownIds };
   }
   if (region.countryCode !== "KR") {
     const countryName = country?.name ?? region.countryCode;

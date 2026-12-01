@@ -16,6 +16,7 @@ const ROWS = [
   ["GJ", "city", "KR", "기장", "KR_BS"],
   ["JP", "country", "JP", "일본", null],
   ["JP_FK", "region", "JP", "후쿠오카현", "JP"],
+  ["SG", "country", "SG", "싱가포르", null],
 ];
 const index = indexRegions(ROWS);
 const ids = (countryPlaceId, regionPlaceId, cityPlaceId) => ({
@@ -70,6 +71,14 @@ test("falls back to country or unknown", () => {
   });
 });
 
+test("shows only the country name when the country has no regions", () => {
+  assert.deepEqual(regionLabel(index, ids("SG", null, null)), {
+    countryCode: "SG",
+    label: "싱가포르",
+    unknownIds: [],
+  });
+});
+
 test("takes the country from the region row when the country id is missing", () => {
   assert.deepEqual(regionLabel(index, ids(null, "JP_FK", null)), {
     countryCode: "JP",
@@ -108,6 +117,7 @@ test("isValidRegionPick checks the parent chain", () => {
 test("regionPickerOptions lists countries and the chosen country's regions", () => {
   const kr = regionPickerOptions(index, "KR");
   assert.deepEqual(kr.countries, [
+    { id: "SG", name: "싱가포르" },
     { id: "JP", name: "일본" },
     { id: "KR", name: "한국" },
   ]);
