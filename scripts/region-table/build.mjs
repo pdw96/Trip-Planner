@@ -45,7 +45,8 @@ async function geocode(path, params = {}) {
     `${createHash("sha256").update(url).digest("hex")}.json`,
   );
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
-  for (let attempt = 0; attempt < 4; attempt++) {
+  let last = 0;
+  for (let attempt = 0; attempt < 7; attempt++) {
     calls++;
     const res = await fetch(url, {
       headers: {
@@ -58,12 +59,13 @@ async function geocode(path, params = {}) {
       writeFileSync(file, JSON.stringify(body));
       return body;
     }
+    last = res.status;
     if (res.status !== 429 && res.status < 500) {
       throw new Error(`geocode HTTP ${res.status}`);
     }
     await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
   }
-  throw new Error("geocode: 재시도 끝");
+  throw new Error(`geocode: 재시도 끝 HTTP ${last} (${url.split("?")[0]})`);
 }
 
 const at = (lat, lng) => geocode(`location/${lat},${lng}`);
@@ -76,7 +78,7 @@ function firstId(body, type) {
   return null;
 }
 
-async function pool(items, worker, size = 8) {
+async function pool(items, worker, size = 4) {
   const out = new Array(items.length);
   let next = 0;
   await Promise.all(
