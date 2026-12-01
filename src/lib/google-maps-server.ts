@@ -9,7 +9,10 @@ import {
 import {
   EMPTY_REGION_IDS,
   type FetchedRegion,
+  NEARBY_OFFSETS,
   pickRegionIds,
+  type RegionIds,
+  withNearbyRegion,
 } from "@/lib/region-ids";
 import { regionIsMetroCounty } from "@/lib/region-lookup";
 
@@ -179,6 +182,29 @@ export async function fetchRegionIds(coords: LatLng): Promise<FetchedRegion> {
   const failed: FetchedRegion = { ids: EMPTY_REGION_IDS, checked: false };
   const key = serverKey();
   if (!key) return failed;
+  const first = await askRegion(key, coords);
+  if (first === null) return failed;
+  // 해안 끝 장소는 나라만 온다. 주변 점(약 300m) 넷을 한꺼번에 물어 순서(북·서·남·동)대로 처음 나온 도를 쓴다
+  // (NEARBY_OFFSETS). 장소 넣기가 기다리는 시간은 한 번 묻는 것과 같다. 주변 점 묻기가 실패해도 첫 답(나라만)으로 저장한다.
+  if (first.regionPlaceId === null && first.countryPlaceId !== null) {
+    const answers = await Promise.all(
+      NEARBY_OFFSETS.map(([dLat, dLng]) =>
+        askRegion(key, { lat: coords.lat + dLat, lng: coords.lng + dLng }),
+      ),
+    );
+    for (const nearby of answers) {
+      const merged = nearby ? withNearbyRegion(first, nearby) : null;
+      if (merged) return { ids: merged, checked: true };
+    }
+  }
+  return { ids: first, checked: true };
+}
+
+// 역지오코딩 한 번. 실패하면 null. 분당 한도에 순간적으로 걸리면(429) 잠깐 쉬고 한 번만 다시 묻는다.
+async function askRegion(
+  key: string,
+  coords: LatLng,
+): Promise<RegionIds | null> {
   const url = `${GEOCODE_URL}?${new URLSearchParams({
     "location.latitude": String(coords.lat),
     "location.longitude": String(coords.lng),
@@ -188,18 +214,17 @@ export async function fetchRegionIds(coords: LatLng): Promise<FetchedRegion> {
       method: "GET",
     });
   let res = await ask();
-  // 분당 한도에 순간적으로 걸리면(429) 잠깐 쉬고 한 번만 다시 묻는다.
   if (res && !res.ok && res.status === 429) {
     await new Promise((r) => setTimeout(r, 800));
     res = await ask();
   }
-  if (!res?.ok) return failed;
+  if (!res?.ok) return null;
   const picked = pickRegionIds(res.body, regionIsMetroCounty);
   if (!picked.ok) {
     console.error("[geocoding] region: 응답 형식 오류");
-    return failed;
+    return null;
   }
-  return { ids: picked.ids, checked: true };
+  return picked.ids;
 }
 
 function waypoint(p: LatLng) {

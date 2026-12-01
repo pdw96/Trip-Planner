@@ -274,13 +274,17 @@ export async function setPlaceRegion(
         regionCheckedAt: checkedAt,
       }
     : { regionCheckedAt: checkedAt };
+  // 일시적 실패는 아직 Google 답이 없는 행(source 없음)에만 시각을 쓴다. 이미 Google 답이 있는 행(주변 점 다시 묻기)은
+  // 시각을 그대로 두어 다음 방문에 다시 묻는다.
   await db
     .update(places)
     .set(set)
     .where(
       and(
         placeCondition(userId, tripId, placeId),
-        sql`${places.regionSource} is distinct from 'user'`,
+        region.checked
+          ? sql`${places.regionSource} is distinct from 'user'`
+          : sql`${places.regionSource} is null`,
       ),
     );
 }

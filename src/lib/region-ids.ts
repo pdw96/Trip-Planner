@@ -18,6 +18,38 @@ export type FetchedRegion = { ids: RegionIds; checked: boolean };
 
 export const REGION_RETRY_MS = 24 * 60 * 60 * 1000;
 
+// 해변·항구처럼 좌표가 해안 끝에 걸리면 Google 이 도·시를 주지 않는다(해운대해수욕장, 2026-12-01).
+// 그때는 약 300m 떨어진 네 점(북·서·남·동)을 차례로 물어 처음 나온 도를 쓴다.
+export const NEARBY_OFFSETS: readonly (readonly [number, number])[] = [
+  [0.003, 0],
+  [0, -0.003],
+  [-0.003, 0],
+  [0, 0.003],
+];
+
+// 주변 점 묻기를 넣기 전에 "나라만" 받은 행은 한 번 다시 묻는다.
+// 배포 시각보다 넉넉히 뒤로 둔다(그 사이 새 방식으로 나라만 받은 행은 한 번 더 묻게 될 뿐이다).
+export const NEARBY_SINCE = new Date("2026-12-02T00:00:00Z");
+
+// 주변 점의 답에 도가 있고 나라가 같으면, 나라는 원래 답, 도·시군은 주변 점의 것을 쓴다. 아니면 null.
+export function withNearbyRegion(
+  original: RegionIds,
+  nearby: RegionIds,
+): RegionIds | null {
+  if (nearby.regionPlaceId === null) return null;
+  if (
+    original.countryPlaceId !== null &&
+    nearby.countryPlaceId !== original.countryPlaceId
+  ) {
+    return null;
+  }
+  return {
+    countryPlaceId: original.countryPlaceId ?? nearby.countryPlaceId,
+    regionPlaceId: nearby.regionPlaceId,
+    cityPlaceId: nearby.cityPlaceId,
+  };
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
@@ -65,18 +97,29 @@ export function pickRegionIds(
 
 // 지역을 Google 에 물어야 하나(설계 §6.4). 사용자가 고른 행, 좌표가 없는 행은 묻지 않는다.
 // 아직 안 물었거나, 일시적 실패(source 없음, 나라 없음)로 하루가 지났으면 묻는다.
+// 주변 점 묻기(NEARBY_OFFSETS) 전에 나라만 받은 행도 한 번 다시 묻는다.
 export function needsRegionCheck(
   p: {
     regionSource: string | null;
     regionCheckedAt: Date | null;
     countryPlaceId: string | null;
+    regionPlaceId?: string | null;
     lat: number | null;
     lng: number | null;
   },
   now: Date,
 ): boolean {
-  if (p.regionSource !== null) return false;
   if (p.lat === null || p.lng === null) return false;
+  if (
+    p.regionSource === "google" &&
+    p.countryPlaceId !== null &&
+    (p.regionPlaceId ?? null) === null &&
+    p.regionCheckedAt !== null &&
+    p.regionCheckedAt.getTime() < NEARBY_SINCE.getTime()
+  ) {
+    return true;
+  }
+  if (p.regionSource !== null) return false;
   if (p.regionCheckedAt === null) return true;
   return (
     p.countryPlaceId === null &&
