@@ -11,7 +11,7 @@ import {
 } from "@/db/queries/places";
 import { setTripBase } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
-import { fetchPlaceCoords } from "@/lib/google-maps-server";
+import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import {
   type PlaceFields,
@@ -19,12 +19,15 @@ import {
   parsePlaceEdit,
   parsePlaceInput,
 } from "@/lib/place-input";
+import type { RegionIds } from "@/lib/region-ids";
+import { isValidPick, regionOptions } from "@/lib/region-lookup";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
 import {
   PLACE_DUPLICATE,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
+  REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
 
@@ -51,6 +54,21 @@ function readPlaceFields(formData: FormData): PlaceFields {
     label: field("label"),
     category: field("category"),
     memo: field("memo"),
+  };
+}
+
+// 장소 고치기의 지역 칸(#133). 칸을 펼쳤을 때만 regionPlaceId 가 온다(접힌 동안은 보내지 않음 → undefined, 지역 그대로).
+// 빈 시군은 null. 표에 있는지·위 지역이 맞는지는 isValidPick 이 본다.
+function readRegionPick(formData: FormData): RegionIds | undefined {
+  if (!formData.has("regionPlaceId")) return undefined;
+  const field = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" && value !== "" ? value : null;
+  };
+  return {
+    countryPlaceId: field("countryPlaceId"),
+    regionPlaceId: field("regionPlaceId"),
+    cityPlaceId: field("cityPlaceId"),
   };
 }
 
@@ -104,12 +122,13 @@ export async function createPlaceAction(
     return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);
   }
 
+  // 지역 Place ID(#133). 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
+  const point = { lat: coords.lat, lng: coords.lng };
+  const region = await fetchRegionIds(point);
+
   let created: Awaited<ReturnType<typeof createPlace>>;
   try {
-    created = await createPlace(user.id, trip.id, parsed.value, {
-      lat: coords.lat,
-      lng: coords.lng,
-    });
+    created = await createPlace(user.id, trip.id, parsed.value, point, region);
   } catch {
     return failed(SAVE_FAILED);
   }
@@ -148,9 +167,22 @@ export async function updatePlaceAction(
     };
   }
 
+  const region = readRegionPick(formData);
+  if (region !== undefined && !isValidPick(region)) {
+    return {
+      values,
+      errors: { region: REGION_INVALID },
+      formError: null,
+      savedAt: prev.savedAt,
+    };
+  }
+
   let updated: boolean;
   try {
-    updated = await updatePlace(user.id, tripId, placeId, parsed.value);
+    updated = await updatePlace(user.id, tripId, placeId, {
+      ...parsed.value,
+      region: region ?? null,
+    });
   } catch {
     return {
       values,
@@ -163,6 +195,20 @@ export async function updatePlaceAction(
 
   revalidatePath(tripPath(tripId));
   return { values, errors: {}, formError: null, savedAt: Date.now() };
+}
+
+// 장소 고치기의 지역 고르기 목록(#133). 표 전체를 브라우저로 보내지 않고 고른 나라의 도·시군만 돌려준다.
+// DB 를 읽지 않지만 로그인한 사람만 부를 수 있다. 표에 없는 나라 ID 는 도 목록이 비어 돌아간다.
+export async function loadRegionOptionsAction(
+  countryPlaceId: string | null,
+): Promise<ReturnType<typeof regionOptions> | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  const id =
+    typeof countryPlaceId === "string" && countryPlaceId.length <= 300
+      ? countryPlaceId
+      : null;
+  return regionOptions(id);
 }
 
 export async function deletePlaceAction(

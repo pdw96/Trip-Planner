@@ -1,0 +1,3494 @@
+// 지역 표(#133): Google 지역 Place ID → [종류, 나라 코드, 우리 이름, 위 지역 ID]. 생성물이니 손으로 고치지 말고
+// scripts/region-table/build.mjs 로 다시 만든다(손으로 정한 이름은 scripts/region-table/manual-names.json).
+// 만든 날짜: 2026-12-01. 저장한 Google 값은 Place ID 뿐이다(서비스별 약관 일반 조항 3). 이름은 아래 데이터와 Intl 에서 왔다.
+// - 해외 광역 지역: Natural Earth admin-1 (nvkelso/natural-earth-vector 5.2.0-pre, 2026-12-01 받음), 퍼블릭 도메인.
+// - 한국 시도·시군: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 vuski/admdongkor ver20261001 (2026-12-01 받음), CC BY 4.0.
+// - 나라 이름: Intl.DisplayNames("ko").
+// 한 줄 = 지역 ID, 종류, 나라 코드, 이름, 위 지역 ID(없으면 빈칸)를 탭으로 나눈 것.
+import type { RegionKind, RegionRow } from "./regions.ts";
+
+const DATA = `
+ChIJlfCemC71pRIRkn_qeNc-yQc	country	AD	안도라	
+ChIJvQhK7lX1pRIRc0IytKfQQ8s	region	AD	라마사나	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJMx4tb17zpRIR3SfXBr8BPNg	region	AD	산줄리아데로리아	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJsVUTOTeLpRIRILCBPm6UAAQ	region	AD	안도라 라 벨라	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJb3Ux2dCLpRIRELGBPm6UAAQ	region	AD	에스칼데스엥고르다뉴	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJjxoc-DOIpRIRALGBPm6UAAQ	region	AD	엥캄	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJMQoHTz5grxIRCdOGHvriZNY	region	AD	오르디노	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJTe6gnypirxIRz3zz-P1hYFk	region	AD	카닐료	ChIJlfCemC71pRIRkn_qeNc-yQc
+ChIJvRKrsd9IXj4RpwoIwFYv0zM	country	AE	아랍에미리트	
+ChIJRcbZaklDXz4R6SkAK7_QznQ	region	AE	두바이 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJpwnSTA5x9j4RD-KEpgxnnrk	region	AE	라스알카이마 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJ0Zp9hY5ZXz4RZlq4HHZvx2g	region	AE	샤르자 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJGczaTT5mXj4RBNmakTvGr4s	region	AE	아부다비 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJHwyp6rZXXz4RerixWbtcrRE	region	AE	아지만 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJP-14gXD99T4RGDyAmyB_vKE	region	AE	움알쿠와인 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJX7kokD0y9D4RvDyz2xuxwaY	region	AE	푸자이라 토후국	ChIJvRKrsd9IXj4RpwoIwFYv0zM
+ChIJbQL_-LZu0TgReNqWvg1GtfM	country	AF	아프가니스탄	
+ChIJt8Y_iOZD1DgRVCLSqsmYA34	region	AF	가즈니	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ6d-j9sWRLz8R7f9Wmxx2ptU	region	AF	구르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJSQqHpM3-2TgRdRNRqQWW0Tw	region	AF	낭가르하르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJQyOIsAOB0DgRh-3gejOpMuM	region	AF	누리스탄	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJkfefVGga3z4ROESisQoTSIE	region	AF	님루즈	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJMeNlJoCQ0DgRfNDKWAO3ufk	region	AF	라그만	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJDYU_q_Wu1jgRvK89m5geWbc	region	AF	로가르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ2_A6g-gxzDgRjD-If2PZcS0	region	AF	바글란	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ3SDHVxMjxDgRV_5_fAjNfsE	region	AF	바다흐샨	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJn3_EDIFQOj8RqKoIiHwIkRA	region	AF	바드기스	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJXxxWsQyW0zgRwkYzvYZ9WWs	region	AF	바르다크	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJw-bKQwDr0jgRQiw8jHsQ-HI	region	AF	바미안	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJWZOescNSyzgRkmVJ8fmfR3k	region	AF	발흐	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ5Wh-KEC0Mz8R7DqSAbOUNxY	region	AF	사르이폴	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJkRkkHpmMzDgRxl2E02iWTU4	region	AF	사망간	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJsaD-6A0tKj8R0ISSlq0BizU	region	AF	우루즈간	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJFYmA4wttLD8RAPdF4XqwhWs	region	AF	우루즈간	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJJXvPbCpb1T4RkMy9IEWILdw	region	AF	자불	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJy3Y1tPgsND8RtHLduwJl08g	region	AF	주즈잔	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJKy5_RIcT0TgREnPvD_jShow	region	AF	카불	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJlXRMFGE20DgR4TSBTQDEsog	region	AF	카피사	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJN4jioLpx1j4RoFWbhJF_35A	region	AF	칸다하르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJNeyraVhS2jgRMl1qCQ6D2iY	region	AF	쿠나르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJRaKR8XvYyzgRkqC69uKmZJo	region	AF	쿤두즈	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJW2nqHxvRzjgR-2IgrlsPjKM	region	AF	타하르	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJfdoK65pjIT8R8idMzdvTQi8	region	AF	파라	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ2cBvFsYk0DgR2uRiSbnkfn4	region	AF	파르반	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJ1WolE2iP0TgRa2st5xx7J_o	region	AF	파르반	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJAd_7s-MwNz8RVnwJqYNWi28	region	AF	파르야브	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJTTsPzXaS1jgRjHf-sgy6MoQ	region	AF	팍티야	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJf0EgW2jW1TgRwl8W58n_gS4	region	AF	팍티카	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJZd8i5jrZPD8RqJ4yJq2HzHE	region	AF	헤라트	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJzZj4Asr31z4ROcQE0J8lluY	region	AF	헬만드	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJx-OXl9qj1zgRtB4RTtpSc7U	region	AF	호스트	ChIJbQL_-LZu0TgReNqWvg1GtfM
+ChIJwdG4bbluDYwRlHmL4Yg3aic	country	AG	앤티가 바부다	
+ChIJddMeHEhPEowRQ_E3yMJV2qY	region	AG	레돈다섬	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJKfEYmcpuDYwR8cNRzaCptAA	region	AG	바부다섬	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJxy3TCjHtEowRz3L6kqeWNNs	region	AG	세인트메리구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJ6cF5YfGWEowRmpa8eUBRPOo	region	AG	세인트조지구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJiT6yVLGTEowR1Umhm7fdKXY	region	AG	세인트존구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJl11ncTjrEowRuxnK5knZrSM	region	AG	세인트폴구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJeQnfs1CUEowRqWPDYcTzvfM	region	AG	세인트피터구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJFzxherK_EowRqQOyAbkXVWg	region	AG	세인트필립구	ChIJwdG4bbluDYwRlHmL4Yg3aic
+ChIJ5QHvjnRjDowRgdTghNNqnTs	country	AI	앵귈라	
+ChIJLUwnvfM7RRMR7juY1onlfAc	country	AL	알바니아	
+ChIJ147xajwrUBMRL2guPawAYGM	region	AL	두러스	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJjdFoO1OhURMRGgqTIi7s514	region	AL	디버르	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJa9mUpFfpURMRu2dDDEepESw	region	AL	레저	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJUTWnWliaWhMR9fDTR_KNChI	region	AL	베라트	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJq8RyxfM7RRMRauu9ZqluA5U	region	AL	블로러	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJKf_7tv0EUhMRXSpKoy9EFug	region	AL	슈코더르	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJHRZnJp5nUBMRSqEA7NdmbjY	region	AL	엘바산	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJHePTPgz7WhMRwyFdQTekvY0	region	AL	지로카스터르	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJo4MyMRN1WhMRgft6g3xpYJw	region	AL	코르처	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJaVcCMfczUhMR6BazzXPc2VI	region	AL	쿠커스	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJJRzjB5Q6UBMR_69Gc6Z43lc	region	AL	티라나	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJmfqXjzz8TxMRtcOcOmoEGGE	region	AL	피에르	ChIJLUwnvfM7RRMR7juY1onlfAc
+ChIJx7pz54RWFUARIy2C63p1tNA	country	AM	아르메니아	
+ChIJm9Pc3qqOQEARgXL97efpEEc	region	AM	게가르쿠니크	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJX-qE8sHRQUARP4B0IPemuXc	region	AM	로리	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJQeqqdg57FUARU6j2Nb77nrM	region	AM	바요츠조르	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJQ3dc--gWFkAR9RCQWScJMNw	region	AM	슈니크	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJKQxCIkAIakARzAAVz3IBwE4	region	AM	시라크	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJ3yLv56RvakARwEd9UZ832IE	region	AM	아라가초튼	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJjcZEQS40FUARcQyEdhOdvEg	region	AM	아라라트	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJeUSTBSjsakAR41dW4eWpKEU	region	AM	아르마비르	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJc-dHAcOiakAR9TDRSvqQzRU	region	AM	예레반	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJEc520YqcakARhQHt4oXtveE	region	AM	코타이크	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJI79HxcesQUARIv3KOpnZKWA	region	AM	타부시	ChIJx7pz54RWFUARIy2C63p1tNA
+ChIJJ4utyk7yURoRPU5KDZ0oClk	country	AO	앙골라	
+ChIJDYgNpdM_nxsRUxXTAP1x9Ps	region	AO	나미브	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJJ4utyk7yURoRh72IMlZ_E38	region	AO	루안다	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJEVp3X2_EKBoRpjYihiADm30	region	AO	룬다노르트	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJgQrmpNIa0hsRkYalgfMSrn4	region	AO	룬다술	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJsbm57UoKNRoREMEUDmbQxV0	region	AO	말란즈	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ34rbBqR2fRkRrc4iU_Sr0d0	region	AO	모시쿠	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJy-7lhHXRrxsRnUa_guvLoE8	region	AO	벵겔라	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ-cW4PAsjThoR0_l5o9P8eBQ	region	AO	벵구	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ-_veeaIEyhsRH-psN2W1wZI	region	AO	비에	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ29_227R1txsRd_lMopWX8yo	region	AO	우암부	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ11tSpTAjRBoRla0xexL2jd4	region	AO	우이즈	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ8e-6cINLoxsRDBPEVCG2svQ	region	AO	우일라	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJExVtT5QPXBoRVylQ7iNKnRo	region	AO	자이르	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJPeaDEPOMXRoRm9uiXm3sbCM	region	AO	카빈다	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJg1JOSR8zlhsRRqMFqDgGBb8	region	AO	쿠네느	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJ8Zwt1k_QwRsRf7426eJMRfM	region	AO	쿠안두쿠방구	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJgVAfSXcgSRoR1HpLfduIyGI	region	AO	쿠안자노르트	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJm13pGRGXshsRwiRyhDUK97Q	region	AO	쿠안자술	ChIJJ4utyk7yURoRPU5KDZ0oClk
+ChIJS3WQM3uWuaQRdSAPdB--Um4	country	AQ	남극 대륙	
+ChIJZ8b99fXKvJURqA_wKpl3Lz0	country	AR	아르헨티나	
+ChIJiRjkWq1rDZYRL9Kzu9ExMIw	region	AR	네우켄	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJm_z9wv8FKJQRYHNdBKV3wbc	region	AR	라리오하	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJ6TZppA1t3JURyFjyX753Fqw	region	AR	라팜파	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJC1OmsMSC4pUR266wM__G38I	region	AR	리오네그로	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJ_f_VXVt0eZYRJHgEHW9YAgk	region	AR	멘도사	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJM-NMXSQR-JQRHVqx6381Xfs	region	AR	미시오네스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJ2YFSWbe87ZURRKHw3PwJ00o	region	AR	부에노스아이레스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJu39FBT3KvJURF8D35_z0YOE	region	AR	부에노스아이레스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJPdeaUuQ71JURRryKvYMe7l0	region	AR	산루이스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJX1N_w_37tr0RfCPI_XcNueQ	region	AR	산타크루스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJbxhssh7ASpQRvDtaZyBOPo4	region	AR	산타페	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJzxmuSU-oJZQRpZuk02QcO-I	region	AR	산티아고델에스테로	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJl9Q8oylAgZYR37HjZ-P_UjU	region	AR	산후안	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJx9DqOCkNG5QRmHnD9tEbSos	region	AR	살타	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJvy9Iut1RpZURgmPU3PBLKGk	region	AR	엔트레리오스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJR3LI4_rvQJQRleyel8CWr04	region	AR	차코	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJR3BXosaj4r0RKKImS45F1No	region	AR	추부트	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJvdQKAsVdIJQR3MJsfSPDVzI	region	AR	카타마르카	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJNcbaCaHULJQRnokOgQ8wLec	region	AR	코르도바	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJs6lQkqyLTJQRDX3jVziDc4s	region	AR	코리엔테스	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJWUwJqOlFIpQR_QxdHCqFwuk	region	AR	투쿠만	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJISlD2c8iTLwRjdjwjDVU7oA	region	AR	티에라델푸에고	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJpwz0Xr4sapQRRF1cxa5GtKA	region	AR	포르모사	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJhwBc5_ahBJQReU7OMLKRXoE	region	AR	후후이	ChIJZ8b99fXKvJURqA_wKpl3Lz0
+ChIJyf1IkreEpnER3UuuLZ5z7vM	country	AS	아메리칸 사모아	
+ChIJh-KMm_4epnER87XRKgoEFLU	region	AS	로즈 애톨	ChIJyf1IkreEpnER3UuuLZ5z7vM
+ChIJ7Wop47x6p3ERVQQ8duY8pBU	region	AS	마누스	ChIJyf1IkreEpnER3UuuLZ5z7vM
+ChIJ9fQ7jP4epnEREnYeHTRffe4	region	AS	스웨인스 아일랜드	ChIJyf1IkreEpnER3UuuLZ5z7vM
+ChIJqwNnTASdpnERYs53qhJn3eI	region	AS	웨스턴	ChIJyf1IkreEpnER3UuuLZ5z7vM
+ChIJDRBuX1eFpnER0uOcM-bDOx4	region	AS	이스턴	ChIJyf1IkreEpnER3UuuLZ5z7vM
+ChIJfyqdJZsHbUcRr8Hk3XvUEhA	country	AT	오스트리아	
+ChIJ8S5gEt2BbUcR3C5ibAmuoVU	region	AT	니더외스터라이히	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJ8dxKDsMgbEcR-ug-uLdLQpg	region	AT	부르겐란트	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJfyqdJZsHbUcRLtSMhiK2NLw	region	AT	빈	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJUQItuHg1bkcRNH0i-37kBdA	region	AT	슈타이어마르크	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJYQObWYWXc0cRiJXDA3yBSHw	region	AT	오버외스터라이히	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJF10lEmOQdkcR-QUwo-ARoac	region	AT	잘츠부르크	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJF_WJpph0cEcRP8merT25Wtk	region	AT	케른텐	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJvZXdim96d0cRT6aEn0VVfs0	region	AT	티롤	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJRQmqIqESm0cRTZpV9Z8FT4Q	region	AT	포어아를베르크	ChIJfyqdJZsHbUcRr8Hk3XvUEhA
+ChIJ38WHZwf9KysRUhNblaFnglM	country	AU	오스트레일리아	
+ChIJDxnz5sJyUSsRdScAAAAAAAA	region	AU	노던 준	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJDUte93TLDWsRLZ_EIhGvgBc	region	AU	뉴사우스웨일스	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJT5UYfksx1GoRNJWCvuL8Tlo	region	AU	빅토리아	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJ88foW55Yp2oR2ND6PZl5fts	region	AU	사우스오스트레일리아	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJSxCboN9MFmsRA3huXDhEWOc	region	AU	오스트레일리아 수도 준	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJ0YTziS4qOSoRmaMAMt9KDm4	region	AU	웨스턴오스트레일리아	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJRWcFsaSIFGsR8NZDkLQJBgQ	region	AU	저비스베이 준	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJ_dxieiTf1GsRmb4SdiLQ8vU	region	AU	퀸즐랜드	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJz_o0fifteqoRZEBAKd2ljyo	region	AU	태즈메이니아	ChIJ38WHZwf9KysRUhNblaFnglM
+ChIJ23da4s84hY4RL4yBiT6KavE	country	AW	아루바	
+ChIJGevhxGjkikYR7Y5Cc4P2Q80	country	AX	올란드 제도	
+ChIJI9HkgQm_ikYR8i7GR23fEbY	region	AX	룸파랜드	ChIJGevhxGjkikYR7Y5Cc4P2Q80
+ChIJj22YK27EikYRK52EZ-YVJg4	region	AX	마리에함	ChIJGevhxGjkikYR7Y5Cc4P2Q80
+ChIJUXXYvLMei0YR7zdFQUIM8bA	region	AX	바르되	ChIJGevhxGjkikYR7Y5Cc4P2Q80
+ChIJ3x2iGtl8MEARCM2DPmtSyeY	country	AZ	아제르바이잔	
+ChIJjRWtS43LFUARXHNpRXhHuqQ	region	AZ	셰루르구	ChIJ3x2iGtl8MEARCM2DPmtSyeY
+ChIJ16k3xxWiSxMRDOm3QwPi920	country	BA	보스니아 헤르체고비나	
+ChIJQduwW0YJXEcRj9QJvVfpCpc	region	BA	브르치코 행정구	ChIJ16k3xxWiSxMRDOm3QwPi920
+ChIJXTFCZmySWEcR6KwQRe40bvg	region	BA	트레비네	ChIJ16k3xxWiSxMRDOm3QwPi920
+ChIJU5OpZm2oX0cRS7IhJeWTkuw	region	BA	헤르체고비나네레트바	ChIJ16k3xxWiSxMRDOm3QwPi920
+ChIJoxoyrvvxQ4wRKzb0jLNR7A4	country	BB	바베이도스	
+ChIJixBvftzoQ4wRJ7hcgAz1WpU	region	BB	세인트루시구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJ-b7LpwL3Q4wRkoPpRyia_pY	region	BB	세인트마이클구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJiyAABojuQ4wRPtO8oSRuIOI	region	BB	세인트앤드루구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJ1WdXeDnwQ4wRyEkl3wq7hq0	region	BB	세인트제임스구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJr4g6f8HzQ4wRdXFEYOrwlDY	region	BB	세인트조지구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJYwBXM4TtQ4wR1IuKkNf_ExE	region	BB	세인트조지프구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJ1arzx5PyQ4wRLGuIEAVTOME	region	BB	세인트존구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJ8c8BRr7xQ4wRpQEY7KnHj88	region	BB	세인트토머스구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJfRSVWJDvQ4wRvh06q3XxpTc	region	BB	세인트피터구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJHZnLvc6MQ4wR3Q9u_mIQt6o	region	BB	세인트필립구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJ2cyW6Qz1Q4wR-uU29mLap2U	region	BB	크라이스트처치구	ChIJoxoyrvvxQ4wRKzb0jLNR7A4
+ChIJp4vhgO2qrTARa_zhxOAoLQ8	country	BD	방글라데시	
+ChIJRf0h8AO5VTcR62cTS3TcQ4o	region	BD	다카	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJUQxO4QxR4zkRWai2T3_wsaE	region	BD	라지샤히구	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJL0YnmnJP4zkRyR9Cdx-3iD4	region	BD	랑푸르구	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJh-Ts-wc0VTcR4p__WGnMHFU	region	BD	바리살	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJnzJw0tNUUDcRqXQ1C8Iab4Y	region	BD	실렛	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJfUw6kK7YrDAR-UHUMwrCIdY	region	BD	치타공	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJ5_-3ZHeQ_jkREbs1DmwDK7c	region	BD	쿨나구	ChIJp4vhgO2qrTARa_zhxOAoLQ8
+ChIJl5fz7WR9wUcR8g_mObTy60c	country	BE	벨기에	
+ChIJpeuHbqSSw0cRIIBML6uZAAE	region	BE	베스트플란데런	ChIJl5fz7WR9wUcR8g_mObTy60c
+ChIJ_58PdIbEw0cRMIBML6uZAAE	region	BE	브뤼셀	ChIJl5fz7WR9wUcR8g_mObTy60c
+ChIJlzHhZWvxwUcRQIBML6uZAAE	region	BE	에노	ChIJl5fz7WR9wUcR8g_mObTy60c
+ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc	country	BF	부르키나파소	
+ChIJKb2IQBpLKQ4R2kf7oEhdA1I	region	BF	간주르구 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJE0A1GCe4KA4RWHRuu5efjCg	region	BF	나멘텡가 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJRVkejS9xLA4Rm09y45mVPmQ	region	BF	나우리 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJw6b6P7rEyg8R0nUZoCsE-0g	region	BF	레라바 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJtdzcWU_xLw4R2WBsvsmWAxI	region	BF	로룸 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJ7yOi7H86MQ4RGtjZ6GP0AXI	region	BF	수루 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJI065StTdLQ4R4WyQ4d-wKxs	region	BF	시실리 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJKWVx8qOwJw4RcfAWtXuf_vk	region	BF	우달란 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJwbK8rllXNA4Rj0mf7N5Tros	region	BF	우에 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJ0yX8w7q-Lg4RZOb7BimB9qo	region	BF	카디오고 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJtQR3Pj4NKg4R6vIf-cbz4vg	region	BF	쿨펠로고 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJMc10Baik1hER7Nzuj7sIMeA	region	BF	타포아 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJ-WpTsoLPzA8RyVn4DAUtnso	region	BF	포니 현	ChIJm3Cm1SbKLQ4Rq22DRu0Kkyc
+ChIJifBbyMH-qEAREEy_aRKgAAA	country	BG	불가리아	
+ChIJ-eJFpPwPqUAREFC_aRKgAAM	region	BG	가브로보	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJP77ZdMsUpUAR8E-_aRKgAAM	region	BG	도브리치	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJs2yxknOnr0ARAE2_aRKgAAM	region	BG	라즈그라드	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJhQZNmZvaq0ARoEy_aRKgAAM	region	BG	로베치	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJU8sSnG_xrkAREE2_aRKgAAM	region	BG	루세	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJqdn0TdzLVEcRUFO_aRKgAAM	region	BG	몬타나	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJjz6nva-6pUARoE2_aRKgAAM	region	BG	바르나	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJOdL1n2ItqUAR0E2_aRKgAAM	region	BG	벨리코터르노보	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJXzuWWd_tpkARIEy_aRKgAAM	region	BG	부르가스	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJS6QJk1xsq0ARwE2_aRKgAAM	region	BG	브라차	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJsyJP1I-xqxQRMEy_aRKgAAM	region	BG	블라고에브그라드	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJK2JCg81-U0cRoFy_aRKgAAM	region	BG	비딘	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJMZWM1zN7qkARIE2_aRKgAAM	region	BG	소피아	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJo6WgMoOGqkARcE2_aRKgAAM	region	BG	소피아시	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJxwjN7Z-JpUARME2_aRKgAAM	region	BG	슈멘	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJ3zOFc4pZrBQRgFq_aRKgAAM	region	BG	스몰랸	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJbf7TtSNqqEARgE2_aRKgAAM	region	BG	스타라자고라	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJzQGsiMYgpkAR4Fm_aRKgAAM	region	BG	슬리벤	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJBwQmIPbBr0ARQE2_aRKgAAM	region	BG	실리스트라	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJA0kUAY6xp0ARcEy_aRKgAAM	region	BG	얌볼	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJpZiQ2nZurRQRIFK_aRKgAAM	region	BG	커르잘리	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJj355CHmdqhQRgFG_aRKgAAM	region	BG	큐스텐딜	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJVcjHxH5Dr0ARoFu_aRKgAAM	region	BG	터르고비슈테	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJqZPoTjuwrBQR0FO_aRKgAAM	region	BG	파자르지크	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJY63uZwWzqhQR4Ey_aRKgAAM	region	BG	페르니크	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJc1OZQH91rEAR8Ey_aRKgAAM	region	BG	플레벤	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJ-8N2V7vRrBQRkFS_aRKgAAM	region	BG	플로브디프	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJ71OmPXa7shQRYEy_aRKgAAM	region	BG	하스코보	ChIJifBbyMH-qEAREEy_aRKgAAA
+ChIJEaJHak5SSD4RRhDa2-JQlC4	country	BH	바레인	
+ChIJ88RCu5FRSD4RU7oIWGa8_vg	region	BH	남부	ChIJEaJHak5SSD4RRhDa2-JQlC4
+ChIJSRK11GeoST4RJ3jRrfb8Pi8	region	BH	무하라크	ChIJEaJHak5SSD4RRhDa2-JQlC4
+ChIJxXM3pe6xST4RVYcPhi-RLQs	region	BH	북부	ChIJEaJHak5SSD4RRhDa2-JQlC4
+ChIJo5Ng-m-vST4RGbXeFQV4px4	region	BH	수도	ChIJEaJHak5SSD4RRhDa2-JQlC4
+ChIJW_FUNtNEwRkRjewxVg5NI7E	country	BI	부룬디	
+ChIJZUzgEq1FwRkR-3BKlW5x0bk	region	BI	기테가	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJyTBQxCy0xhkRZ5NXmhPc1qE	region	BI	루이기	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJ5YJNXGnQwBkRcdRR-DJ6NFQ	region	BI	루타나	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJO3O0eGWYwBkRaSF_3Q7Iwoc	region	BI	마캄바	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJ7dCd3q5iwRkRrMrZEr5D64k	region	BI	무람비야	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJ1ci7rchxxBkRsXQCj3hwrPw	region	BI	무잉가	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJ4fOPky5UwBkRdoo0COQpvpo	region	BI	부루리	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJB7mqj5ctwhkRpwxlTr2ES9o	region	BI	부반자	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJS0RSZA-DwRkRH2JqXi6RdSc	region	BI	부줌부라 교외	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJtTIAPjuDwRkRIk-9BBO5pjY	region	BI	부줌부라 도시	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJHdKqLs0UwRkRty-_NouIG2M	region	BI	음와로	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJV0HtmC-RwxkRnz0B4qtFBoU	region	BI	응고지	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJey8GTZVDwhkRCkgyKRCq4TA	region	BI	치비토케	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJwRNx8v4HxBkRwvwu8ZANwik	region	BI	카루지	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJx99_XK_awxkRnG24Qy59dqM	region	BI	카얀자	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJtcohOcUXxBkRp3NYK0WjfG0	region	BI	캉쿠조	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJeYg_hbyAxBkRFLbdamx-8-4	region	BI	키룬도	ChIJW_FUNtNEwRkRjewxVg5NI7E
+ChIJlVZ6BCtUIxAR9S5iy_h3suw	country	BJ	베냉	
+ChIJPzgRKWj5LBARn_Ez9FhYIn4	region	BJ	동가	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJyU68autVIxAReN45SVdFJiU	region	BJ	리토랄	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJgWi0ySV9JBARpvjW_w8KF34	region	BJ	모노	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJ3wT92PVaMhARL80sZzHHVwg	region	BJ	보르구	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJQdumAcr40hERWcimMFfjcsg	region	BJ	아타코라	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJZ_efgUG5JBARlPEzU2Gr30M	region	BJ	아틀랑티크	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJLXXwGRGlzRERAmxr5d0Wc5k	region	BJ	알리보리	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJo2dXruJIOxAR9ddT7MA6NVs	region	BJ	우에메	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJL8CMsCBsJRARm3Vu02Y0cRI	region	BJ	주	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJjaFyRZKsLxARmh_U8U9gDK4	region	BJ	콜린	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJocGmvnuqJRARZthpzYquDOE	region	BJ	쿠포	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJteOzh0jXOhARAnO00dnN50w	region	BJ	플라토	ChIJlVZ6BCtUIxAR9S5iy_h3suw
+ChIJnej-KlR1DowR5nUq6msRdAE	country	BL	생바르텔레미	
+ChIJpbBohp4TLYoRvLiZLMf93zw	country	BM	버뮤다	
+ChIJm8Gqjn4TLYoRv9phzlvzY7w	region	BM	데본셔	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJZfCn-kgWLYoRYuJyveI95LM	region	BM	사우샘프턴	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJ0yn6vB8XLYoRxrXT3BGNmsg	region	BM	샌디스	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJkwJhFWVtLYoRoaAYd0J2n0Q	region	BM	세인트 조지스	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJ-fK49EcTLYoRmOW8tIZribM	region	BM	스미스	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJKZ7UHNUVLYoRR1w9amti0oA	region	BM	워윅	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJ2zDDAWgULYoRWmTSeMhkaO0	region	BM	파젯	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJH1lPtg8ULYoRqF2OkGTZfRc	region	BM	펨브로크	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJ03bv3NUSLYoR9Yu5SyNYAnU	region	BM	해밀턴	ChIJpbBohp4TLYoRvLiZLMf93zw
+ChIJ0bm4BEuZGDIR1toJ3YA1_l0	country	BN	브루나이	
+ChIJNdEAxi2LIjIRJLhHiwJZkmI	region	BN	브루네이무아라구	ChIJ0bm4BEuZGDIR1toJ3YA1_l0
+ChIJAXZAEO2-GDIR5IX8fvwL3EE	region	BN	블라잇구	ChIJ0bm4BEuZGDIR1toJ3YA1_l0
+ChIJTQy1bN1vIjIRDbBoUrWup-8	region	BN	투통구	ChIJ0bm4BEuZGDIR1toJ3YA1_l0
+ChIJg9H2bs2dIjIRD_9mNqHn-YM	region	BN	틈부롱구	ChIJ0bm4BEuZGDIR1toJ3YA1_l0
+ChIJlaK7d4nfXpERv-0VAbvCnhw	country	BO	볼리비아	
+ChIJlaK7d4nfXpERKLhSnzPJmSQ	region	BO	라파스	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJzZvTkoHD05MRbFe-FLT_e-w	region	BO	베니	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJAbhn4SS4kpMRLO9APzZJY8g	region	BO	산타크루스	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJeQXFojnBV5ERQ1tJZIM6keM	region	BO	오루로	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJKZOyWuaH95MRBpHxk51ehR0	region	BO	추키사카	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJDzo8InN045MRZsPyOK8unjw	region	BO	코차밤바	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJf_UWywlIBpQRT9gDwuptTUs	region	BO	타리하	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJheWF34ABfpERd-zzIHoGxLo	region	BO	판도	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJ_ZYkGnRO-ZMRTOfRLsvlcSM	region	BO	포토시	ChIJlaK7d4nfXpERv-0VAbvCnhw
+ChIJt7kdj4sYIowRz7WDIdc1beE	country	BQ	네덜란드령 카리브	
+ChIJ5z8miz4ag44R9TaEQM-4iUc	region	BQ	보네르섬	ChIJt7kdj4sYIowRz7WDIdc1beE
+ChIJJ8xh6UIgDowRvrW3lGIYA6o	region	BQ	사바섬	ChIJt7kdj4sYIowRz7WDIdc1beE
+ChIJPVI3W4_8EYwRQTSZMHOlKbg	region	BQ	신트외스타티위스섬	ChIJt7kdj4sYIowRz7WDIdc1beE
+ChIJzyjM68dZnAARYz4p8gYVWik	country	BR	브라질	
+ChIJ9SC5hmO5XZMR0_CMzfjYxgg	region	BR	고이아스	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJw4riypQYmAAR0IMFwRrDSQM	region	BR	리우데자네이루	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJ5RzMm3rX7QcRNCls2aOrdmI	region	BR	마라냥	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJGQM3SOexnZMR-4EhfeJoYsY	region	BR	마투그로수	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJg3Of4tuRfpQRrBBUaenYHDU	region	BR	마투그로수두술	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJiUIyZaGQpgARs-edN8lwIRE	region	BR	미나스제라이스	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJs6U8onwDFgcRBe2RtF9vkn4	region	BR	바이아	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJ-f9SwCVN2ZQRK6t_7YB1Jys	region	BR	산타카타리나	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJrVgvRn1ZzpQRF3x74eJBUh4	region	BR	상파울루	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJIRZgFj-9BQcR2fH-ZmvKyqw	region	BR	세르지피	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJxYbmJxizvQcRQniVr-A1tDs	region	BR	세아라	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJ0W4di1w_GJIR-i48a_ZqbRc	region	BR	아마조나스	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJIXuZzXM9ZY0R1Lz2dkVhGpE	region	BR	아마파	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJuQaRTqqNf5ERwQc2CMUK7CU	region	BR	아크리	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJmw1SLyP9AAcRLfY9f-U5LX4	region	BR	알라고아스	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJ1wSIEPI6WpMRVlAUyZAjuj4	region	BR	연방구	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJWWNkeZUGtwARmfdQPCTVG04	region	BR	이스피리투산투	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJlzmxUh9QI5MRbDnMRWKG1OM	region	BR	토칸칭스	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJlwksrJn5iJIRCvNV5z7IXjE	region	BR	파라	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJnWK4MJQL25QRYfDOY1D9k-g	region	BR	파라나	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJz8iY7rZMpQcRtAE8MiSbKB8	region	BR	파라이바	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJxYYck518AAcRJhdAk2oZ4B0	region	BR	페르남부쿠	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJj7KAcHzlggcRpZT2BFRx51o	region	BR	피아우이	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJW_TM33EGk40RFHqcnvIAX2k	region	BR	호라이마	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJV2tRb9lcMpIR3SEGNNVjN3M	region	BR	혼도니아	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJreroSfVNsAcRxJ5NHKwJJak	region	BR	히우그란지두노르치	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJA1i0QAxyBJUR3nOfr9uzn60	region	BR	히우그란지두술	ChIJzyjM68dZnAARYz4p8gYVWik
+ChIJPQ9Isjua1ogR5XnHaoO0PhM	country	BS	바하마	
+ChIJ0bMpVkzsI4kRKOocUif1Egs	region	BS	노스아바코	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJC3Fo20y2KIkRTLQhH-0kOY0	region	BS	노스안드로스	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJGakt4XeAL4kR2Y2b1FRA-9I	region	BS	뉴프로비던스섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJXXZkYi3nMokR5ExD_iVBaFo	region	BS	래기드섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJ9YHiUlSxNokR335-RHPa9Bc	region	BS	럼케이섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJAS5QK0_6M4kRXBGGkHk5KLU	region	BS	롱섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJmVV6_NP2SokRGVhey2G2ZeY	region	BS	마야구아나	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJzaS5ORHPLokRyd0THoaij7o	region	BS	맹그로브케이	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJNxStXspqJIkRJKQQTuYEQPk	region	BS	무어스아일랜드	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJ_15u_PrWJYkRNvdLdkUGvWg	region	BS	베리 제도	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJMQA-hR6MJ4kRS6O8MWh-EiM	region	BS	비미니	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJ85nYGAxZJIkRn47WtyOyi0o	region	BS	사우스아바코	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJqQGyMC-5LokRrasf7PcpNd0	region	BS	사우스안드로스	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJ_ZJiELQPMIkRxgdUOTPcD0U	region	BS	사우스일루서라	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJTfSeBuDjNokRQg3aoIA5h0s	region	BS	산살바도르섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJPZAfH_l9JIkR_SrjoQQJPUw	region	BS	센트럴아바코	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJP1kPDs0qKYkReaTxwmlgpPM	region	BS	센트럴안드로스	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJ2RQCl7-6OokRNz1rBhp2NnY	region	BS	센트럴일루서라	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJb_QPf_oENYkRD7VRScWPeRA	region	BS	아클린스섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJm4SiLdPHMYkR66uMIQTsA44	region	BS	엑수마	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJrQFAGuLUJokRJCZ56vZZ_Jk	region	BS	웨스트그랜드바하마	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJv9mGkOV7tY4R6sGIFm7PuQ4	region	BS	이나과섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJtVmSb6qsJokRhlIoPyT4Oro	region	BS	이스트그랜드바하마	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJB2wjo-LvMIkR1Y1T_bXLAQw	region	BS	캣섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJOePdvze6NYkRHl6dJz4eiSE	region	BS	크루커드섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJza5UwhvYJokRJ-JOqh3cDWw	region	BS	프리포트	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJZeLGjr4VJYkRpGlfW55UVD0	region	BS	하버섬	ChIJPQ9Isjua1ogR5XnHaoO0PhM
+ChIJz5XFc6WSWzcR2rw2KGWsDLs	country	BT	부탄	
+ChIJY1lhlJ6KXzcRFZ-P4K70VDY	region	BT	가사 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJv8BnMAg-WTcRZdtUrwOJwVo	region	BT	게일레그푸그	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJh5dwaUwT4jkR-rA98f9bOJI	region	BT	다가나 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJqwyFYJyEXjcR8hhuuymnzfk	region	BT	룬체 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJByQ4zSZVWTcRgiiZsEQGZaw	region	BT	몽가르 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJ09XIZQqvXzcRePACZYLAzww	region	BT	붐탕 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJO-_6E5WcWzcRXHs55B23vDE	region	BT	삼드룹종카르 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJ3WeLxx3c4zkRDRzaBPZGb0w	region	BT	삼체 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJraEGSU2rWDcRS9I3vp5Ghwc	region	BT	왕두에포드랑 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJkVt0AcstWTcRev9-gd6_rks	region	BT	젬강 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJ6fiRKrhq4jkRu8htRZZChKw	region	BT	추카 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJZ11w47yoWDcRy4Ikn0ohsa8	region	BT	치랑 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJATjlCc55XDcRBzJjcl-iSLc	region	BT	트라시강 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJcVjgNy46XDcRBaKCd69J99k	region	BT	트라시양체 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJR9w_l5_NWDcReSL-SkLKEYw	region	BT	트롱사 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJJ6RZ_WdU4DkR5dncGSK9-KY	region	BT	팀부 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJ3_LdAHQE4TkRTanQZ4keJTs	region	BT	파로 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJad9lSk_jWzcRdR7CXemsRJg	region	BT	페마가첼 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJt8MVW33Y4TkRY-xScV3Nu0M	region	BT	푸나카 현	ChIJz5XFc6WSWzcR2rw2KGWsDLs
+ChIJESJF0SFDpB4Re68Vhyp8ZPE	country	BW	보츠와나	
+ChIJ2_KhKBpbux4RWi-dPmPXmtQ	region	BW	가보로네	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJPxkx9nxQABwRpFvEzL33JAU	region	BW	간지 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJ7XSANqhbux4RRO7r8Zlx3UE	region	BW	남동부 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJlWVOGI5yox4R4e90qESR62I	region	BW	남부 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJmU-nAOzKvB4RtmbRKKidgmE	region	BW	로바체	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJixxVUohotB4RLN4I5HkbPMw	region	BW	북동부 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJo0iC_xDW_BsRXX7y_NeQAjc	region	BW	북서부 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJgb5WTUGLth4Rb0i-wYmACTg	region	BW	셀레비피퀘	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJq1tslcLNsh4RcvES6RrVcfg	region	BW	소와	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJMaGTy74WtB4R-oDZFaT2TYs	region	BW	중부 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJVbBZyCrPpB4RuqoyZSXyxHk	region	BW	퀘넹 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJN0K0X08Tux4R7Gx-vA6L9tQ	region	BW	크가틀렝 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJt6SyP2HqHRwR6wanBeHLGS4	region	BW	크갈라가디 구	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJSe_4mWZotB4RClfLE-jonCA	region	BW	프랜시스타운	ChIJESJF0SFDpB4Re68Vhyp8ZPE
+ChIJgUit4oQl2kYREIzsgdGhAAA	country	BY	벨라루스	
+ChIJ3Qcofbwx10YRvRlkpYrJmzM	region	BY	마힐료우	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJ4w7XKTHO20YRgIzsgdGhAAE	region	BY	민스크	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJLYlCZvkLIUcR93BLf6j985E	region	BY	브레스트	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJ59aqCSbiz0YRjtiFes6qwec	region	BY	비쳅스크	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJswX2bnVp1EYRXm4VP35AKWk	region	BY	호멜	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJu5YcsjrW30YRtAIPeKwCpLc	region	BY	흐로드나	ChIJgUit4oQl2kYREIzsgdGhAAA
+ChIJ-foSwT5bXI8RTuMeP02KSvY	country	BZ	벨리즈	
+ChIJjU1Odp5GXI8R9Gnf8G_6efo	region	BZ	벨리즈 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJ5YuYFpkPXY8RLagQHLzNVA4	region	BZ	스탠크리크 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJU3DMrirwW48Ro8kL1OKsPqE	region	BZ	오렌지워크 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJE6Mw4WfVXY8RKrsFp7Ef4PM	region	BZ	카요 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJqxb2v-hhW48R4_W_oO2Nof0	region	BZ	코로살 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJXQuJ7hyzYI8R1zunic_Dgec	region	BZ	털리도 구	ChIJ-foSwT5bXI8RTuMeP02KSvY
+ChIJ2WrMN9MDDUsRpY9Doiq3aJk	country	CA	캐나다	
+ChIJRc8Y3pgSWUsRQAnP-B5YAgE	region	CA	노바스코샤	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJDcHTs_Q4EVERjVnGRNguMhk	region	CA	노스웨스트 준	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJ7aUkKkkjCE0RtqnxTwVx0_8	region	CA	누나부트 준	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJzQ41MtD9o0wRzAVoAlrJbeY	region	CA	뉴브런즈윅	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJD_AvfcKjDEsRqDl21bOd7GQ	region	CA	뉴펀들랜드래브라도	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJE7XnRW_gbVIRaMfBq_JVDxw	region	CA	매니토바	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJr2prqsdmelMR-fHnN-lBG4g	region	CA	브리티시컬럼비아	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJL3ZlI7Fx-FIRK-HCklcrNBU	region	CA	서스캐처원	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJtRkkqIKyCVMRno6bQJpHqbA	region	CA	앨버타	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJrxNRX7IFzkwRCR5iKVZC-HA	region	CA	온타리오	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJiYtStJiBF1ER6pbMYdWcFC4	region	CA	유콘 준	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJoajRnzS1WEwRIABNrq0MBAE	region	CA	퀘벡	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJxYN_1N1SXksRhmaS9NXWaKk	region	CA	프린스에드워드아일랜드	ChIJ2WrMN9MDDUsRpY9Doiq3aJk
+ChIJwWnofonFDi8Rpp_jEPBC0ds	country	CC	코코스 제도	
+ChIJvUZ1ms_6eRkRQfGTrF4-xgQ	country	CD	콩고-킨샤사	
+ChIJmUwEH8Iu6hkRJUYjbkpK_ZU	region	CD	남키부	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJ6Zz1tpDDSBcRSGmUnk1P2eU	region	CD	동부	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJH_PPWaIL7xkR_bIgDJ1_iwg	region	CD	마니에마	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJdzCxNScoFhoRXNzU_mHbyRs	region	CD	반둔두	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJw2_lYFWG4BkRlBuOXc5NHjQ	region	CD	북키부	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJpRAGosZZpxARCT-Hpm1I2_k	region	CD	에카퇴르	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJXST7G2ZEXBoRSw-ShdaVL0o	region	CD	중앙콩고	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJVWomfa0l9BkRuu7MKpZgfC8	region	CD	카사이오리앙탈	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJocq7dA32IRoRjr0f3d2IWTA	region	CD	카사이옥시당탈	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJJZvkiL-lhBkRl4F7P8uQw9o	region	CD	카탕가	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJf0gENADeahoR1CwcRLB63vU	region	CD	킨샤사	ChIJvUZ1ms_6eRkRQfGTrF4-xgQ
+ChIJt6KGjVPpuBARJIBcWgLGm7g	country	CF	중앙 아프리카 공화국	
+ChIJF-JaYjbQ2hAR5G90uBwpGfE	region	CF	나나그레비지	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJf3YetPjF6xARCozSID-Pegs	region	CF	나나맘베레	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJbRjE09cEvxARbSbZkVIfJWQ	region	CF	로바예	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJuTGSxfTT6hARs24opP9CCUM	region	CF	맘베레카데이	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJIzvoQKU50RAREGwdBcheKKo	region	CF	바밍기방고랑	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJF_SORVrZtRAR57-ct0teGOE	region	CF	바스코토	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJM_FlMawwKxcRsfmU3C6yZVQ	region	CF	바카가	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJs37G0ojmuBAR-PvU6PkNpac	region	CF	방기	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJG6Rx76YzvhARdswQZBKsUvw	region	CF	상가음바에레	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJ_VH3-Dq_MBcRFYM4j6UBXKE	region	CF	오트음보무	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJHyzEi0M60xAREKtOj13KWYA	region	CF	오트코토	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJA6pX7RzvuBARSNzWwdX2_6s	region	CF	옴벨라음포코	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJK39mrCw_yRARN7ANnCctLvU	region	CF	와카	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJ0esH5XRdwxARbzzeB1IvCds	region	CF	우암	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJxYG1DzPl6RARt2ILnmAjMec	region	CF	우암펭데	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJOzrqA-TCNRcRFbUCThhxf-8	region	CF	음보무	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJJdnNAnC_xRAREcCwP3Da-sQ	region	CF	케모	ChIJt6KGjVPpuBARJIBcWgLGm7g
+ChIJCROj3WOlYBoRj2z8FM96AVU	country	CG	콩고-브라자빌	
+ChIJhaC9WqY5ZBoR596dVGvJAGs	region	CG	니아리	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJdZ7J-qsGcBoRYDlMPJnb0yQ	region	CG	레쿠무	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJC4jI1n6koxARuNRhTfQngTg	region	CG	리쿠알라	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJx5CEEDyvaBoR_dKNVmNkvDk	region	CG	부엔자	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJA043m--_axoRwKb4wqTT4ns	region	CG	브라자빌	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJz-wjjQTumBARKgMUYRrJUu4	region	CG	상가	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJKeZtzce6YBoRnh-v85jRqBg	region	CG	쿠일루	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJYcvzhnskdhoRviMti3E6dio	region	CG	퀴베트	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJzYlpKij1nRARFpoaG66VPhM	region	CG	퀴베트우에스트	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJQ726M0elYBoR83mw5F035NA	region	CG	푸앵트 누아르	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJ85V0iQkzahoR8FXenq8hvkA	region	CG	풀	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJ2bDw6eKCcRoR2r7WmTPbBQg	region	CG	플라토	ChIJCROj3WOlYBoRj2z8FM96AVU
+ChIJYW1Zb-9kjEcRFXvLDxG1Vlw	country	CH	스위스	
+ChIJGwykPoKRhEcRENgYQIj_AAE	region	CH	그라우뷘덴	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJG4ysI7EthUcRVROZoIdLIuw	region	CH	글라루스	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJxargAWHmjUcR_VjopE8rdzw	region	CH	뇌샤텔	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJ58I7cff1j0cRYNcYQIj_AAE	region	CH	니트발덴	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJoRAKiyTDmkcR6o3KFbp6rgs	region	CH	루겔	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJIQ3mFsjlj0cRINcYQIj_AAE	region	CH	루체른	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJNQdrO_i1kUcRE3lb88jFOqw	region	CH	바젤란트	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJZW5Lc163kUcR_qJqDx28q3Y	region	CH	바젤슈타트	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJF5p_6psij0cRYNgYQIj_AAE	region	CH	발레	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJdxs61MA5jkcRoBDj6pdqoAg	region	CH	베른	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJtZALbaItjEcRUNgYQIj_AAE	region	CH	보	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJj3-TjqF3kEcRhTthzBjvZsc	region	CH	샤프하우젠	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJNX_63JZLhUcRYFgHLO5Xzb0	region	CH	슈비츠	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJK32y9fMXkEcRfc5XB_gNGvg	region	CH	아르가우	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJ979wCHEfm0cRD6-ER66wR4E	region	CH	아펜첼아우서로덴	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJh1Ha4mQXm0cRT4yedLMmXbA	region	CH	아펜첼이너로덴	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJ7zEf3Ufyj0cRO9o02ufd0UM	region	CH	옵발덴	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJh70oMINDhUcR16HLniPoKFA	region	CH	우리	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJ5c1jUUNkjEcRgNgYQIj_AAE	region	CH	제네바	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJyQT15fgkjkcRNQMSD5syOis	region	CH	졸로투른	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJtV6GwMXkkUcRkNgYQIj_AAE	region	CH	쥐라	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJgR05O1mqmkcRovjNQ3_Mi_U	region	CH	추크	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJa_ltU3EKkEcRfy571124_mM	region	CH	취리히	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJQXF3xLXrmkcR3143PnN4ED4	region	CH	투르가우	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJg946LtqXhUcRuN5YORraPgw	region	CH	티치노	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJf_oOyunYjUcRAJfu1-gz8bg	region	CH	프리부르	ChIJYW1Zb-9kjEcRFXvLDxG1Vlw
+ChIJZ6BJsIcTlg8RQO65fGIe-QE	country	CI	코트디부아르	
+ChIJr2py1xCjsg8R2Va8EgwDqY0	region	CI	뎅겔레	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJR6bqhQj4rw8RKKLmMg4QI68	region	CI	디쥐트몽타뉴	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJHb5lrLZGwA8R_to8RXrArss	region	CI	라귄	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJdajZY-a9uA8RlrvAKtbTO_I	region	CI	라크	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJV032TdrLlw8R-DH04Ep5XPg	region	CI	바사상드라	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJWTh6r-fhsA8RMkxouBypg9E	region	CI	바핑	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJ64S-loa4yQ8RWDoYxhSpr2c	region	CI	발레뒤방다마	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJz0OqU8L0tA8RZMeTgs-MRpQ	region	CI	사반	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJW1qhQL2ivw8RAK0YFrlvDVU	region	CI	쉬드방다마	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJUanYLhvfuw8R1DCyLn3ON1Q	region	CI	오트사상드라	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJF_7w0_yUxw8RcaATC2uGfvs	region	CI	은지코모에	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJseA3Xmcazw8RD_F7jYwerwE	region	CI	장잔	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJuRY-ehCQww8Roxo17A8i8nk	region	CI	코모에 현	ChIJZ6BJsIcTlg8RQO65fGIe-QE
+ChIJ3d57ue-KVHER2LQIiA6lTAI	country	CK	쿡 제도	
+ChIJL68lBEHFYpYRHbkCERPhBQU	country	CL	칠레	
+ChIJcZihAkzVbpYRrgOvwC2F4XE	region	CL	뉴블레	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJ6fJlCK47GJYRi_izE_gxn28	region	CL	로스라고스	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJWb_RpcmBFpYRjswu7I9LtWE	region	CL	로스리오스	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJKZ0BY11DY5YRqX7hWhgM3Rc	region	CL	리베르타도르헤네랄베르나르도오이긴스	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJTbM2xJs_UrwRdsqdI0JNjXM	region	CL	마가야네스 이 안타르티카칠레나	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJoRI7r6JUZJYRgJtZAXiVauQ	region	CL	마울레	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJgQQv5TIRiJYRXsgoZ5nfWBE	region	CL	발파라이소	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJJ2I4O0tIaJYRUcPgDN5T5cg	region	CL	비오비오	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJUR74fWpvYpYR2oNLRG3CzWA	region	CL	산티아고 수도	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJXcfo0MiyFJYRBgahIIUY3TE	region	CL	아라우카니아	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJEQWs7gx-WpERH_0UYq_-Tn4	region	CL	아리카이파리나코타	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJEW0Xuf2kir0R8_7BupS9_Ms	region	CL	아이센델헤네랄카를로스이바녜스델캄포	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJXyWul5E3kZYRNDjx8hodVB4	region	CL	아타카마	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJczaOlqKJpZYRLWxXNFXeQu0	region	CL	안토파가스타	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJlwJR-DU4iZYRoQPPxe4umIU	region	CL	코킴보	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJFevuW0dlUZER_NjmLCvrPwM	region	CL	타라파카	ChIJL68lBEHFYpYRHbkCERPhBQU
+ChIJIQ8-cFM3YRARU5uCmUXEAys	country	CM	카메룬	
+ChIJSVR3GmHRiBARB46Ntm5_1js	region	CM	남부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJR30IXzrHYBAREw_mApHA4A4	region	CM	남서부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJfYUIQ2CYkhARegFaQ-sQo-k	region	CM	동부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJbf7h4osSYRAROTQqubbrl5s	region	CM	리토랄	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJY84g8C3I_BARzuy9UeTEQp8	region	CM	북부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJqzsR-j0WXxAR-_gnaMmyA28	region	CM	북서부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJPWy600KZ9RAR9lifxK0sABs	region	CM	서부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJWwh3JNS18RARIt_y5d85GnE	region	CM	아다마와	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJd3maMHrPixARaSVjg0STQEc	region	CM	중앙	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJN67D-yJtHBERbwYZUxIq0Zo	region	CM	최북부	ChIJIQ8-cFM3YRARU5uCmUXEAys
+ChIJwULG5WSOUDERbzafNHyqHZU	country	CN	중국	
+ChIJ5bRHsW5cTDYR2b_TuLO4yq8	region	CN	간쑤성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJP1yvMvGFUjERKZ8lCW8c1C4	region	CN	광둥성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJj7-8RK_kpDYRSneHIIaz2WE	region	CN	광시 좡족 자치구	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJmdNtrupnvzYRXtWrAHYdnOw	region	CN	구이저우성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJ3xRp0kvMBTYRUOnCbYFGl9U	region	CN	내몽골 자치구	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJb0K7hAzlPzYRXDRtPR6FAv0	region	CN	닝샤 후이족 자치구	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJhdMfpC5ejzURAE0F4i5UWns	region	CN	랴오닝성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJuSwU55ZS8DURp8_dOLuVd8A	region	CN	베이징시	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJf0-rNUfNjzURZLPhcCMuOtk	region	CN	산둥성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJn6frE2B6YzYRFldhy29uyUE	region	CN	산시성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJAZbireuoCjYRL-LvlMM8zpw	region	CN	산시성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJBftfxTICsjUR_z-KXanY9fI	region	CN	상하이시	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJq017_YwABjgRoQdnNuwWQag	region	CN	신장 위구르 자치구	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJs829aDPn5DYRuf6Zj898j94	region	CN	쓰촨성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJ14JwoYykNDQRbXB1bhXWqHo	region	CN	안후이성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJKVugMtuD0DYRKayNyrfrPKY	region	CN	윈난성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJIXUyNUX2LzQR_wfvzG--O64	region	CN	장시성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJRcJLMdoAtzURtVOFbLbqlI0	region	CN	장쑤성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJv8wKpTQSSTQRt3wYNsVx74E	region	CN	저장성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJlRSTe5_xN14RPYRD0fIcNw8	region	CN	지린성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJF29zVi8YkjYRm0fNSFdwVao	region	CN	충칭시	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJ7Qtie5eHADcRv523fabL7Sg	region	CN	칭하이성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJF0mT4o_97TURbfN4fk2owic	region	CN	톈진시	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJwSxKnH4xYTcRmdoThGIswR8	region	CN	티베트 자치구	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJ2_lEcNNUFTQR6FDb5LQ07k4	region	CN	푸젠성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJpdA4dTgDTzER9tAWQRQTSbg	region	CN	하이난성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJYd_UVOOS1jURyxqiJ3gVsoI	region	CN	허난성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJ1YZMyjCpjDURIfse5yIKRWA	region	CN	허베이성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJf5YvzrYfW14RAK9gg8wDQ_0	region	CN	헤이룽장성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJTTiHaRi6IDQR5Syu5AuRIcw	region	CN	후난성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJb_KF3fiuLjQRPpKqljdJeeU	region	CN	후베이성	ChIJwULG5WSOUDERbzafNHyqHZU
+ChIJo5QVrjqkFY4RQKPy7wSaDZo	country	CO	콜롬비아	
+ChIJ10lZEGXbEI4Rx1SITSuSNWQ	region	CO	과비아레	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJxcyKHHy1CI4RDHFJQZQeVI4	region	CO	과이니아	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJjQ6m6H4gLI4R6uZgqP61Nns	region	CO	나리뇨	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJe7AZn3ZFZo4RnvxECXA4KSY	region	CO	노르테데산탄데르	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ_zhyYhSJi44RFpd9GoPY5iI	region	CO	라과히라	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJIa1iMeKAOI4RsIIuwg6R6io	region	CO	리사랄다	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ83MHO58wX44RGxlZqXQjgSk	region	CO	마그달레나	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJb0oPImFBFo4RxjdvCI8cRdY	region	CO	메타	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJj0EMhiryNo4RoExlemHhg-s	region	CO	바예델카우카	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJJ2oGbEu7BI4RQvT_2Z0Zfc4	region	CO	바우페스	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJZ0-SYJsAP44RBHEcWTjKX1U	region	CO	보고타	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJg6KQ-HWkaY4R95-8ZFsl4f8	region	CO	보야카	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJhWiv4EXQWI4RFZYP9gSTAaY	region	CO	볼리바르	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJL0wGYMm4DI4RShTsnujDtOo	region	CO	비차다	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJm4wE_VJ4Qo4RJeD6ou1GDvc	region	CO	산탄데르	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJgbkNEIiPXY4RUFQJbpp0Hog	region	CO	세사르	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ8YlDTjxaWI4R-0EWY0TZLd8	region	CO	수크레	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJkRzPv_RFbo4Rpil-EU7aG-w	region	CO	아라우카	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJuR67ovBG5JERmc75jvwzR3U	region	CO	아마소나스	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ89ro1UIt9I4RfwE4srgW80c	region	CO	아틀란티코	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJg6eo2bIpRI4RmpWBdco2ClQ	region	CO	안티오키아	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJCzCnagAjO44Rvf5euiPn0bo	region	CO	우일라	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJxfeIZXCPSI4Rvl1GgkYTYKU	region	CO	초코	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJM364TjQMa44RAKlGyUkZ9Cg	region	CO	카사나레	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ7bbI7I7IL44Rf_y3Js5Ch2I	region	CO	카우카	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ71Y71ZiLIY4RdwaRZv8sn2I	region	CO	카케타	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJcd6LEpw9R44RjJ6clEdODWg	region	CO	칼다스	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ80WQ6Jq6WY4RIn6pt7InGok	region	CO	코르도바	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJK68WFusoP44R7QjR-rW8PJM	region	CO	쿤디나마르카	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJX4ofDKJUOI4R44PjiT5XqwU	region	CO	킨디오	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJCd_Y75zEOI4RlzwFW87NAc8	region	CO	톨리마	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJ4dNiCRwQJ44RphIOU5DEezg	region	CO	푸투마요	ChIJo5QVrjqkFY4RQKPy7wSaDZo
+ChIJJcmsIWLlko8RK5qBNSX3VGI	country	CR	코스타리카	
+ChIJ5Qgciip9dY8RRfkqAYIQCOE	region	CR	과나카스테	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJacc9YAgYp48R3i3ZZ490WFo	region	CR	리몬	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJxRUNxULjoI8RNuhDZCmsjv8	region	CR	산호세	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJpSS3LpYFoI8R5BKsAon5sWo	region	CR	알라후엘라	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJj8D_gfSXoI8RlGLqtuASE4Q	region	CR	에레디아	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJDXVNCJvWoI8RkBmaG8EaWxE	region	CR	카르타고	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJ1xELzDOEn48Rx0vtxOBPLL4	region	CR	푼타레나스	ChIJJcmsIWLlko8RK5qBNSX3VGI
+ChIJtUx6DwdJzYgRGqQQkVL3jHk	country	CU	쿠바	
+ChIJ1bUQjma3zo4RooktucwZ0RY	region	CU	관타나모	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJESEgfP_v0Y4RtFu5aKPaDvI	region	CU	그란마	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJw2n8-Zw40o4ReVP3qBbkmi8	region	CU	라스투나스	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJCXq2s9mW0ogRhOifoEZHaZg	region	CU	마야베케	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJPV1I_i380ogRJwx4NSzFsC0	region	CU	마탄사스	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJifjfUccd1YgR944ryeeultc	region	CU	비야클라라	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJKV844ZNlzo4RRbF82DL3jBw	region	CU	산티아고데쿠바	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJzya4GI-lKo8RrXjXQEJT_MA	region	CU	상크티스피리투스	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJI-CEEjTQKokRM3YE6P274Fs	region	CU	시에고데아빌라	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJRycjivc3K48RG6iHSCJkrQc	region	CU	시엔푸에고스	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJ2WWacm0gzYgRj6Tp1IvmoNk	region	CU	아르테미사	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJbQS2MpOc0ogRMJFrpYnL3IY	region	CU	아바나	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJf9aKbKq0zY4RQL6PE95lvaI	region	CU	올긴	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJJRbb1l1d044RisP8LfHZl_A	region	CU	카마궤이	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJ-XEkrXKsNI8RUkCsAMZVetg	region	CU	피나르델리오	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJn-41CEr7Mo8RI112X05eUH0	region	CU	후벤투드섬	ChIJtUx6DwdJzYgRGqQQkVL3jHk
+ChIJMVERWSGPNQkRH-oY-TbyGms	country	CV	카보베르데	
+ChIJQQyyB_1iNQkRRck5jXzibCs	region	CV	마이우시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJ1xD4N9caNgkRKyLlWRIIv6Y	region	CV	모스테이루스시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJwZjraiYpSwkRmKlDSE1iIfg	region	CV	보아비스타시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJgxU0egw6NgkRGn3spbgrYC8	region	CV	브라바시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJT3SE6dUPNgkRxkwJ303VsSc	region	CV	산타카타리나두포구시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJjcydfWaMNQkRRTkkylniTWM	region	CV	산타카타리나시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJFzGs84eFNQkR7yX9vX-S4aI	region	CV	산타크루스시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJ4fDeyAShTAkRSt4J6i3z3DE	region	CV	살시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJs1Ml5PyaNQkRlYYajUujqqA	region	CV	상도밍구스시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJV0su2eqJNQkRe3ElUIQFbYc	region	CV	상미겔시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJlz7KsgsfTwkRU9B_Jt9wTVc	region	CV	상비센트시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJTfOXp7aPNQkRfzf0luP-rB4	region	CV	상살바도르두문두시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJazU6E-IQNgkRWVaM14TsHp4	region	CV	상필리프시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJn-rN3vSrTgkRa0YhOKhVH2M	region	CV	타하팔드상니콜라우시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJC70BtfB0SgkR6scvixquScA	region	CV	타하팔시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJnYHyHCQHTwkR00yVelcsFR8	region	CV	파울시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJR5KLOhsMTwkRs6un0LZGbFQ	region	CV	포르투노부시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJV_GnJLaQNQkR8sSzx_UCrKA	region	CV	프라이아시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJf1iCuWuRNQkRb-b-o0Nmy2A	region	CV	히베이라그란드드산티아구시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJbwgYxIinTwkR-s0AJzHUJlc	region	CV	히베이라그란드시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJ6R9bOeWqTgkR6RaIIIFAd2s	region	CV	히베이라브라바시	ChIJMVERWSGPNQkRH-oY-TbyGms
+ChIJx_3HYr6dhI4RI0fG2yiSf_w	country	CW	퀴라소	
+ChIJz6fA4yea9S4RFup1BAnW5xU	country	CX	크리스마스섬	
+ChIJVU1JymcX3hQRbhTEf4A8TDI	country	CY	키프로스	
+ChIJVU1JymcX3hQR_5K54nIRpr8	region	CY	니코시아구	ChIJVU1JymcX3hQRbhTEf4A8TDI
+ChIJ9-FHE24l3hQReFClTZFX_sQ	region	CY	라르나카구	ChIJVU1JymcX3hQRbhTEf4A8TDI
+ChIJnfQCrBYz5xQRLX_D4zXlKbs	region	CY	리마솔구	ChIJVU1JymcX3hQRbhTEf4A8TDI
+ChIJUVAq7Tmu3xQRORKzewiJCWs	region	CY	파마구스타구	ChIJVU1JymcX3hQRbhTEf4A8TDI
+ChIJ-Z15bukG5xQRGy25_NlQolg	region	CY	파포스구	ChIJVU1JymcX3hQRbhTEf4A8TDI
+ChIJQ4Ld14-UC0cRb1jb03UcZvg	country	CZ	체코	
+ChIJjQugXLi_EkcRwKgUZg-vAAE	region	CZ	남모라바	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJZ2aXTChNc0cRQKgUZg-vAAE	region	CZ	남보헤미아	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJw21vd603CUcRgKgUZg-vAAE	region	CZ	리베레츠	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJ20M_Z4beE0cR8KgUZg-vAAE	region	CZ	모라바슬레스코	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJVf0Z3PAQDUcRsKgUZg-vAAE	region	CZ	비소치나	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJSSEHIaM6EkcR0KgUZg-vAAE	region	CZ	올로모우츠	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJyauIT6CJCUcRcKgUZg-vAAE	region	CZ	우스티	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJo_KPDpyTC0cRMKgUZg-vAAE	region	CZ	중앙보헤미아	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJLWCw1F9xE0cR4KgUZg-vAAE	region	CZ	즐린스키	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJzfOKMreRoEcRYKgUZg-vAAE	region	CZ	카를로비바리	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJaUFizQjADUcRoKgUZg-vAAE	region	CZ	파르두비체	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJi3lwCZyTC0cRIKgUZg-vAAE	region	CZ	프라하	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJaWXbs0u_CkcRUKgUZg-vAAE	region	CZ	플젠스키	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJMfr5cQ2GDkcRkKgUZg-vAAE	region	CZ	흐라데츠크랄로베	ChIJQ4Ld14-UC0cRb1jb03UcZvg
+ChIJa76xwh5ymkcRW-WRjmtd6HU	country	DE	독일	
+ChIJoUhCjnwWuUcRX4_XT34yTC8	region	DE	노르트라인베스트팔렌	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJZTST8-ORsEcRAHkCY3fPJgE	region	DE	니더작센	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJY4Hac2nMl0cR_M8OuHuSeBc	region	DE	라인란트팔츠	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJNzjcO6xQrEcRsuXdZ-Tc2MY	region	DE	메클렌부르크포어포메른	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJ3wZkgmIbkUcRYEgkDb9IjMY	region	DE	바덴뷔르템베르크	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJqVPfD0wEn0cRYHk4CaQlHQE	region	DE	바이에른	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJ8_KccStOqEcRhtFXjKWPuo0	region	DE	베를린	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJmzZ86O1PqEcRjN9SNJwmIoE	region	DE	브란덴부르크	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJNePuDBAosUcRbkKsojcptUI	region	DE	브레멘	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJc3WJVkK7s0cR4HhaxmOJJAE	region	DE	슐레스비히홀슈타인	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJMR-owu-klUcRcHncENXUIgE	region	DE	자를란트	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJR0Kum3LeCUcRsHmIQsuxIQE	region	DE	작센	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJgSRR6JnwpUcRdN4O6BbFHdE	region	DE	작센안할트	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJk_E62n8PpEcR0Hk0dMGOIAE	region	DE	튀링겐	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJuRMYfoNhsUcR8HjYe_I9JgE	region	DE	함부르크	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJCdXa3QzsvEcRZ2Vv2bH-Lus	region	DE	헤센	ChIJa76xwh5ymkcRW-WRjmtd6HU
+ChIJAfb5NGfUIhYRiFsP76e7chQ	country	DJ	지부티	
+ChIJF9DHvsGXPBYRs9S4ypeOKlE	region	DJ	디킬	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJh2Rj5FU_IxYR76hSk7rpesA	region	DJ	아르타	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJiy6mdfpmIxYR8ZgGbooWJWE	region	DJ	알리사비에	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJJbO80d1iGBYRohU4CiQ_NLs	region	DJ	오보크	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJ8f7DdF8EIxYR_moqvP5hIbU	region	DJ	지부티	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJC4k6FbHKIhYRgAuCJzgFubI	region	DJ	타주라	ChIJAfb5NGfUIhYRiFsP76e7chQ
+ChIJ-1-U7rYnS0YRzZLgw9BDh1I	country	DK	덴마크	
+ChIJF0eXAaulTEYRQFSorMmvAAM	region	DK	남덴마크 지역	ChIJ-1-U7rYnS0YRzZLgw9BDh1I
+ChIJb8pj4aWGU0YRUFSorMmvAAM	region	DK	덴마크 수도 지역	ChIJ-1-U7rYnS0YRzZLgw9BDh1I
+ChIJdaEzlL4lSUYRIFSorMmvAAM	region	DK	북윌란 지역	ChIJ-1-U7rYnS0YRzZLgw9BDh1I
+ChIJpZIzniqWUkYRYFSorMmvAAM	region	DK	셸란 지역	ChIJ-1-U7rYnS0YRzZLgw9BDh1I
+ChIJdQCVe2YPTEYRMFSorMmvAAM	region	DK	중앙윌란 지역	ChIJ-1-U7rYnS0YRzZLgw9BDh1I
+ChIJFVoV8vrSFIwRPP06BQmRs0k	country	DM	도미니카	
+ChIJcXGtsHYta4wRK6PP6zfZ4Ys	region	DM	세인트데이비드구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJd0-Yz_IqFYwRTTCB2GJPZFw	region	DM	세인트루크구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJqSTG8BgrFYwRYJOjb9U0CX0	region	DM	세인트마크구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJ2yZIFhrLFIwR6xReoXvUpVU	region	DM	세인트앤드루구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJESZDpyTVFIwR1MSQT_vl_xo	region	DM	세인트조지구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJFazx7JDNFIwRSffhHUVopaY	region	DM	세인트조지프구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJtQVg-BfJFIwRf5xkU_7_bbk	region	DM	세인트존구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJB2iyC44qa4wRnrMtIzgw5Sw	region	DM	세인트패트릭구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJVRn6Vl3TFIwRpK54_myKt4o	region	DM	세인트폴구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJKSki-PTOFIwRbiXiJcnMS7I	region	DM	세인트피터구	ChIJFVoV8vrSFIwRPP06BQmRs0k
+ChIJ9bbx3jiIr44R4PcNBiQPAqY	country	DO	도미니카 공화국	
+ChIJ9bbx3jiIr44Rn83_cBw_FCk	region	DO	국가 지구	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJN1PcDHYhsY4Rfb0wT6XQqoU	region	DO	다하본	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJV3D7P-4tro4R0Eelrk0oXtk	region	DO	두아르테	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJZzeVDwe7sI4RKE6NJRA_pLw	region	DO	라 에스트렐레타	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJ9aEre6r4pY4RDRW9q91BvBk	region	DO	라로마나	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJCxifGZ0ssI4RSNC_MN_oW1s	region	DO	라베가	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJQTzPG5sapo4RNWuVsD4KAFg	region	DO	라알타그라시아	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJw6EOdppGro4RMUX_pgQFJ94	region	DO	마리아트리니다드산체스	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJiVTpNTTer44Rt6f5dyEYclo	region	DO	몬세뇨르노우엘	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJUwpeiulDsY4RnzqSspIitLk	region	DO	몬테크리스티	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJI4EMHaGYr44RiklvPdBL-xg	region	DO	몬테플라타	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJcayHRG5fuo4R05h-HZBZjRE	region	DO	바라오나	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJuxfadfhwuo4RVukhVUJXdBk	region	DO	바오루코	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJZ15RkgCjsY4RHx0jwaKlDfw	region	DO	발베르데	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJg9ep6VDjro4Rpnw41GfcgXI	region	DO	사마나	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJw-gGMw7Gr44RxdP2-rHuZEw	region	DO	산체스라미레스	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJ95QwH41gpY4RMBbkAQ3-fEU	region	DO	산크리스토발	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJs21C9kZ-r44R0m6IgNibyFo	region	DO	산토도밍고	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJTxYIuHi0sY4RXZAxtXSOyCc	region	DO	산티아고	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJnU2mu3UDsY4RtuOgExPlVwM	region	DO	산티아고로드리게스	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJu8tZdTZmr44RViCmLfPs0FU	region	DO	산페드로데마코리스	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJ4QdWseoAsI4R8aFHfEBsjZk	region	DO	산호세데오코아	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJXaI4WV2IsI4RWY86fbv2OW0	region	DO	산후안	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJBxbRP9KXuo4Re6r-x3HWmlU	region	DO	아수아	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJrTKTGnQUr44RjVjg9-hU1HI	region	DO	아토마요르	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJg-6o36Yoro4RM2AZ9d6Fxmo	region	DO	에르마나스미라발	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJy7sB8pcUro4RV1HTDjWjtN0	region	DO	에스파이야트	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJ12TwB6gmr44ROzfLuKOrbnU	region	DO	엘세이보	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJK7C4Z_MSuo4RQRLcQfOH2xY	region	DO	인데펜덴시아	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJd-5eMsAxuo4RthOCeyM4jJg	region	DO	페데르날레스	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJE_8VH35OpY4RcWKcM6lzklU	region	DO	페라비아	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJGVrpGpfssY4RFlIjFuYkPwo	region	DO	푸에르토플라타	ChIJ9bbx3jiIr44R4PcNBiQPAqY
+ChIJ0XsDKGqKfg0RovjXq-O-QHE	country	DZ	알제리	
+ChIJ2cCo5cQlZxIRKR2PepKZCDA	region	DZ	가다이아	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJEfS2QP1d8BIRoMYANX7-vGs	region	DZ	겔마	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJbRLxZj6TgA0RdL9HdGpYEOM	region	DZ	나마	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJy9nuo0riYhIRKeNkLZgeR_o	region	DZ	라구아트	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJgXJ190JmgRIR_gAtxZZ8bEA	region	DZ	렐리잔	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJM8CmChfPgRIRC9UzjCyEk1U	region	DZ	마스카라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ5_bvAojajhIRhpPfyJdFZPo	region	DZ	메데아	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJl5Tjij4CghIRfcJtTwlcglA	region	DZ	모스타가넴	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJu6u4lvcr8hIRb2s71vE0nHc	region	DZ	밀라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJn5Avv5UR9BIRm3-EkEJtHcA	region	DZ	바트나	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJe9c1xzobjg0RAla7SOit6ro	region	DZ	베샤르	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJifN2SPYojRIRAv717cOvwfI	region	DZ	베자이아	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ9_yu7zuRjBIRcuNksYytpcg	region	DZ	보르즈부아레리즈	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJsUoUL8TnjRIRUWD8hWVNkSM	region	DZ	부메르데스	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJwXB0xTo9jBIRP3soP3GfzRY	region	DZ	부이라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJS4iuDh4EjxIRLdmkPHD8Esc	region	DZ	블리다	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ0cG1UdQJ9RIReFVDk1J97io	region	DZ	비스크라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJJW-NKkwMgBIRV--IC8K8uBM	region	DZ	사이다	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJh53w_-AK8xIRDeB3goi08fo	region	DZ	세티프	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJkZZiKaRx-hIRwm0y71GdUAc	region	DZ	수크아라스	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJDc9G2L8MhBIRVC32qP40nZI	region	DZ	슐레프	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJe93_cd7H8RIRJjlYZvqcjtE	region	DZ	스키크다	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ27TQMTIAfw0Rl7ZOHzs-lBA	region	DZ	시디벨아베스	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJHeBuc3Cf9Q0RIav-zL2pWxw	region	DZ	아드라르	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJS508O2Q1hBIR3TuTlGnJetQ	region	DZ	아인데플라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ7X5Xf7MjeQ0Rb6B_7rCYUsY	region	DZ	아인테무셴트	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJcXVOA7sH8BIRbOrVJL-6QsY	region	DZ	안나바	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ2x5uZB9SjhIRXcEYQTvpwDU	region	DZ	알제	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJzRJgJ7VseRIR_q5EW5NkfeU	region	DZ	엘바야드	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJWw3cJw4RWRIR8SOiFaDhr6I	region	DZ	엘웨드	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJJ3WtelLA-hIRLa_GOUuhu_M	region	DZ	엘타르프	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJh6BGnleIfg0RzqjBeO7OpEc	region	DZ	오랑	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJmeLGNF-cQxIRL69NIOKt6H8	region	DZ	와르글라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ_3xDyUbW8BIRQKOnZuLaET0	region	DZ	움엘부아기	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJYZlX4qxUihIRrH76sTSwaG4	region	DZ	음실라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ9apwJ1k0LBIRDGwbESAL9FA	region	DZ	일리지	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJkc4FiqMFYhIRBS9NdZPZjY8	region	DZ	젤파	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJY764dJNG8hIR2qR8-U8IvRM	region	DZ	지젤	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJaVDWHfNU9hIRLViVaxYxX2A	region	DZ	켄셸라	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJCWUkcLQM8RIRN_cJk5bhKl4	region	DZ	콩스탕틴	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJaSLqlGMAEhIRiuJQhArj92g	region	DZ	타만라세트	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJv8wKP8bU-RIR5uWS02DHNP4	region	DZ	테베사	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJlfe6yTCjeA0R6NVQECYjTlI	region	DZ	틀렘센	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJG1qDBNVihhIRo1Pb00tZjB4	region	DZ	티셈실트	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJvTyCj9TRhhIRqbUvwq6CB6U	region	DZ	티아레트	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJgxgFIh6vjRIRsyHldvAPgsI	region	DZ	티지우주	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJpzAGyn6BhRIRYInWoHAoMmo	region	DZ	티파자	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJC6VveujgwA0RsiDOV3JL8mY	region	DZ	틴두프	ChIJ0XsDKGqKfg0RovjXq-O-QHE
+ChIJ1UuaqN2HI5ARAjecEQSvdp0	country	EC	에콰도르	
+ChIJvyyfMe6SqpoR8kaYg2O8vpU	region	EC	갈라파고스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJKckndQcJLZARB13ypFhT8n0	region	EC	과야스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJH1Xvf6OB05ERB0qMRp0Z15c	region	EC	나포	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJl6eE6HNOK5ARvJ8x3RB5u7M	region	EC	로스리오스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJVU3qZvnDNJAR6ATUBx2hOfc	region	EC	로하	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJU0L8Mk-mK5ARERhXWyvmJ7M	region	EC	마나비	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJh4vKJj7kzZERFyZyTNQDv4s	region	EC	모로나산티아고	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJVSFPQTMW05ERvASs4DCX1qo	region	EC	볼리바르	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ5S8hdF8Zy5ER3LW-0fhJpuc	region	EC	사모라친치페	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ-XPDlcXpLZARdh9zOJ9EIHM	region	EC	산타엘레나	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJIQw9MfVI1ZERkuJ7OeztmZI	region	EC	산토도밍고데로스차칠라스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ134Y8oICKI4RJH3O53a6PJM	region	EC	수쿰비오스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ1RL9y9DezJERvUd00KfRPBU	region	EC	아수아이	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJo4gQ2boxK44RLocNouWCiiQ	region	EC	에스메랄다스	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ47FAOV0OM5AR9FJrzwXjAek	region	EC	엘오로	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ7Z1JV4m_15ERTBWJDj_tgV8	region	EC	오레야나	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJXTdbeKE8Ko4Ra1N65thz2_c	region	EC	임바부라	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJf4Qvy5jx0pERo1CpXqIv1q0	region	EC	침보라소	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJZfePUZkSzZERiMNInQX2GGM	region	EC	카냐르	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJTevV57poKY4RceQ97kvAIjY	region	EC	카르치	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ0Vt5nQZh1JERUDuJqd0FU4M	region	EC	코토팍시	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJmXjfUxIR1pERWfs7B5zJafg	region	EC	퉁구라우아	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJud1v08df0JER64TOuLoguIM	region	EC	파스타사	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJN-TvJYNw1ZERnqEqXhutzpQ	region	EC	피친차	ChIJ1UuaqN2HI5ARAjecEQSvdp0
+ChIJ_UuggpyUkkYRwyW0T7qf6kA	country	EE	에스토니아	
+ChIJGVNYfDct7UYRsGD8GG2zAAM	region	EE	라플라	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJkYf9Ff9Y7UYRcGD8GG2zAAM	region	EE	래네	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJ0zwY69Z1k0YRgGD8GG2zAAM	region	EE	래네비루	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJ86SszJwK60YR4GD8GG2zAAM	region	EE	발가	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJXTMR3X736kYRAGH8GG2zAAM	region	EE	버루	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJHeNB2iOZ7EYR8GD8GG2zAAM	region	EE	빌리안디	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJ8ydWE-5y8kYRwGD8GG2zAAM	region	EE	사레	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJYYCdyCg4k0YRYGD8GG2zAAM	region	EE	얘르바	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJQZDt9tyulEYRUGD8GG2zAAM	region	EE	여게바	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJe13Sj0NglEYRQGD8GG2zAAM	region	EE	이다비루	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJBWDePa0260YR0GD8GG2zAAM	region	EE	타르투	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJpYnrfIb-7EYRoGD8GG2zAAM	region	EE	패르누	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJi8ZnKZjd6kYRkGD8GG2zAAM	region	EE	펄바	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJkawxZkDqkkYRIGD8GG2zAAM	region	EE	하리우	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJD9B0TEHp8kYRMGD8GG2zAAM	region	EE	히우	ChIJ_UuggpyUkkYRwyW0T7qf6kA
+ChIJ6TZcw3aJNhQRRMTEJQmgRSw	country	EG	이집트	
+ChIJE9x_eFO29xQR3QnHBbdKuk4	region	EG	가르비야	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJwR6eLwRBWBQRJqwgD9dpxfs	region	EG	기자	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJOYNFFvnm-RQRcs0NUo4nQcs	region	EG	다미에타	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJRzUFqbed9xQRNmEepNk-1Wk	region	EG	다칼리야	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ2VSRmgAFSRQRDXK36XzO-go	region	EG	룩소르	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJI6Xz6KyvehQR8p7b4KoGe0s	region	EG	마트루	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJBdZjQVrf9xQR_r82vRaMjW0	region	EG	무누피아	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJUxg_BFfDRBQRaIucRAwsTuY	region	EG	미니아	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJj614YJyAWRQRVAumRvOqy1U	region	EG	베니수에프	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJg2TxDBff9RQR5Tw_nkZ21Fc	region	EG	베헤이라	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ2-aE7UTw9xQRZSgcbsQ4Mmo	region	EG	샤르키야	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ9aeCoHNF-RQRKc7JLUamnXs	region	EG	샤말시나	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ0z3RsDCMRRQRry4sXtHrTus	region	EG	소하그	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ7SqEpu8kVhQRn7V15aKr-og	region	EG	수에즈	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJQ2PXWVx7NhQRHYjDpZ_cj94	region	EG	아스완	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJkciUDcXCRBQRTLWLRwWYl5E	region	EG	아시우트	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJWZ62TNvE9RQRg7c5SPRCLeQ	region	EG	알렉산드리아	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJizo3_7NpRxQRv-B5djN7Zhw	region	EG	알와디알자디드	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJ-eAR0kOq-RQR7wn6y7BKQTg	region	EG	이스마일리아	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJnTDondsYVBQR99_a5OvAiw8	region	EG	자누브시나	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJz6gXkZ0QWBQRuaJt4gI9myY	region	EG	카이로	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJHRrDWQ1b9hQRJ6DyfF3kedE	region	EG	카프르엘셰이크	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJRc1M4GNzWBQRTOP2Z4a2_yw	region	EG	칼리우비야	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJH7eY2Tq2ThQRw9xZLWAzxsg	region	EG	케나	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJH6Fh8YBdWRQR7TezKkzqmjw	region	EG	파이윰	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJKSv9YJ8L-RQR_9lrvzYtM34	region	EG	포트사이드	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJu0BOz2nESxQRcpmBbGaEHaA	region	EG	홍해	ChIJ6TZcw3aJNhQRRMTEJQmgRSw
+ChIJUyEwIyVIIgwRWtffcxj4prc	country	EH	서사하라	
+ChIJZYW6nT9abRYR-g4SL_AIwhc	country	ER	에리트리아	
+ChIJs7b8KTyZbxYRl4TIPyvt0FM	region	ER	가시바르카	ChIJZYW6nT9abRYR-g4SL_AIwhc
+ChIJv9X1EEWvcxYR4Jaed04qV8I	region	ER	남부	ChIJZYW6nT9abRYR-g4SL_AIwhc
+ChIJi7PxHmbDbRYRFOToYsYfPJE	region	ER	중앙	ChIJZYW6nT9abRYR-g4SL_AIwhc
+ChIJNbBfBsYyERYR3qauKwv_DbA	region	ER	홍해 남부	ChIJZYW6nT9abRYR-g4SL_AIwhc
+ChIJK5muQGnkcBYRCYNh4yF4AXE	region	ER	홍해 북부	ChIJZYW6nT9abRYR-g4SL_AIwhc
+ChIJi7xhMnjjQgwR7KNoB5Qs7KY	country	ES	스페인	
+ChIJaxUIiYZ8Lg0RQpaMEzB5rOE	region	ES	갈리시아	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJhVbJl_eSUA0RDop817cZqx0	region	ES	나바라 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJu9z3TpJLRQ0Rjimbpl76f3g	region	ES	라리오하 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJuTPgQHqBQQ0RgMhLvvNAAwE	region	ES	마드리드 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJ15UT1nAFdw0RXoC3ZazsjF8	region	ES	멜리야	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJza6U13waYw0RIthUR_UzzhQ	region	ES	무르시아 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJb6xU497RTw0RPL3jSqEwgjA	region	ES	바스크 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJV2Jp3FqSlxIRFU2l-yEDh_8	region	ES	발레아레스 제도	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJDTGOzUD8XQ0RXQsxGLjLQF8	region	ES	발렌시아 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJN4t3-cajDA0RNeZ62srbpWo	region	ES	세우타	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJ-W5lP-4UWQ0RWP14-ZVCICA	region	ES	아라곤	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJnbCeYPqMNg0ROp7GfSvztfg	region	ES	아스투리아스 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJRcWdz7HZEQ0RD_Pxd01lycE	region	ES	안달루시아	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJly2BrUTKFQ0RMMifjP1jBAE	region	ES	에스트레마두라	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJY1N174aqQQwRwMhLvvNAAwE	region	ES	카나리아 제도	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJK6f5rcBfZg0R0rZyF5O64Ts	region	ES	카스티야라만차	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJ95OAA5CaNw0RpVYFgwZ7npY	region	ES	카스티야이레온	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJ8_UwhdxbpBIRUMijIeD6AAE	region	ES	카탈루냐	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJy78OCdsgSQ0R0MjJc4L1BAE	region	ES	칸타브리아 지방	ChIJi7xhMnjjQgwR7KNoB5Qs7KY
+ChIJK_1s3c7QNRYRWsVIU3-m9ns	country	ET	에티오피아	
+ChIJ-VPESxW5ABcRez1vsRnXKXc	region	ET	감벨라	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJRVVRJI6ZrxcRNJNfJzlZ3rg	region	ET	남부 국가 민족	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJHSaCBHARMRYRXWlyGLbnau4	region	ET	디레다와	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJ3eG2bPvjVhYRlKD4EoZwQ6g	region	ET	베니샹굴구무즈	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJLXUnOwuxOxYRFKOsSbplSLw	region	ET	소말리	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJH5aRFvKESxYRFcyt1Y5DKoI	region	ET	아디스아바바	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJO0LlDTbEORYRFIoQv2Ow2ps	region	ET	아파르	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJwUlH0KAeRRYRs_SC8PmLjtI	region	ET	암하라	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJAWBCajDyxhcRWSCyY9XOGMA	region	ET	오로미아	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJ8aurk-r8axYRxkgyze1EHlg	region	ET	티그레	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJSw6DRYeVMRYR_FlUaQnDoXE	region	ET	하라리	ChIJK_1s3c7QNRYRWsVIU3-m9ns
+ChIJ3fYyS9_KgUYREKh1PNZGAQA	country	FI	핀란드	
+ChIJhwNHEP3smkYRDXGpHIAbKM8	region	FI	남사보 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJUbeR-MV-jEYRFFlttgpUnWg	region	FI	남서수오미 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJf8EP-7WhkEYR3bUDhpNMF0s	region	FI	남카리알라 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJyegF93E0hkYR3B2BeIKmi1E	region	FI	남포흐얀마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJRaFMJTYA00URoayRDbNO3M4	region	FI	라피 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJi-yWe52hhEYRkQHI6h9N2Wo	region	FI	북사보 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJSRk3b3R7nEYRqYIU_L_gl04	region	FI	북카리알라 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJvWWBESThgUYRfuw2g2OUEL0	region	FI	북포흐얀마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJ1wwkI-MIiUYRYabgiw268M0	region	FI	사타쿤타 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJjxx_x8PzjUYRoPTt2ZDEppc	region	FI	우시마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJ4TZIZSIkh0YRV5NmkMFQygI	region	FI	중부 포흐얀마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJa8VfzqW7hUYRboaEzXNHJBM	region	FI	중앙수오미 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJwdcNXuB-gkYRUp0BOiPgFAI	region	FI	카이누 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJW3WpA5JhjkYRrMjf5AFWvXY	region	FI	칸타헤메 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJd7TWb-GpkUYR_G_Gfb0PW7M	region	FI	퀴멘락소 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJ28vtxfTRj0YRbwd8ZOnSmf8	region	FI	페이예트헤메 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJlQo1P37th0YRRzJEfMgAGso	region	FI	포흐얀마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJ1Z2pOCMwj0YRY2eDwYLF91I	region	FI	피르칸마 지역	ChIJ3fYyS9_KgUYREKh1PNZGAQA
+ChIJXdw8cP2QGW4Rk1vvRpkxnJ4	country	FJ	피지	
+ChIJOxRvQ87uHW4RVFAtoYTjVBI	region	FJ	로투마섬	ChIJXdw8cP2QGW4Rk1vvRpkxnJ4
+ChIJSR068wAnIG4R2XN9HyLzMGk	region	FJ	북부구	ChIJXdw8cP2QGW4Rk1vvRpkxnJ4
+ChIJ9RVnURRiGW4RECJl4cuD8M4	region	FJ	중부구	ChIJXdw8cP2QGW4Rk1vvRpkxnJ4
+ChIJo-ORRLmJKrwROsXZjf-qKjI	country	FK	포클랜드 제도	
+ChIJE8hYrMW12WURJWWk-s2NelQ	country	FM	미크로네시아	
+ChIJo8ZTcyyPZ2YROovdWL4T2a0	region	FM	추크	ChIJE8hYrMW12WURJWWk-s2NelQ
+ChIJv5wGTgUJC2YRPEInRa0WmQM	region	FM	폰페이	ChIJE8hYrMW12WURJWWk-s2NelQ
+ChIJ6_ktdpMVvEgRJBv3ZEgxsD8	country	FO	페로 제도	
+ChIJPyPZmNAlvEgR0_VakjTlX28	region	FO	에스투로이섬	ChIJ6_ktdpMVvEgRJBv3ZEgxsD8
+ChIJMVd4MymgVA0R99lHx5Y__Ws	country	FR	프랑스	
+ChIJsbWPxd9VkUcR_RfRz30ZyLk	region	FR	그랑테스트	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJh8D4I2y94UcRAuJIEVbx8iY	region	FR	노르망디	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJ3-hEGv1T_kcR9ODuTtX6now	region	FR	누벨아키텐	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJQ9gRSYyc8kcRhsLspcJ3AVw	region	FR	부르고뉴프랑슈콩테	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJr45-rmHKEUgRsCTfNs2lDAE	region	FR	브르타뉴	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJiV0INnu55EcRMCUzBdfIDQE	region	FR	상트르발드루아르	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJub25mcD450cR4lI4Zc0AtJA	region	FR	오드프랑스	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJ_fju9ukE9UcROuOAIn5wRjk	region	FR	오베르뉴론알프	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJR21206wDshIRXMk7aLMSs6s	region	FR	옥시타니	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJF4ymA8Th5UcRcCWLaMOCCwE	region	FR	일드프랑스	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJcQmbsAMk1xIRjcuhcewihag	region	FR	코르스	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJQQUJqjgXBUgRtkcc2Asrls8	region	FR	페이드라루아르	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJrVP5ihlothIRp9EWPSaQFrc	region	FR	프로방스알프코트다쥐르	ChIJMVd4MymgVA0R99lHx5Y__Ws
+ChIJ7fM4VIo7fxARFWt4Ng7DDHs	country	GA	가봉	
+ChIJoWVY1CtWfRoRPjiU8Z4De_0	region	GA	냥가	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJIwalqSuxgRoRyILBHw9uiXA	region	GA	무아얭오고웨	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJ7fM4VIo7fxARzJXRXvGd41Q	region	GA	에스튀에르	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJt_bYGJh5eBoRQTocvetwuI4	region	GA	오고웨롤로	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJu0Ov_Q23gxoRD3s6n1TY5Sc	region	GA	오고웨마리팀	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJhZ42oU7-ghARQUidDo6BXME	region	GA	오고웨이빈도	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJAYoFZ56rcBoR-0qISkIyE24	region	GA	오트오고웨	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJB-x3NvruhhARhJj5hGIu5tQ	region	GA	월뢰은템	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJXUwRK32MfhoRgUkW-OFHxC8	region	GA	응구니에	ChIJ7fM4VIo7fxARFWt4Ng7DDHs
+ChIJqZHHQhE7WgIReiWIMkOg-MQ	country	GB	영국	
+ChIJdZmmmcoQXkgR2OO3bu8o5fc	region	GB	북아일랜드	ChIJqZHHQhE7WgIReiWIMkOg-MQ
+ChIJn6HyA8TiYUgRFAfDCdj6wec	region	GB	스코틀랜드	ChIJqZHHQhE7WgIReiWIMkOg-MQ
+ChIJ7Q8cbLY0ZEgRouilirxxux4	region	GB	웨일스	ChIJqZHHQhE7WgIReiWIMkOg-MQ
+ChIJ39UebIqp0EcRqI4tMyWV4fQ	region	GB	잉글랜드	ChIJqZHHQhE7WgIReiWIMkOg-MQ
+ChIJ0XuH9IkXOIwRjk8fWgHH2DY	country	GD	그레나다	
+ChIJmdMP6C0fOIwRRSCUu7Ns0s0	region	GD	세인트데이비드구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJm8EVXCYWOIwRZwggKWDy3Ho	region	GD	세인트마크구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJsxQa5ugZOIwRuVRl9MhPM-c	region	GD	세인트앤드루구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJ9We-BSsiOIwRY7yVhx88ed4	region	GD	세인트조지구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJl1XHbGs9OIwRRCcXO3HLmHk	region	GD	세인트존구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJk31bDLlsOIwRUssRIYbFT0A	region	GD	세인트패트릭구	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJ-zhRX81-OIwRi5VBJ2P6nNw	region	GD	카리아쿠 프티마르티니크	ChIJ0XuH9IkXOIwRjk8fWgHH2DY
+ChIJa2JP5tcMREARwkotEmR5kE8	country	GE	조지아	
+ChIJP0zNPHcPXUAR03_ypy9W1x0	region	GE	구리아	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJ1S_yUP6eW0ARBzF9fenU2rY	region	GE	라차레츠후미크베모스바네티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJV4-Urf4dRUARQS4yr482wUc	region	GE	므츠헤타므티아네티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJuUs5c_sFXEARz-X5Z_bmUvs	region	GE	사메그렐로제모스바네티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJWV47IJjjQkARQMgIzkkR28E	region	GE	삼츠헤자바헤티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJMzI2fLCkREARURYaavdCBHg	region	GE	시다카르틀리	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJe0KIU-FcXUAR5aT_l5NpHv0	region	GE	아자리야 공화국	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJ56rVPPWVXEARGYucNMOum5A	region	GE	이메레티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJjz_Er0aHRkARtNzn412bT_0	region	GE	카헤티	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJxTBCPjzsQ0AROzFvEi6ARGQ	region	GE	크베모카르틀리	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJ44T_cBQNREARSK-JjFBk034	region	GE	트빌리시	ChIJa2JP5tcMREARwkotEmR5kE8
+ChIJU9f3hVcVEo0RRvQKD-n3J94	country	GF	프랑스령 기아나	
+ChIJs2ZRA-9jbY0RtMe6kUcxKqQ	region	GF	프랑스령 기아나	ChIJU9f3hVcVEo0RRvQKD-n3J94
+ChIJ7bO_9OQgDUgRmZgNXYrVCpk	country	GG	건지	
+ChIJY_FBpi4PDUgR4qzS8ar0qH0	region	GG	사크	ChIJ7bO_9OQgDUgRmZgNXYrVCpk
+ChIJx9baqM1a1w8RNtKT0DDy11Q	country	GH	가나	
+ChIJc6e3soSQ3w8RYQbYT8_WxlM	region	GH	그레이터아크라	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJX-_ADEQw2Q8RFn-r_jYXEi4	region	GH	동부	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJX9itVeMDKBARVHApnBxB8Hc	region	GH	볼타	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJz6ZL22bl0Q8RRxvTtUPCSKI	region	GH	북부	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJwTZKuTSc0A8RLhKzE-y9yeM	region	GH	브롱아하포	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJYefNHMaI5w8R0uyPTnVFbQg	region	GH	서부	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJYwW-7-uW2w8RKykh8Y8n-bY	region	GH	아샨티	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJUZ3C2a8kLQ4RM2m5r6iolSo	region	GH	어퍼웨스트	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJ1yySm2NbKw4RtW1j0jXARm4	region	GH	어퍼이스트	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJG-Pj_-g03g8RX2ujO-jtQak	region	GH	중앙	ChIJx9baqM1a1w8RNtKT0DDy11Q
+ChIJNb4UJ3a_DA0RD4cANiYlTjg	country	GI	지브롤터	
+ChIJFXfA47sNok4RGOIUAYOdzzQ	country	GL	그린란드	
+ChIJR7MbKI9JwU4RZ3jMvFb34y0	region	GL	세르메르소크	ChIJFXfA47sNok4RGOIUAYOdzzQ
+ChIJtw_Gp03IUE4R2XbgrUXEves	region	GL	카수이추프	ChIJFXfA47sNok4RGOIUAYOdzzQ
+ChIJUy9b2gB2lk4Rsm3aKGr3Vho	region	GL	케카타	ChIJFXfA47sNok4RGOIUAYOdzzQ
+ChIJZ-WeCc2Tq04RPcErW6mBd_k	region	GL	쿠얄레크	ChIJFXfA47sNok4RGOIUAYOdzzQ
+ChIJBzivZSmcwg4RKp0Ta0BMSp4	country	GM	감비아	
+ChIJAdnhUoBc6A4RpQunk7HjOuk	region	GM	노스뱅크 구	ChIJBzivZSmcwg4RKp0Ta0BMSp4
+ChIJzV5WpVuL6A4RYSzq0Uu500g	region	GM	로어리버 구	ChIJBzivZSmcwg4RKp0Ta0BMSp4
+ChIJv-vy05027w4RCDJXDcpMyVA	region	GM	센트럴리버 구	ChIJBzivZSmcwg4RKp0Ta0BMSp4
+ChIJ-xz0wcGb7w4R9Y3vAHs8EWA	region	GM	어퍼리버 구	ChIJBzivZSmcwg4RKp0Ta0BMSp4
+ChIJPX3__fgQ6A4RZtHBgVxPJ5U	region	GM	웨스트코스트구	ChIJBzivZSmcwg4RKp0Ta0BMSp4
+ChIJP5XOvCGzAQ8R9i1a18t7c-g	country	GN	기니	
+ChIJ5-6YHc3UqA8R1biWmawTDLU	region	GN	게케두 지방 행정 구역	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJJZUaRLjl_Q4REoT1wNSD618	region	GN	마모우	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJBWO2MlYC_A4RCFljphVVhYI	region	GN	말리 지방 행정 구역	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJqVTmd7akVA4RbIvvR500bkU	region	GN	캉칸	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJZ7WRL4IqHQ8R1tBTmd-cxjE	region	GN	코나크리	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJdRtx34w74w4RF7w9avADS5s	region	GN	쿤다라 지방 행정 구역	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJ4_c-uh-jAg8RoKdWHOojLrE	region	GN	킨디아	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJJfFBvAZOVQ4R0ol3O9zIG14	region	GN	파라나	ChIJP5XOvCGzAQ8R9i1a18t7c-g
+ChIJUX0od1p1DowRqwdKtzc-vuw	country	GP	과들루프	
+ChIJN6JU3T9dE4wRcRdtyj79XVI	region	GP	과들루프	ChIJUX0od1p1DowRqwdKtzc-vuw
+ChIJp4euX2A6ZBARet4QLKKicMg	country	GQ	적도 기니	
+ChIJ5XOOGMQoZBARpugaHFVbYyM	region	GQ	남비오코	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJIUPUEOjbfBARxGhwG9QTFPc	region	GQ	리토랄	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJHyxxSOSeZhARiC6qe3VGVps	region	GQ	북비오코	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJh2Y9a4zbmBoRS0_lfyc6yxg	region	GQ	안노본	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJZ7uYuYmHhxARHQJy1bbO3MQ	region	GQ	웰레은사스	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJnZm7gq8_fRAR1lH6_y27oBg	region	GQ	중남부	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJtRMxE0bGhxAR9USwNx7Jwy8	region	GQ	키에은템	ChIJp4euX2A6ZBARet4QLKKicMg
+ChIJY2xxEcdKWxMRHS2a3HUXOjY	country	GR	그리스	
+ChIJ_cl3FUb9vBQRnAYUSIHP3a0	region	GR	남에게	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJU3RRff6AWRMRtvnowr0VAGQ	region	GR	서마케도니아	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJ84zY0QU1rxQRgZL_MrXK23w	region	GR	아토스산	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJ46OMPb_HoRQROW96xvEHbos	region	GR	아티키	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJ18P0sJ04qRQRlpORtPMYgD8	region	GR	중앙마케도니아	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJg7ePxdcDmxQRmJlhKBGUMrs	region	GR	크레타	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJ5SpzMnSrWBMRs4OzBaOO1FE	region	GR	테살리아	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJ2_mmEEl5YBMRs6pM2wtaLpc	region	GR	펠로폰네소스	ChIJY2xxEcdKWxMRHS2a3HUXOjY
+ChIJJXmoUuK2PbkRvbBNiNp8434	country	GS	사우스조지아 사우스샌드위치 제도	
+ChIJa1DnNlATiIURu9WEWzcrmDU	country	GT	과테말라	
+ChIJDwSOCo-hiYURSA8Vsbs5z6w	region	GT	과테말라	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJ7yQJ_u9XjoURG2CyFJ5vqbc	region	GT	레탈룰레우	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJ18IwjpwhioURlwH_MDJ25QA	region	GT	바하베라파스	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJkSdcVdgNiYURxoicf5toQR0	region	GT	사카테페케스	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJ40lZJSh_YY8R7B2x4yCsNMg	region	GT	사카파	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJda9ST8RqjoURoTFH6ypzp54	region	GT	산마르코스	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJfStjy1ETiIUR8F6irdEnZ40	region	GT	산타로사	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJdUCvqPJMiYURHAszjnsSjl0	region	GT	솔롤라	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJ6X2mOEwsiYUR7MQJpeh27uU	region	GT	수치테페케스	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJA2fydTRBioURwFfNvrEhmgc	region	GT	알타베라파스	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJR8J4WlXXiIUR6v9kHD_2lBE	region	GT	에스쿠인틀라	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJvRW4HOf2iYURTvLVDp1bd1M	region	GT	엘프로그레소	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJXYplKb9cjIURG1akpAiuCnE	region	GT	우에우에테낭고	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJcU-CBr8wYY8RzYAFNb5D3V8	region	GT	이사발	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJMbVBzywViYUReUl_wFJ92sA	region	GT	치말테낭고	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJGy5jP4cwYo8Ru6t4Eo7EFFE	region	GT	치키물라	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJMax-PBWGjoURA28YmtA00Sk	region	GT	케트살테낭고	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJPW_nQ0hiiYURBjITZlp4umQ	region	GT	키체	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJL-XGOK0CjIURp6abGocma3g	region	GT	토토니카판	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJYUHc3aVA9YURjUZ6_YSSEbk	region	GT	페텐	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJH6nVtHtzYo8RNdj5YC1PHTM	region	GT	할라파	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJmVLkIIZ9Yo8RxxKhUudL-Aw	region	GT	후티아파	ChIJa1DnNlATiIURu9WEWzcrmDU
+ChIJ7yQPk_92H2cRpuWzxZGucVU	country	GU	괌	
+ChIJ8amCr3Q85A4RTggeVz-O6Ls	country	GW	기니비사우	
+ChIJn-6bOIDt5A4Rwxvi1HRLeH8	region	GW	가부	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJrUJ6ZNQ45A4R-Yzg80V5-aE	region	GW	바파타	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJ52fkGRjb5g4R6DwRQS_g4gY	region	GW	비사우	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJ09Et2K3d5g4RDlV2uD2gYmU	region	GW	비옴부	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJqwI52dFk5g4R7FierB54Chc	region	GW	오이우	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJzwEp-TUR5w4RTN_4yNmfXKk	region	GW	카셰우	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJdeCc_RlK4Q4R9WFFJXjvAFg	region	GW	키나라	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJz92ag4de4Q4RdlFg-wScQ8U	region	GW	톰발리	ChIJ8amCr3Q85A4RTggeVz-O6Ls
+ChIJs8LYYK_vr40RQETltmeI40g	country	GY	가이아나	
+ChIJOYEEs_4fsI0RVeYUbtxcZyI	region	GY	데메라라마하이카	ChIJs8LYYK_vr40RQETltmeI40g
+ChIJLQsyGfcRpY0RT8-d7V6Lmgk	region	GY	마하이카버비스	ChIJs8LYYK_vr40RQETltmeI40g
+ChIJEa5w26hWo40RkLByztM0O9g	region	GY	어퍼타쿠투어퍼에세키보	ChIJs8LYYK_vr40RQETltmeI40g
+ChIJK3nEAHJbpY0RYPqzfHKIIBI	region	GY	이스트버비스코렌타인	ChIJs8LYYK_vr40RQETltmeI40g
+ChIJD5gyo-3iAzQRfMnq27qzivA	country	HK	홍콩(중국 특별행정구)	
+ChIJt8ZyJegABDQRyJEH8bJo_iI	region	HK	노스	ChIJD5gyo-3iAzQRfMnq27qzivA
+ChIJsWdv64D_AzQRXYlqIQ0ZP6Y	region	HK	사우던	ChIJD5gyo-3iAzQRfMnq27qzivA
+ChIJY08J76z4AzQRxALvQEcjed8	region	HK	쿤 통	ChIJD5gyo-3iAzQRfMnq27qzivA
+ChIJ_SuSiEtSAbMRfnaz5cLaHSY	country	HM	허드 맥도널드 제도	
+ChIJzzG3cxp1ao8RZIL7toLe0X4	country	HN	온두라스	
+ChIJse5-RhegFo8R3OIGY-086lQ	region	HN	그라시아스아디오스	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJAwLJpIINZY8Rrng_HCPfkyU	region	HN	라파스	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJr6cWwx1lZI8RrnnmMDn_TO4	region	HN	렘피라	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJi3ABzNkBcI8RpTxfmxrvU_Y	region	HN	바예	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJqT9UvZMDZI8RztuKzj6FZzM	region	HN	산타바르바라	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJAeYO7TbxaI8RgZBBYhzQ-Nc	region	HN	아틀란티다	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJdcDDwtDGbY8Rsjky_IwKm7w	region	HN	엘파라이소	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJS_desQ2XY48Rgn-dyLNHPeU	region	HN	오코테페케	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJo_hZNvINbI8RLfmK8Wc0G7I	region	HN	올란초	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJ0Ys3qWDDaI8R-qfCDni82TA	region	HN	요로	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJb1T5-hfmaY8RnbXMuoc3O1w	region	HN	이슬라스데라바이아	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJE5p0jrlVZI8RyKek-1FPn_I	region	HN	인티부카	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJFWlsSi0PcI8RZbtVunp6hFg	region	HN	촐루테카	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJB67f06NCZo8RHoXTqsLzoyk	region	HN	코르테스	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJSbb18uuMZY8RlStQqfgczeo	region	HN	코마야과	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJ4egZ9VBVYY8RXhRp7fYacL0	region	HN	코판	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJh0lN3JM3ao8RX5-Tzd5ZMGE	region	HN	콜론	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJca634Kbmbo8Rg8NsIfH6LBY	region	HN	프란시스코모라산	ChIJzzG3cxp1ao8RZIL7toLe0X4
+ChIJ7ZXdCghBNBMRfxtm4STA86A	country	HR	크로아티아	
+ChIJm75pQHO2SxMRQLUrhlCtAAM	region	HR	두브로브니크네레트바	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJl4jQ8frXY0cRoLQrhlCtAAM	region	HR	리카센	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJr3LZtraxaEcRULUrhlCtAAM	region	HR	메지무레	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJT2DcICcBZkcRYLQrhlCtAAM	region	HR	바라주딘	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJH9UfuVWxZ0cRgLQrhlCtAAM	region	HR	벨로바르빌로고라	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJCXUtzGB8XEcRELUrhlCtAAM	region	HR	부코바르스리옘	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJU2fhnTGWXUcR0LQrhlCtAAM	region	HR	브로드포사비나	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJcQeW2fKMZ0cRsLQrhlCtAAM	region	HR	비로비티차포드라비나	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJ2WylVSZhNRMRILUrhlCtAAM	region	HR	스플리트달마티아	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJyazZSX4rNRMRALUrhlCtAAM	region	HR	시베니크크닌	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJy8MorGrnZkcRQLQrhlCtAAM	region	HR	시사크모슬라비나	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJu1vQGT0eXUcR8LQrhlCtAAM	region	HR	오시예크바라냐	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJq2fmnSmxfEcRMLUrhlCtAAM	region	HR	이스트라	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJe_jnWFN_ZkcRILQrhlCtAAM	region	HR	자그레브	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJdSl48D3WZUcRYLUrhlCtAAM	region	HR	자그레브	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJAbEBKibsYUcR4LQrhlCtAAM	region	HR	자다르	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJxWnA7B0SZEcRULQrhlCtAAM	region	HR	카를로바츠	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJn5-3YNYlZkcRcLQrhlCtAAM	region	HR	코프리브니차크리제브치	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJCeYzNirpZUcRMLQrhlCtAAM	region	HR	크라피나자고레	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJw71yz1GHXUcRwLQrhlCtAAM	region	HR	포제가슬라보니아	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJq__QoTFxY0cRkLQrhlCtAAM	region	HR	프리모레고르스키코타르	ChIJ7ZXdCghBNBMRfxtm4STA86A
+ChIJEbvLf_PGto4R0_ZUTLI4FLU	country	HT	아이티	
+ChIJmRxEtd3Jx44RERUtPFpL3ko	region	HT	그랑당스	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJw2-UIJCwuY4RCea_ntvfuMs	region	HT	남동부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJdQey26mex44RdC41WGddg9U	region	HT	남부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJg4qD73h0uI4RmAaow8AHuME	region	HT	니프	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJAxiDkiQlsY4R_DIgGcTFBPE	region	HT	북동부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJs8fY3gLHto4RE_Or3ZYIAEs	region	HT	북부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJDz6EaOphto4RW89-GB7XZi8	region	HT	북서부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJkao-UFfduY4R9GOpH9gyDRY	region	HT	서부	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJVcUt-o73to4REwd4nnQdFWY	region	HT	아르티보니트	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJu2Zd54Mzt44R8UGZNXfc5eQ	region	HT	중앙	ChIJEbvLf_PGto4R0_ZUTLI4FLU
+ChIJw-Q333uDQUcREBAeDCnEAAA	country	HU	헝가리	
+ChIJn6BUyuM8QEcR4BAeDCnEAAE	region	HU	노그라드	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJTe1xtmYhQkcRTo7tudwdJrw	region	HU	바치키슈쿤	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJvbtG3w2xQkcRMBAeDCnEAAE	region	HU	버러녀	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ3X-R_l-ibkcRB08-a2qU-MI	region	HU	버시	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJTb5LURtDaUcR1rKMor0hnBs	region	HU	베스프렘	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ95wT7M4pREcRQBAeDCnEAAE	region	HU	베케시	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ1W8OdxVXP0cRUBAeDCnEAAE	region	HU	보르쇼드어버우이젬플렌	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJyc_U0TTDQUcRYBAeDCnEAAE	region	HU	부다페스트	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ12NuXi6FOEcREBEeDCnEAAE	region	HU	서볼치서트마르베레그	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJM-StpoZCaEcRABEeDCnEAAE	region	HU	쇼모지	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ7c-e0F1TQEcRfg2Wi8pw6To	region	HU	야스너지쿤솔노크	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJRa_mrLHcaEcRUBEeDCnEAAE	region	HU	절러	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ99C3xfO_a0cRUOi00aOVku8	region	HU	죄르모숀쇼프론	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ03lnDZ95Q0cRaWhPycbjcFU	region	HU	촌그라드처나드	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJZQdIlyotakcRJjeRGWxhhRo	region	HU	코마롬에스테르곰	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ4-82xhRAQkcRFs_oMW_glCc	region	HU	톨너	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJ0-HySGK4QUcR8BAeDCnEAAE	region	HU	페슈트	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJLVpygrr3aUcRNLgcffYVOG4	region	HU	페예르	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJe1bJ73cOR0cRksQ1L1F_8Xg	region	HU	허이두비허르	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJHyM-gg9aQEcR9T0p6gEI734	region	HU	헤베시	ChIJw-Q333uDQUcREBAeDCnEAAA
+ChIJtwRkSdcHTCwRhfStG-dNe-M	country	ID	인도네시아	
+ChIJSa0hzCXAcTIRIBr3yvsLAwE	region	ID	고론탈로	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJLeo1PXWLEC4Rz8QB4gGB_Bg	region	ID	남수마트라	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJi75r_YD6DC0R8Br3yvsLAwE	region	ID	남술라웨시	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJRbTSvTm33S0RE8GXt1C2fhQ	region	ID	남칼리만탄	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJg3FrC97smC0R7aQEn0N8HWI	region	ID	동남술라웨시	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJlzbpqE3yUiwR4Br3yvsLAwE	region	ID	동누사틍가라	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJxbXun_eToy0RULh8yvsLAwE	region	ID	동자와	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJkZxNlhBH8S0R13bjLx2wq8Q	region	ID	동칼리만탄	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJpyKsUwF2Oy4RmrCJX8dYO48	region	ID	람풍	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJdz6xGVhXJy4Rsb21bJQCb4M	region	ID	리아우	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJAQuH1E1l2TERvCSFiXW1RnI	region	ID	리아우 제도	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJ36EccLq8ES0RUZpkBNvoMF4	region	ID	말루쿠	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJmbkNxNaKQS4R6bMai6ua074	region	ID	반텐	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJoQ8Q6NNB0S0RkOYkS7EPkSQ	region	ID	발리	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJizmlLUMWFy4RuSOEsf04fhI	region	ID	방카벨리퉁	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJszIkro6uni0RwBr3yvsLAwE	region	ID	북말루쿠	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJhxxy61r51y8RC8vXCYE-p6w	region	ID	북수마트라	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJMZ4GcEJ1hzIRNbgMmBcWiUU	region	ID	북술라웨시	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJeZLjNx6wNi4R4bGjxGX7HFE	region	ID	븡쿨루	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJIe0SGpQNuC0RxXX30MzCZ2k	region	ID	서누사틍가라	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJRUJ08Ey51C8RVTvVdblRsXA	region	ID	서수마트라	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJCUS7VCTaki0R8nAzLyC_XOo	region	ID	서술라웨시	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJu_7rjBcYBS4RoEghTO3sXM0	region	ID	서칼리만탄	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJLQviub0KVC0RYsvHxfjBSVM	region	ID	서파푸아	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJvcR8UN-bOTARYMogsoCdAwE	region	ID	아체	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJxWtbvYdXei4R8LPIyrKSG20	region	ID	욕야카르타	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJf0dSgjnmaC4Rfp2O_FSkGLw	region	ID	자와바랏	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJnUvjRenzaS4RILjULejFAAE	region	ID	자카르타	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJ2aytzd2IJS4R8E-Q0103c3Q	region	ID	잠비	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJPS2aZckJiC0RmWLbjP0zbkM	region	ID	중앙술라웨시	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJ3RjVnJt1ZS4RRrztj53Rd8M	region	ID	중앙자와	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJP5a8hrK_4i0Rrmv1g2fV288	region	ID	중앙칼리만탄	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJUzgXs-JEPGgRdjxJ1CpzyAc	region	ID	파푸아	ChIJtwRkSdcHTCwRhfStG-dNe-M
+ChIJ-ydAXOS6WUgRCPTbzjQSfM8	country	IE	아일랜드	
+ChIJrx2gLKaVW0gR0AKA8azHABg	region	IE	골웨이	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJv2RI7foRZ0gRwAKA8azHABg	region	IE	더블린	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJs7A6kGSWX0gRACCY8azHABg	region	IE	도니골	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ_XrvrlczZ0gR8B-Y8azHABg	region	IE	라우스	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ6Rl2UhkOXUgRUAGA8azHABg	region	IE	레이시	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJf3lhIcgYXEgR4AGA8azHABg	region	IE	로스커먼	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJyeQcLjzRXUgRgAGA8azHABg	region	IE	롱퍼드	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJOwx_mjJPW0gRcAGA8azHABg	region	IE	리머릭	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJdeoGgpOKXkgRYAGA8azHABg	region	IE	리트림	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJJ1YLjJJoWUgRoAGA8azHABg	region	IE	메이요	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJR6rlR0ShYEgRwAGA8azHABg	region	IE	모나한	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJv1cLaulbZ0gRsAGA8azHABg	region	IE	미스	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJm6HiaIzGXkgRAAKA8azHABg	region	IE	슬라이고	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ9efdiXEHXUgR0AGA8azHABg	region	IE	오펄리	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJS14ZGTgiQ0gRIAKA8azHABg	region	IE	워터퍼드	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJt7ZDotLGXUgRMAKA8azHABg	region	IE	웨스트미스	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ8QOaQbwBaEgRQAKA8azHABg	region	IE	웩스퍼드	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ67NZKAKUZ0gRUAKA8azHABg	region	IE	위클로	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJZ7N-axJaXUgRMAGA8azHABg	region	IE	칼로	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJLZ_1NnkSXkgRQAGA8azHABg	region	IE	캐번	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJRy3pzLhPRUgRAB6Y8azHABg	region	IE	케리	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJSR2jCZLjREgRoAKA8azHABg	region	IE	코크	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJGU6CyPkRW0gR8AGA8azHABg	region	IE	클래어	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJR3HKcbV_XUgR8AKA8azHABg	region	IE	킬데어	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJ4XFVRPcxXUgRAAOA8azHABg	region	IE	킬케니	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJX7R4YLfGXEgR0B2Y8azHABg	region	IE	티퍼레리	ChIJ-ydAXOS6WUgRCPTbzjQSfM8
+ChIJi8mnMiRJABURuiw1EyBCa2o	country	IL	이스라엘	
+ChIJ-_NYfvhxABURGRCoNYCkMvU	region	IL	남부구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJdVSqdIk3HBURL7ZpTXHxZaU	region	IL	북부구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJI57rru3EAhURPVFStGthoUw	region	IL	예루살렘구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJ1dI8PjMVHRURwtHEUjGbcmU	region	IL	중부구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJsTJP_rZLHRURQNXiBl_Sf9s	region	IL	텔아비브구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJRegNdUy6HRURCSRuL32qiX0	region	IL	하이파구	ChIJi8mnMiRJABURuiw1EyBCa2o
+ChIJ1YEuRDCFY0gRDeDw8bxbAuo	country	IM	맨섬	
+ChIJLT7_qlOFY0gRdsMW-EdKL_4	region	IM	아일 오브 맨	ChIJ1YEuRDCFY0gRDeDw8bxbAuo
+ChIJkbeSa_BfYzARphNChaFPjNc	country	IN	인도	
+ChIJQbc2YxC6vzsRkkDzYv-H-Oo	region	IN	고아	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJlfcOXx8FWTkRLlJU7YfYG4Y	region	IN	구자라트	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJMT3GNAkhRjcR_T7MiTrzLR8	region	IN	나갈랜드	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJd37_x4w05zsRPdaPv71gTSI	region	IN	다드라 나가르하벨리 다만 디우	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJLbZ-NFv9DDkRQJY4FbcFcgM	region	IN	델리	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJNw7j9_o-ajkR5YjABkWbK7U	region	IN	라자스탄	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ25Bj8VsmSTcRrymo4BppwYw	region	IN	마니푸르	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJBepa04FzZjkRHhxwTg1rEOA	region	IN	마디아프라데시	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ-dacnB7EzzsRtk_gS5IiLxs	region	IN	마하라슈트라	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJfyC9NI9-UDcRbm1JfxH2Xg8	region	IN	메갈라야	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ9zY_n9ELTTcRdOTVo5Im9rE	region	IN	미조람	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJA2m78ERY7TkRJeO6G-0_rVc	region	IN	비하르	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJh-iXE_8W-jkRCqLnwz06VHE	region	IN	서벵골	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ--oFWGql5jkRBFqbw1e4xKQ	region	IN	시킴	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJYy0xTMkWRTcR-xlnc7tzGtE	region	IN	아삼	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ8w9lKw-gZDARLMv8SFYFgM4	region	IN	안다만 니코바르 제도	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJQ-0plNtQMzoRWUBZQad772M	region	IN	안드라프라데시	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ_Tuv6exqIjoRH6jOqcolNhM	region	IN	오디샤	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJCZwnAsLcCTkRBcCcaGM7xAc	region	IN	우타라칸드	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ0wlKe59OmTkRnSQXNm1HpfY	region	IN	우타르프라데시	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJVwhI34YjizkRBJDi7gm4xWI	region	IN	자르칸드	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJrYt6xhYfJjoRlZ0X-xL0I1w	region	IN	차티스가르	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJf5Mz8cTsDzkRKtEAg3O5yAc	region	IN	찬디가르	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJj0i_N0xaozsR1Xx10YzS8UE	region	IN	카르나타카	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJW_Wc1P8SCDsRmXw47fuQvWQ	region	IN	케랄라	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJM5YYsYLFADsR8GEzRsx1lFU	region	IN	타밀나두	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJhaLB9ma1UzcRdP8_Red63RQ	region	IN	트리푸라	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJVXOeVqpkGTkRYYijAzEmvY8	region	IN	펀자브	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJlUfE5URgUzoR00k9CrLLEOg	region	IN	푸두체리	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJC0BwhguwDTkRQ8GmqrSqLnM	region	IN	하리아나	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJ9wH5Z8NTBDkRJXdLVsUE_nw	region	IN	히마찰프라데시	ChIJkbeSa_BfYzARphNChaFPjNc
+ChIJh6OdhOBzkiQR4WsfEHBkT6k	country	IO	영국령 인도양 지역	
+ChIJEUr1VD2CVxURAhYGorthpW0	country	IQ	이라크	
+ChIJq1icqx3XXhURiZ8X52xxa3M	region	IQ	나자프	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJv5VQ6KBkTRUR_D6jw8l-3kg	region	IQ	니나와	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ3U21DzSfCEAReJ18_0qGLaY	region	IQ	다후크	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ-dvcPnUcVhURD0U7JQfCHew	region	IQ	디얄라	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJu66jJiPj3T8R0Mrqs1OUTVc	region	IQ	디카르	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJeS-Tihy85z8RdfOKGXSpmz4	region	IQ	마이산	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ2SxFY2L3XxUR3GwZruEaZiE	region	IQ	무탄나	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJxx4voA2CVxURW4DyT2o4Fjs	region	IQ	바그다드	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJudwlVOVXWBURclmuSKYcjRM	region	IQ	바빌	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJbauDGuqZxD8RSxcfqTGYg2s	region	IQ	바스라	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJff6esEdGURURd7DSrqrqGfw	region	IQ	살라딘	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJYZpgdlslAEARaIOWeKYwjM0	region	IQ	술라이마니야	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ-1PXtHboBkARDZBnGE0Ycg8	region	IQ	아르빌	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ3wjG1Ku_QxURvPyAOxGzELo	region	IQ	안바르	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJc8yyLWuv4z8RlSMAnCWD_FE	region	IQ	와시트	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJax0Wj0dWWRURAbHFEgZenAc	region	IQ	카르발라	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJc26gVmTUVBURGGA8a-kRlB0	region	IQ	키르쿠크	ChIJEUr1VD2CVxURAhYGorthpW0
+ChIJ8R1rwS7s9z4RzvpRntOVsEA	country	IR	이란	
+ChIJX9hGrSTqgj8RXXWk2JkNQvg	region	IR	골레스탄	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJH6Zx053XH0ARC3sLDw-QeEo	region	IR	길란	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJL3Q-mSMFGkARuogCZ79opXA	region	IR	동아제르바이잔	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJM9eR-mAo7D8ROr_Xf5FJvlE	region	IR	로레스탄	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJnzA8iFmV7D8RrPEircdYlI4	region	IR	마르카지	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJB2Ts_sfuhD8RWbF24PE2JAU	region	IR	마잔다란	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJwf28Vc5ctj8Ri845KaU5JKA	region	IR	부셰르	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJGUx6jEahGkARq-FePo7xAuo	region	IR	서아제르바이잔	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJG71hgYoFnT8RzSbNF7M8zN0	region	IR	셈난	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJ1UP-mjo35z4RCBTf6WpIL-k	region	IR	시스탄오발루체스탄	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJb75lg9V7GEAR1a8edpwyhKE	region	IR	아르다빌	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJ7ayDWEOsjT8RQeOR7rS9o_s	region	IR	알보르즈	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJkSpbA5MZpj8R5Yc3ocNFqLk	region	IR	야즈드	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJmWcyjP41vD8RZEimbjnONHc	region	IR	이스파한	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJddKml7ur5T8R_Qv0ElSy6xk	region	IR	일람	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJGYGmobEQ9j8RycNnc7dLAPw	region	IR	잔잔	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJR8yzw5rwvj8R99m3AKWdP50	region	IR	차하르마할에바흐티아리	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJqVtAgQhc8z8RKQo71MrkFgA	region	IR	카즈빈	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJS-2glFm4_T4RnkEgVHP1HSY	region	IR	케르만	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJd8LCaHju-j8RCw6XnLfgMJU	region	IR	케르만샤	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJ5ye1fl67sD8R6uBau7CG_Ww	region	IR	코길루예부예르아마드	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJo8K7qBFQ-D8RsJZu_remze4	region	IR	코르데스탄	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJU6iyb4G7kz8R_dx0qgppRM8	region	IR	쿰	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJf5Us9YQBjj8R0OohvHQms1U	region	IR	테헤란	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJnTRELLEarT8RhL91r0hpEko	region	IR	파르스	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJSdLE-g2O8T8RgBuM6pEFhEU	region	IR	하마단	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJzVQLpM7REj8RYGbOyN7A13Q	region	IR	호라산에라자비	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJJScSl5qwcD8RHz6uVTPV7JM	region	IR	호라산에쇼말리	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJtVTBlgi4Gz8RjkVW3I2A-wc	region	IR	호라산에조누비	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJI2ep_Z9RUD4RhLWHnhvX_Ps	region	IR	호르모즈간	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJXeTc3jRZxj8Rcstlk80Tr7c	region	IR	후제스탄	ChIJ8R1rwS7s9z4RzvpRntOVsEA
+ChIJQ2Dro1Ir0kgRmkXB5TQEim8	country	IS	아이슬란드	
+ChIJ9UN7lyR300gRC_Tv6634l0s	region	IS	노르뒤를란드 베스트라	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJI0JBZ3J_0kgR4nePcgqB-tk	region	IS	노르뒤를란드 에이스트라	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJcdr2HOMM1kgRjhFzET5GLUc	region	IS	레이캬비크	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJGUqvffs31EgRaY58AXeKRd0	region	IS	베스튀를란드	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJNQPsla3Z1EgRrLuPYdJ8mbk	region	IS	베스트피르디르	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJnUsxlT4F1kgR4BKe5JiFi5g	region	IS	쉬뒤르네스	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJP8jzYnfn0EgRgbV0NvlePt0	region	IS	쉬뒤를란드	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJIRD_WS0NzkgRbc5MVSHRius	region	IS	외이스튀를란드	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJGbsWTul21kgRzBkB7c4P-rs	region	IS	회뷔드보르가르스바이디	ChIJQ2Dro1Ir0kgRmkXB5TQEim8
+ChIJA9KNRIL-1BIRb15jJFz1LOI	country	IT	이탈리아	
+ChIJNWU6NebuJBMRKYWj8WSQSm8	region	IT	라치오	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJf4M-GsNEgUcR1JMVKCIm8qY	region	IT	롬바르디아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJtU8s2GUS0xIRkHw8R33mBQE	region	IT	리구리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJPX4ilLt_LRMR0WA6TId0Fks	region	IT	마르케	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJU9hGRqSQMBMRn54iK3OMYRw	region	IT	몰리세	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJgyyNBTHqOBMRjbbjVk3MQQI	region	IT	바실리카타	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJd7cEzPHXeEcRcHyQFYcJBwE	region	IT	베네토	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJHeK-0hzF3RIRYH0OyxW-CAE	region	IT	사르데냐	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJs1lT0GhiEBMRUH22ZykECwE	region	IT	시칠리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJI6qUuHc1MBMR8Hw4sppPCQE	region	IT	아브루초	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJp_WvxdbeiEcRm9WceXyYJVY	region	IT	아오스타	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJ3YXzRny1KhMRoHy6_AubBwE	region	IT	에밀리아로마냐	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJff2Ab86ZLhMRgmK_suBHCJw	region	IT	움브리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJCxVihNKQPxMRcSMmPSQdpJE	region	IT	칼라브리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJ35Zq01gTOxMRzUO1VBRFAs0	region	IT	캄파니아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJezSAEFMr1BIRq1kgW7rDxro	region	IT	토스카나	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJ5bTpZ5F5eEcRYHyQFYcJBwE	region	IT	트렌티노알토아디제	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJ3ZO5jSvkNhMRj3wk-HC6bzk	region	IT	풀리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJ67q-XqQzekcRgHyQFYcJBwE	region	IT	프리울리베네치아줄리아	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJZ7GdATt0h0cR_zsS8u24x7w	region	IT	피에몬테	ChIJA9KNRIL-1BIRb15jJFz1LOI
+ChIJM3WSjKRSDEgRw2waCqMjnFE	country	JE	저지	
+ChIJJwLwmSStDUgRvtXplznKlFw	region	JE	저지섬	ChIJM3WSjKRSDEgRw2waCqMjnFE
+ChIJnXHPxhsq2o4R-g4StcDRoFk	country	JM	자메이카	
+ChIJ2WhaWlm4244RRc0ndo73kdY	region	JM	맨체스터구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJ-51miJTh2o4RjUo8l1lKaRw	region	JM	세인트메리구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJe9l9kzVS2o4RllOWGihszuE	region	JM	세인트앤구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJyfSroZE-244RvCjo_JQDBdA	region	JM	세인트앤드루구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJY3TLFIrC244RHGXsr0gxCYU	region	JM	세인트엘리자베스구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJC4mdNHwq2o4RroSbvhNwGSI	region	JM	세인트제임스구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJm81moToT244Rgj0-MWwire4	region	JM	세인트캐서린구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJNbJCife2xI4RWMDyana3RrQ	region	JM	세인트토머스구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJfWSP0I5t2Y4ReL6eOyyzkvk	region	JM	웨스트모얼랜드구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJ6Y7LKrSY244RYiGM2eqJGMA	region	JM	클래런던구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJ5yztCZEz2o4R0A3ik87IwXU	region	JM	트렐로니구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJvyh0wjvSxI4R5sp3IWhqbU4	region	JM	포틀랜드구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJQ2aPH3Z32Y4R6t2-SvAH4yM	region	JM	해노버구	ChIJnXHPxhsq2o4R-g4StcDRoFk
+ChIJmd5kZkdvABURmU4mUQdbKI0	country	JO	요르단	
+ChIJd3uk8v5OAxURtlLwQrXYYcQ	region	JO	마다바	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJrTEf733UBRURZmUwDW3MHTY	region	JO	마안	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJJVyLKZhHFxURVzsSZ7YJqPw	region	JO	마프라크	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJn8YjZ44mGxURrihelNUoc_4	region	JO	발카	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJ0x2FS0yGHBURCQuAJO-KM5s	region	JO	아질룬	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJf90wZmIBARUR0ks0OfjYXbY	region	JO	아카바	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJR-K7owN6HBURAdOn34zGag4	region	JO	이르비드	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJ1Td1RqDxGhURx5zjOuOqMhQ	region	JO	자르카	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJSUQoXQiBHBURohPlil7pdZQ	region	JO	제라시	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJ-fSpk2l5AxURS6csH2mO0Vs	region	JO	카라크	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJxQuAhqmUAxURc9IWuSpcI_g	region	JO	타필라	ChIJmd5kZkdvABURmU4mUQdbKI0
+ChIJLxl_1w9OZzQRRFJmfNR1QvU	country	JP	일본	
+ChIJr363rNTcUzURsdqbibLWgS0	region	JP	가가와현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJA4AW0cJbGDURcNZa6PLRr40	region	JP	가고시마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJq9Rn-8dUGGARViMnQtCc9xE	region	JP	가나가와현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJa2Hq0TSpSDURow2-nqQtVKA	region	JP	고치현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJYRsf-SB0_18ROJWxOMJ7Clk	region	JP	교토부	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJpzy0q613QDUR8fFMMDKVF_I	region	JP	구마모토현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJWa42yIVgHmARknJxiWg1mdc	region	JP	군마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJi8OICvLxAmARZ9bM7q0UJ68	region	JP	기후현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJa4zJGCMBHWARlAu_BE8rXAI	region	JP	나가노현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJC46vsRChaTURlUoIqR4qlSQ	region	JP	나가사키현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ0yeFNyrHBmARcsHp9gNgR-o	region	JP	나라현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJATtK2PaFjF8RSPPdfITZi7Q	region	JP	니가타현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJSca2CRSS918Rc1GBWMBBk3w	region	JP	도야마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ7RWXa1VwH2ARB9AguZ5FZW0	region	JP	도치기현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ51cu8IcbXWARiRtXIothAS4	region	JP	도쿄도	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJszfXrltNUjURDDHPZPlj3f0	region	JP	도쿠시마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJB0-MsELXVTUR7pLgQAxBLzs	region	JP	돗토리현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJcdzg-92SiF8RraQHUTi5b84	region	JP	미야기현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJYfx_FietODURKhlreMr3-Cg	region	JP	미야자키현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJY0FHSvU9BGARKIc4ff5ynkI	region	JP	미에현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJVVXx4qHSQTUR2vEeH2zUCzA	region	JP	사가현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ6QF7R40qGWARbFKAqmcS2f4	region	JP	사이타마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJfRcKhFR_AWAR0Ih82zbkEkQ	region	JP	시가현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJocsETn0DWzURzBYpE2fXNC0	region	JP	시마네현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJL8OwjM62G2ARVRZv3-tm-vw	region	JP	시즈오카현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJR60vIL2bm18Ro_kApp-uBak	region	JP	아오모리현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ5zKTSdW6BGARp0EVGF2mX-s	region	JP	아이치현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJv_Eu0V7rj18REhxcYOz7fZo	region	JP	아키타현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJbeLoh3fsi18RXo9kabDE3OY	region	JP	야마가타현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ_Y9adhnHRDURcOJUU8K8DEk	region	JP	야마구치현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJIe5Ck3LjG2ARqm6fj-ToBHM	region	JP	야마나시현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJraqWR5CVTzUR272f78CTlP8	region	JP	에히메현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ13DMKmvoAGARbVkfgUj_maM	region	JP	오사카부	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJk0fY45VcRDUR4r42cPK3Fz8	region	JP	오이타현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJh5W24jhmVDURU20vGB0GIdI	region	JP	오카야마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ51ur7mJw9TQR79H9hnJhuzU	region	JP	오키나와현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ1wKhtPIEB2ARnU_gb_EzSNQ	region	JP	와카야마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJF8In71sYImARgMV4m4P7Spo	region	JP	이바라키현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJ7xq8wV5-8V8RtJoYjRM81Es	region	JP	이시카와현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJIzoJ7dCQhV8RbEB_6H6BLGY	region	JP	이와테현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJEZUb1l-bImARvnvg_9t3thw	region	JP	지바현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJi4hsnyBZn18RjwPOT1bDPBw	region	JP	홋카이도	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJoa4nX2HyVDURoQquLKTzHh8	region	JP	효고현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJL9XcbYEEIGARXEbW0MGmHzQ	region	JP	후쿠시마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJJbF-93qBQTURTThRSvsPopc	region	JP	후쿠오카현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJEb6scKhV_18RYA7nHjFfIQo	region	JP	후쿠이현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJa_O3GdGJUDURv90VFtIkjqU	region	JP	히로시마현	ChIJLxl_1w9OZzQRRFJmfNR1QvU
+ChIJD5BQg9CAJxgR2W2XobAOO0A	country	KE	케냐	
+ChIJQRUxXGURLxgRl7gQHKxp150	region	KE	나이로비	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJm8s_7A4uKxgRPxCbzCnh3TU	region	KE	니안자	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJh1h-J1gGmRcRgf-xfyMjcHM	region	KE	동부	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJacede2zLhhcRjozppbX0tQU	region	KE	리프트밸리	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJF40_m5Gx8hcRPC6m5rDYQ-o	region	KE	북동부	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJ7ZSW5mzEgRcRqZZhfWd4wZI	region	KE	서부	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJS9bAnnm5KBgR5z9O2JpASPc	region	KE	중부	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJaT7l0qMsPRgRWyF_6OmK10Q	region	KE	해안	ChIJD5BQg9CAJxgR2W2XobAOO0A
+ChIJ8yfp_B04lzgRM8SITrdYECg	country	KG	키르기스스탄	
+ChIJLQAMhYOWkDgRKmo5Z1ts44M	region	KG	나린	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJc7i1i2rInjgRNlw25zhVLCI	region	KG	비슈케크	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJZYZaKB-svTgRZsjuUjKmMCk	region	KG	오시	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJmSXShAk8hDgRmaJEQ04p-zo	region	KG	이식쿨	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJZ_Y3HKc3ozgRGVCldXSjb00	region	KG	잘랄아바트	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJSYCimF4xmTgRu6zwHysIk4A	region	KG	추이	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJTVS47SPHozgRqyAdJHOnVQ4	region	KG	탈라스	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJVYNrr04RujgRvyIWQs1WzCk	region	KG	페르가나	ChIJ8yfp_B04lzgRM8SITrdYECg
+ChIJQzfc1L-HBzERUxL0ieC_t-Q	country	KH	캄보디아	
+ChIJFRFLLx3lbDER3ZcuTo3XbpQ	region	KH	라타나키리	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJzYvGWI9kbTERKv-zCA0SuYk	region	KH	몬둘키리	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJDTYr8bY5BTERZOM1bitTUsI	region	KH	바탐방	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJecSdYH_lGjERe-N0CfMNLUM	region	KH	반테아이메안체이	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJQytqbusHCzERyPBbtvrtI-o	region	KH	스바이리엥	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJGSVkFZAfEzERi7gIzpAz4Y0	region	KH	스퉁트렝	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJgVIpXRHhBzERWV-LJqT_nmk	region	KH	시아누크빌	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJ9aDUBwsXEDERuaxzznDT210	region	KH	시엠레아프	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJ4YyMnbeZEDERD_MgQfzuHDk	region	KH	오다르메안체이	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJ42tqxz1RCTERx8C0yzzBvk8	region	KH	칸달	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJM4Jvga0FCTERATOdv6qX8_w	region	KH	캄포트	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJqUS-biUoCTERhdeSIBIVg0Y	region	KH	캄퐁스페우	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJrbOuNopyDDERn7aS8lsbQCI	region	KH	캄퐁참	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJqci8TDCTDjER9uCa5nO1G1g	region	KH	캄퐁치낭	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJq8PS4x_iDTERfDTZzlT_vGQ	region	KH	캄퐁톰	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJnziLGoU2CDERrmjSK8JCah0	region	KH	케프	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJ84KSozPwBTERcyhKskRT6Tc	region	KH	코콩	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJe8oZP1oaDTERFpH97VxHkr8	region	KH	크라티에	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJRcTzCqd-CTERasMnKE6p43M	region	KH	타케오	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJV8BRRxfQBDER3jzy6ONuL0g	region	KH	파일린	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJ88W6ZMt-DzERzUNazWM6YTM	region	KH	푸르사트	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJQefYuxiAETERB2Sm29h3L74	region	KH	프레아비헤아르	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJZbATsGyTCzERm0LRzRSkBTo	region	KH	프레이벵	ChIJQzfc1L-HBzERUxL0ieC_t-Q
+ChIJA4cCwpF8ZGURB8NSAQR9MoQ	country	KI	키리바시	
+ChIJA4cCwpF8ZGURJdzKweZ73jc	region	KI	키리바시	ChIJA4cCwpF8ZGURB8NSAQR9MoQ
+ChIJjaQIZAPjmBgR29Tf5L5_Cvc	country	KM	코모로	
+ChIJS4K4QZ8eohgROIQB2lMKHbU	region	KM	모엘리섬	ChIJjaQIZAPjmBgR29Tf5L5_Cvc
+ChIJzfBomxbjmBgRs0cHGWnATOQ	region	KM	안자지자	ChIJjaQIZAPjmBgR29Tf5L5_Cvc
+ChIJjdDdjAc1oBgRIWRjktKP_DY	region	KM	앙주앙섬	ChIJjaQIZAPjmBgR29Tf5L5_Cvc
+ChIJDXKKxm4ZEowR6IYdmsaa6d4	country	KN	세인트키츠 네비스	
+ChIJbZjiN6ccEowRdo-i10LjOUM	region	KN	세인트메리카욘구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJrwm-5u_3EYwRmQ21jyqdTAU	region	KN	세인트앤샌디포인트구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJgYjsWiMWEowRFuf6nh6e82c	region	KN	세인트제임스윈드워드구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJ6znZCcw9EowRuJsFiiGC3t4	region	KN	세인트조지진절랜드구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJoZPS8MQCEowRBZ1VlzSSprQ	region	KN	세인트존카피스테르구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJNec5RPo8EowR18Yz686CHfc	region	KN	세인트존피그트리구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJmTpPAWY9EowRW4bXc7mMf_w	region	KN	세인트토머스롤런드구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJ7chU1QwdEowRmJUNc2fI7F8	region	KN	세인트토머스미들아일랜드구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJ_XbZ-Rg9EowR7qrAnTRthOI	region	KN	세인트폴찰스타운구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJf4pl_gv4EYwR7rJSKiCQa1w	region	KN	세인트폴카피스테르구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJ2astHJ4bEowRjjQwGzSqdJU	region	KN	세인트피터바스테르구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJwRsFjzIDEowRwQL3uhGtrH4	region	KN	크라이스트처치니컬라타운구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJwYyxFYcZEowReEZ5ah9n3LI	region	KN	트리니티팰머토포인트구	ChIJDXKKxm4ZEowR6IYdmsaa6d4
+ChIJN0NP5toCfjURHIYdPhyHCzo	country	KP	북한	
+ChIJ_TReAW0F118RNZExy1yTulk	region	KP	강원도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJp7FQk71zyl8RyPMREW90b3o	region	KP	라선특별시	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJYykNr9nvzF8R0sBtHWEjgUs	region	KP	량강도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJO9FvgPpMLV4R8LZwi9Ic_YA	region	KP	자강도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJWaALMUA01F8ROtAA0gUnNsY	region	KP	평안남도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJ2-7OgR_yKl4RaSYL42obE_U	region	KP	평안북도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJ2dr9Rf3_fTURPQpj9h7QVGg	region	KP	평양직할시	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJ4fpVvdxn0V8RZOJYc8VwYuo	region	KP	함경남도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJ7QvHrw6cyl8RQwC5EsLzvfw	region	KP	함경북도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJn2xkc-FqfzURBP16TXzj6_Q	region	KP	황해남도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJfUcC_b6VfTUR3kuRWm9QRr8	region	KP	황해북도	ChIJN0NP5toCfjURHIYdPhyHCzo
+ChIJm7oRy-tVZDURS9uIugCbJJE	country	KR	한국	
+ChIJiY2WWew3YjURbnqgJX0MFQ4	region	KR	강원특별자치도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJjbZ-5eR5fDURwrX21pgfDAE	region	KR	경기도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJNc0j6G3raDURX_k4U2Vg0Oo	region	KR	경상남도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJvRgZer-kYDURI9xMx5ppVsY	region	KR	경상북도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJr6f1ASOJcTURaeoJZDD-G78	metro	KR	광주	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJVZtGSbjhZTURdl89KfUGUfs	metro	KR	대구	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJX68n79pIZTURumMwWMdDLI0	metro	KR	대전	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJqZjUy9vraDURmLFhwtWPqi4	metro	KR	부산	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJzzlcLQGifDURm_JbQKHsEX4	metro	KR	서울	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJOTUIvRDNejUR3J0XM5wp5dQ	metro	KR	세종	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJgd6y4osuZjURiXwuQ-sEK28	metro	KR	울산	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJR4ITliVveTURY1IuxCJgydM	metro	KR	인천	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJiSVHDDoPbjURcJoBRHTPAGQ	region	KR	전라남도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJXbhMo3ZAcDUR15myiGSUjuw	region	KR	전북특별자치도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJRUDITFTjDDURMb8emNI2vGY	region	KR	제주특별자치도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJ_6RwHSd9ejURRWTn5Ge-sho	region	KR	충청남도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJGf1r95uFYzUR6Q9wuJdKnLo	region	KR	충청북도	ChIJm7oRy-tVZDURS9uIugCbJJE
+ChIJv24Ip6KtejURbZsXHzwK1Cg	city	KR	계룡	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJb_HHZ1O4ejUR-dGSufE8Bog	city	KR	공주	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJL_Ly3jtYZTUREHJL1fXRaMk	city	KR	금산	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJT1zeCEoIcDURCzTQqDquYcQ	city	KR	논산	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJ6QUVEkr_ejURkBv31pQCCbc	city	KR	당진	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJ2wZRFYuZcDURkoS4XQEiKdA	city	KR	보령	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJqSuCHxp0cDURVNmI0axr-j8	city	KR	부여	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJswpwSZtbejUR6U6X3CLP3hA	city	KR	서산	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJnZ1B4vNgcDURDZiAPFvbZ9s	city	KR	서천	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJI59wPhXeejURamyl8uo5-N0	city	KR	아산	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJ92oR0R_sejURBNJ2akxESwU	city	KR	예산	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJ5a7fvhUoezUR1KkLpiWn_fo	city	KR	천안	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJ2_7uFgyaejUR6MtbfJh638U	city	KR	청양	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJZxmSSfASejURQE9m6F6Ov9w	city	KR	태안	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJw--XT4ViejURK8nZIqM02gw	city	KR	홍성	ChIJ_6RwHSd9ejURRWTn5Ge-sho
+ChIJiZNFuEAvZjURVwMm6MhiNEg	city	KR	울주	ChIJgd6y4osuZjURiXwuQ-sEK28
+ChIJfTIx8JrtZDUR8l4zh7ba7wA	city	KR	괴산	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJdykXlzLxYzURV9_CbQ04nbI	city	KR	단양	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJVwAKd0IZZTURmlMBLcnKkxQ	city	KR	보은	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJPVedZBNuZTURvx2uR-6t1ZI	city	KR	영동	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJhaqof9wUZTURW7xaGKUSM00	city	KR	옥천	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJfVXxCFOUZDUR2d4WqpGzmvo	city	KR	음성	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJoxTVVcGHYzUR1BvZ2nCGjc0	city	KR	제천	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJPXkHCtrCZDURN9AADeggtz0	city	KR	증평	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJQSAi8A_PZDUR58l41c1uqyE	city	KR	진천	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJfa9k5K0nZTURiYhqfJx4mfw	city	KR	청주	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJgRGbRi6EZDURpIsGqHmxkoY	city	KR	충주	ChIJGf1r95uFYzUR6Q9wuJdKnLo
+ChIJY7GLeGFQcjURxgIYE3zQWis	city	KR	강진	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ6yfQBmaKbTURa8D3GjQ5hOs	city	KR	고흥	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJdQt_13jfcTURly4GUbj2He0	city	KR	곡성	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJh4T1Bl1rbjURnYl-o09EwNU	city	KR	광양	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJtQMMMZo8bjURrJ27b3pIfWA	city	KR	구례	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJy9IgWRsucjURsc4_ODqPbqE	city	KR	나주	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJp4u6RPvqcTURFYICFtg_oZs	city	KR	담양	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJX7zzpqekczURlIbIAK4ltrs	city	KR	목포	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJv6fpKqbHczURnA4xrTeF4yA	city	KR	무안	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJH84yMhgGcjURV1AiULA5Wdg	city	KR	보성	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJLSQoqIcDbjURE5dE2O5aDh0	city	KR	순천	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJw0zYuKqadDURe5x3CJ3uqR8	city	KR	신안	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJr6uLHx-UbTURi26I5drZAok	city	KR	여수	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJxX1fprdhcTURRoAatn8boe8	city	KR	영광	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ-STomNNLcjURZFH3j8Y-e7g	city	KR	영암	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJKf2XmjrjcjURlNF3OS39YZE	city	KR	완도	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ8UEaczyacTURWAaSKn3rBJo	city	KR	장성	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ1bhOfl5CcjURlfTHOv1wAzg	city	KR	장흥	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJDRpYFSwTczURpAKTd9VuAMo	city	KR	진도	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJBesejWHRczURjWgr-JqlIlM	city	KR	함평	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ9Q-AJQYAczURNIm3Ff5RO7U	city	KR	해남	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJ8y-C0DX1cTURz0JJDzwyd5M	city	KR	화순	ChIJiSVHDDoPbjURcJoBRHTPAGQ
+ChIJWw9PleHlYTURRh09nFHGt4A	city	KR	강릉	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ3ew2SArz2F8RMJZ3bVBi1nA	city	KR	고성	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ4UImuqy4YTURJwC6wLPP2_E	city	KR	동해	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJA_lN9_qmYTURw7zIuWpLCPY	city	KR	삼척	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJsT1we_S82F8RyD8ltFjA9Ho	city	KR	속초	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ2f_XlU59YjURfMvtgIiohbU	city	KR	양구	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJMTVXtWqq2F8Rk67CIOMTh2o	city	KR	양양	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJIcF64cLcYzURjtrrs9ZRhRo	city	KR	영월	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ0x17PwR1YzURpfes2eU-Vl4	city	KR	원주	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJs20j1vVwYjURWM7VzmcbcGA	city	KR	인제	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJVT_JO6Z4YTURpzNBz5dWxpA	city	KR	정선	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ4UtJHQG6YjURI82LGsoSljE	city	KR	철원	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJq_vvHybkYjURBDWI49gjy3U	city	KR	춘천	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJS52lMVFzYTURfg4cr5CZLzU	city	KR	태백	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJ1wXyh-gtYjUR-Zdo4gjrijg	city	KR	평창	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJu1kiwixXYjURt4HB5OEE_90	city	KR	홍천	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJqY2hOGKUYjURTq3flaAW9LI	city	KR	화천	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJW5MNITCmYzURdPaZxokUiPw	city	KR	횡성	ChIJiY2WWew3YjURbnqgJX0MFQ4
+ChIJp3mNK-ooYzURCQHqedpn6CU	city	KR	가평	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJCVrQCYOQfDURf-8WPBrXoNA	city	KR	고양	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJs2xd03hfezURONrZ4npqMQM	city	KR	과천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJkV2jedRjezURFbmdV2BB19A	city	KR	광명	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJzwV2ElGrfDURqk6hmwkLbis	city	KR	광주	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJq_ZV66-wfDURLGEgt9LLrao	city	KR	구리	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJJwxokbZnezUR860UuVWid7Q	city	KR	군포	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJJY4Cmk6GfDURSOGVqk7LIrY	city	KR	김포	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJ_xexY_O1fDUR0_lmFn1y4eo	city	KR	남양주	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJA3bo8tPbfDURe_pZYu-eBgo	city	KR	동두천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJ7zeIBq5iezURaqxiL41X2oE	city	KR	부천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJvyAScPGnfDUR1JfjvGZWMVA	city	KR	성남	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJEUZ2IApDezURybRd7gIwN_E	city	KR	수원	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJDb8DNzNlezURe1yrv81ckKo	city	KR	시흥	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJp5sdcwcLezUR6RpjPtooIXA	city	KR	안산	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJwVlm56XKZDUR6zbMpuSnY5Y	city	KR	안성	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJMVA9LMRgezURtTte1ZiXJ3Y	city	KR	안양	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJUcuHx9jDfDUR_6ZC8SfOwx4	city	KR	양주	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJw-EhiKJAYzURtobjoj4r3Sg	city	KR	양평	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJh_93e5BeYzURSPw7Qk1pCjg	city	KR	여주	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJiwRU64chfTURJbYgnupP6cM	city	KR	연천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJ-1jEsddGezUR9CfyB4vKcyo	city	KR	오산	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJ9TPOaj1SezUR-7VRGXA1Mp0	city	KR	용인	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJzyD-5cVdezURFT58919_lQ4	city	KR	의왕	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJTYxvLg7HfDURrJz18pb4R-E	city	KR	의정부	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJg2aRABSmZDURYOQUKaHNj1k	city	KR	이천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJuQhD6D7sfDURB6J0Dx5TGW8	city	KR	파주	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJhUYLdeIXezURSetXeqzUMyY	city	KR	평택	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJr9c9ugIrfTUR3iXJA2xYMfM	city	KR	포천	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJ4bL8p4qxfDUROAPBhxrxWBo	city	KR	하남	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJIfZd0f8SezURp-W-4kU9FD0	city	KR	화성	ChIJjbZ-5eR5fDURwrX21pgfDAE
+ChIJxxFq8fnMbjURKX-pJeQ7xDw	city	KR	거제	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJAYHAMAucbzURLxihZx8yPAw	city	KR	거창	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJc0nujX7CbjURsFjUhZ-Oayc	city	KR	고성	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJzTOU_m-4aDURsTGGJXbs2Qw	city	KR	김해	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJb0pBAoh8bjURwpBrSqE9yRA	city	KR	남해	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJ_9fwmkOuaDURvN1oXrXDmhk	city	KR	밀양	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJtWOgXZXwbjURO7WPkxA5dBU	city	KR	사천	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJUY40jkKpbzURxl5VrwEqwK0	city	KR	산청	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJObF7jmKXaDURktJ4gnwnxu0	city	KR	양산	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJf9LLy-4WbzURGzhrpQbKZZ0	city	KR	의령	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJTQOeUgv8bjURmEGAmg3HQPQ	city	KR	진주	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJd841Y-tPbzURxSyF-SFWv1w	city	KR	창녕	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJJwWh07tVbzURgw9_QGytjDU	city	KR	창원	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJJanWom-5bjURWfcztnVQVuI	city	KR	통영	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJO7A3SqBDbjURfYBHZIl93ME	city	KR	하동	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJY941cGQkbzUR82oehwNFxEU	city	KR	함안	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJfXp_H7awbzURvERWPmb6gVU	city	KR	함양	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJadMY2mRtbzURZH60LBBLN9k	city	KR	합천	ChIJNc0j6G3raDURX_k4U2Vg0Oo
+ChIJYw0RwNiOaDURK1_ri3AValo	city	KR	기장	ChIJqZjUy9vraDURmLFhwtWPqi4
+ChIJl-9qEVj1ezURbHzB24SEeJY	city	KR	강화	ChIJR4ITliVveTURY1IuxCJgydM
+ChIJPZjXVDhteTUR5moseIzvU6g	city	KR	옹진	ChIJR4ITliVveTURY1IuxCJgydM
+ChIJd3hJk1FUDDURw5UyWj5tAcY	city	KR	서귀포	ChIJRUDITFTjDDURMb8emNI2vGY
+ChIJ_XltioXgDDUR4pyR4WmImks	city	KR	제주	ChIJRUDITFTjDDURMb8emNI2vGY
+ChIJc-2KZzUJZjURYiaLywyuEW8	city	KR	경산	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJHQMN-EZOZjURCcjQz-6WFTc	city	KR	경주	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJ5bQNYtdfbzUR6L2v0oNgJxI	city	KR	고령	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJCzNBN83AZTURGXx33cHehZ0	city	KR	구미	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJWXjSTYHTZTURturr7Ev_sI0	city	KR	군위	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJr8zZ9BWYZTURgZYlNTOBwzg	city	KR	김천	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJe3L31B5dZDURw6ZnmgWVVb8	city	KR	문경	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJ8wnZ7SZEYTURqqVG5tYAzCY	city	KR	봉화	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJT87t5qusZTURIa6KBjfOEWE	city	KR	상주	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJrSnfI3CNZTURV23l3MRwOm0	city	KR	성주	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJU8lC7j-hZjURbI6VBB8u7qs	city	KR	안동	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJrwNyW4koZzURvZMMvxte6lI	city	KR	영덕	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJM848sm0yYTUR9pHAgnsbIuQ	city	KR	영양	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJA_0kdSL_YzURfFSSeIeaBEY	city	KR	영주	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJ51FQgmhmZjURmkDqVpWNLJw	city	KR	영천	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJm-LIoPkWZDURk-9fcmsRZLs	city	KR	예천	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJGW7_uMWl4V8RXGZIJAQBgVo	city	KR	울릉	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJ5U2MUVIeYTURqxqq5V5BBuE	city	KR	울진	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJB0LmUh4pZDURQZgdFx0_c_s	city	KR	의성	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJR42AKy0CZjURLYbUp_7bId4	city	KR	청도	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJ88XIMEXBZjUR1T1-CpOV8gI	city	KR	청송	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJDZbh05_CZTURsNAHkFnX5j4	city	KR	칠곡	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJM8KTwLr9ZjURftSE6Hw24sg	city	KR	포항	ChIJvRgZer-kYDURI9xMx5ppVsY
+ChIJO2i6FjT6ZTURUOQrPLq1ucU	city	KR	달성	ChIJVZtGSbjhZTURdl89KfUGUfs
+ChIJI3q9moR1cTUR0tAxS2crQgg	city	KR	고창	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJmS9WoQVccDURlFonGSH41PM	city	KR	군산	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJhZJqPgNJcDURzJUi0LAk1uQ	city	KR	김제	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJgU3R6sotbjUR6J4G2yY9xrY	city	KR	남원	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJT_6-EzJgZTURKMH-lfbs6d8	city	KR	무주	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJVTM-CX0FcTURqK7lbk7EHso	city	KR	부안	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJIU6c1QDFcTURa-P1NNmlQzk	city	KR	순창	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJ76u-jZEbcDURdCxu703o_dc	city	KR	완주	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJTUI5jYAUcDURPIpSuFk4EOs	city	KR	익산	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJn_FKry0qcDURObqxbjv-Bn8	city	KR	임실	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJTzcFclDEbzURwy5ALjiJUgE	city	KR	장수	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJY9gWA0MjcDURmkLDkeAXvMc	city	KR	전주	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJ4Qcf4buwcTURKQKjhX-11LA	city	KR	정읍	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJDx2AEJrdbzUR7MqSlGWqywQ	city	KR	진안	ChIJXbhMo3ZAcDUR15myiGSUjuw
+ChIJoVHqvj82xT8R0u3Yks1rcnQ	country	KW	쿠웨이트	
+ChIJJ1QEgyOgzz8RtTKks8QASlQ	region	KW	무바라크알카비르	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJvY9dS9mNzz8RNv9jCvsjXeY	region	KW	수도	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJm7GOze2nzz8RPDjGMoytp6c	region	KW	알아마디	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJmxzDjW4zxT8RHSyOnKJvDrY	region	KW	알자라	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJXUiYX6Gazz8R4R7AzvKiGrg	region	KW	알파르와니야	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJ9y4wzsydzz8RRjWrvMeem-w	region	KW	하왈리	ChIJoVHqvj82xT8R0u3Yks1rcnQ
+ChIJKaq4Lz6GJY8RXnFwh9PERXA	country	KY	케이맨 제도	
+ChIJA9Q__TaJJY8RmBqiSjPmIzU	region	KY	케이맨 아일랜즈	ChIJKaq4Lz6GJY8RXnFwh9PERXA
+ChIJR6n87AcQqTgRGw6z5C-Ee18	country	KZ	카자흐스탄	
+ChIJ1UY-xJiDRUIRsZY4F8d3SIo	region	KZ	누르술탄	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJPfRWtOSXsUERTH4ltHbJu7Y	region	KZ	망기스타우	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJZywSUV90DUERy4IIbvqmdFo	region	KZ	바티스카작스탄	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJm7LVRW-Xs0MR9ROu0UE-HpY	region	KZ	솔튀스틱카작스탄	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJgw4bhwwXjEIRWxu3ScyYyqY	region	KZ	시기스카작스탄	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJEeO49_o5SUIRLq2115NPy_E	region	KZ	아크몰라	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJQTkl59Z1oUERTQAUwWM953A	region	KZ	아티라우	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJo_ruiUuchEER-O5SQT1FuFQ	region	KZ	악퇴베	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJTZq1F6ASfkIRl4K_M_j2TjE	region	KZ	알마티	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJqYdqCRJvgzgRKtWefpWMbYI	region	KZ	알마티	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJbfsqqDXUAEIR2jQlFBqFZ9A	region	KZ	옹튀스틱카작스탄	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJTdxkbwDmnzgR0CD8vt9XvWE	region	KZ	잠빌	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJceXE9LWYFUIRsW9MdNseZms	region	KZ	카라간다	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJi9flewxqMkIRGpyhYRgn0TQ	region	KZ	코스타나이	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJ0x9Hlyjw8UERbb4lQNUuPUU	region	KZ	키질로르다	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJ2TJt8zsF-EIRp1relDRI_7Y	region	KZ	파블로다르	ChIJR6n87AcQqTgRGw6z5C-Ee18
+ChIJiUWCsFeQFDERgc2ZH0iSxQ4	country	LA	라오스	
+ChIJl2CTdM4vKjERTU8MjD7NmpM	region	LA	루앙남타	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJ-1Vy5szvLjERek7q3fgwKxo	region	LA	루앙프라방	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJB7a_8goyKDER8ujpccJ5ILc	region	LA	보케오	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJZVteDj9aOjERwGsrSSS21s0	region	LA	볼리캄사이	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJQQQSLFRZJDERLBIznzrBTpI	region	LA	비엔티안	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJaW_0GNRbJDERQmayZ5QYjug	region	LA	비엔티안 도	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJEywGiAbGPTERdNzlXIwxE_8	region	LA	사완나켓	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJF2LnqCwzJjERdTvrS4lOZqQ	region	LA	사이냐불리	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJi1AEl9NYFTERsL5WvmZWAj0	region	LA	살라완	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJAySIjagyQDERVfdUCF0JiEM	region	LA	세콩	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJ89T-wDXhLzERh0PITaesjmk	region	LA	씨앙쿠앙	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJZ5Li30U9azERPxscTb2KXi4	region	LA	앗타푸	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJrclKjDImKTERmqgMk489bcI	region	LA	우돔싸이	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJ6_6MtkcLEzERwFHA19rd8-A	region	LA	참빠삭	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJMxUEK5FOOTER4dG2ZFKkw_Q	region	LA	캄무안	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJVcK7YIpLKzERSx4VbBdqHoc	region	LA	퐁살리	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJSZbe4MCQMTER6CXp-13dJtg	region	LA	후아판	ChIJiUWCsFeQFDERgc2ZH0iSxQ4
+ChIJraoihAIXHxURcPkAbAk0fcw	country	LB	레바논	
+ChIJZ4romxUoHBURh_EZzIDB8kg	region	LB	나바티예	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJK0PEkV8qHBUR8e7SI3YQxH0	region	LB	남부	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJw6zhrlpbHxUR5Nz3Ab_5kQQ	region	LB	레바논산맥	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJz8bmPcwQHxURS8KS2zQQV5Y	region	LB	베이루트	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJOz9PkkRtIhURNO8pzgEVk_U	region	LB	베카	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJsfWBARv0IRURHlmgwZnexyE	region	LB	북부	ChIJraoihAIXHxURcPkAbAk0fcw
+ChIJHaMt8WVgQIwR9Z056MSGdG4	country	LC	세인트루시아	
+ChIJITxCH4VCQIwRbC1mPp2O7-s	region	LC	그로스아일렛 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJn6N4tONeQIwRW7qTezA2UCA	region	LC	데네리 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJhykkpQJdQIwR-HQ9ReSxn1Q	region	LC	도팽 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJS55N11iMQIwRBUaMvEvNaS8	region	LC	라보리 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJDVajKfL0QIwR4Wrrse1-Qms	region	LC	미쿠 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJSwQTbrbyQIwReq7s0bQ1uss	region	LC	비외포르 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJs4DJb4GJQIwR1MULc7CAVys	region	LC	수프리에르 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJTd4HCRCMQIwR-e4McpRpseU	region	LC	슈아죌 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJF5G9S79hQIwRW6GoHBYM4iE	region	LC	앙스라레 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJUVHQeA5nQIwR349JF7wN4ZI	region	LC	캐스트리스 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJMZI-_231QIwRztVkUXNCygc	region	LC	프라슬랭 구	ChIJHaMt8WVgQIwR9Z056MSGdG4
+ChIJ_S9HHUQxm0cRibFa3Ta16mA	country	LI	리히텐슈타인	
+ChIJIz4gG4I6m0cRxCryqjJ7Sgc	region	LI	감프린	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJqZDc5AU6m0cRjJTsW2oq7eg	region	LI	마우렌	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJf_DnX2k0m0cRo6ElVKkD1sk	region	LI	발처스	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJ0wXIFB00m0cReEKXX8l4-ks	region	LI	샨	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJlecIV1Q6m0cRM2Lszix6Lkk	region	LI	셸렌베르크	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJg4BjppAwm0cRZxeKxXN91mc	region	LI	에셴	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJ9ZI-YGk0m0cR1__Yjvi0OdY	region	LI	트리젠	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJnUiXNI41m0cRb6pohi5WbVw	region	LI	트리젠베르크	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJ4Q6dbB00m0cRlZepN2MsT8I	region	LI	파두츠	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJC1D0OtMwm0cRBgwxN6LMHOc	region	LI	플랑켄	ChIJ_S9HHUQxm0cRibFa3Ta16mA
+ChIJnR5a9jxZ4joRjNPiALSkPeE	country	LK	스리랑카	
+ChIJdzMB2bpz4ToRfvT2UOiPI0Q	region	LK	갈 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJmZuWSbRS4joRJjAclJYvwKc	region	LK	감파하 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJwX8EJqwW4zoRpfyfcd1sh3Q	region	LK	라트나푸라 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJXURl1NdE4zoRro7gwQJ4in4	region	LK	마탈레 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJi0zZSz5i5DoRiLzN7VZd3O4	region	LK	모나라갈라 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJSzKWUOS1_ToRpFp5QKaD1X0	region	LK	물라이티부 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJLZRVEL37-zoRvQgUOAu_Png	region	LK	트링코말리 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJhWEPFxSG_DoRZF4DdA59eFk	region	LK	폴론나루와 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJ_ZZG2h064zoR6E-BSOFiXYQ	region	LK	푸탈람 구	ChIJnR5a9jxZ4joRjNPiALSkPeE
+ChIJwfyp1AP4CQ8Rc2PRMmso038	country	LR	라이베리아	
+ChIJn2JB0QYWoQ8RpirTSZs-uYA	region	LR	그랜드바사	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJZUJX6Rs3CA8RiDaapAvaJO0	region	LR	그랜드케이프마운트	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJrfsfDxlsmA8RUKQiY4zzcYg	region	LR	그랜드크루	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJZWippzlEpA8RBUhn9AgsFnw	region	LR	님바	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJMdyXbMx5qA8RRldhE2CYHsg	region	LR	로파	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJGTEYCcFvoQ8Rsd6nkO8VSsk	region	LR	리버세스	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJlzMQYCqyog8RFUAK8Xs9qG0	region	LR	리버지	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJOckYx3Q3pw8RIOgiW0wuqgg	region	LR	마르지비	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJ0-8Jz4MXmA8RkVhsvFwm1aA	region	LR	메릴랜드	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJM-JsxyFepw8RFwci6PvodPY	region	LR	몽세라도	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJnYWSWlprow8RertftGt7l3w	region	LR	무아얭카발리	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJ7WN4c8Ldpw8R1BRtfCLDqF8	region	LR	바르폴루	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJo9Qc77rcCQ8RoNAjnor_R9E	region	LR	보미	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJDQranL75pg8RV9NC1xBPae0	region	LR	봉	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJuwQN11QVog8RFZfmXuZCy8w	region	LR	시노에	ChIJwfyp1AP4CQ8Rc2PRMmso038
+ChIJ64xf1idIjB4Rsx7ReLhXLSM	country	LS	레소토	
+ChIJ2wU-dtAMjR4RTUpOAB58eg4	region	LS	레리베 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJZyMlhzxdjB4RYCiMvILPAAM	region	LS	마세루 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJwRDs0hcV8x4RqiiGQGYHkpI	region	LS	모코틀롱 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJORyoM0jyix4ReyhUvPRtBb0	region	LS	모할레스후크 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJ5d7dujOujR4RXGrkP5g7pdE	region	LS	베레아 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJAZtU0zw3jR4RMCiMvILPAAM	region	LS	부타부테 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJQcToxb1Dix4RNGepSD4ouCY	region	LS	카차스네크 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJ9bkeGgcKix4R2kTffWjeyh4	region	LS	쿠팅 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJIeLkfPJM8x4RsCiMvILPAAM	region	LS	타바체카 구	ChIJ64xf1idIjB4Rsx7ReLhXLSM
+ChIJE74zDxSU3UYRubpdpdNUCvM	country	LT	리투아니아	
+ChIJs5gLL1XN5kYRUNjpcIzRAAM	region	LT	마리얌폴레	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJH4KkkAKi3UYRsNjpcIzRAAM	region	LT	빌뉴스	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJ6YbNDiDj5UYRcNjpcIzRAAM	region	LT	샤울랴이	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJJS9M7yWk4EYRINjpcIzRAAM	region	LT	알리타우스	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJO8HktCxX3UYRoNjpcIzRAAM	region	LT	우테나	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJ7RCzJXbh5kYRMNjpcIzRAAM	region	LT	카우나스	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJ38VBOG8e5UYRQNjpcIzRAAM	region	LT	클라이페다	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJh4zQI1gl5EYRgNjpcIzRAAM	region	LT	타우라게	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJE2KR2y515UYRkNjpcIzRAAM	region	LT	텔샤이	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJ7aVQlDp66EYRYNjpcIzRAAM	region	LT	파네베지스	ChIJE74zDxSU3UYRubpdpdNUCvM
+ChIJRyEhyrlFlUcR75LTAvZg22Q	country	LU	룩셈부르크	
+ChIJ25U6MtdClUcRoGwF0dbRAAM	region	LU	그레벤마허 구	ChIJRyEhyrlFlUcR75LTAvZg22Q
+ChIJyYUMGIMDwEcR8GwF0dbRAAM	region	LU	디키르히 구	ChIJRyEhyrlFlUcR75LTAvZg22Q
+ChIJgbwr3rNIlUcRcGwF0dbRAAM	region	LU	룩셈부르크	ChIJRyEhyrlFlUcR75LTAvZg22Q
+ChIJ_ZqKe2cw6UYREPzyaM3PAAA	country	LV	라트비아	
+ChIJ5anCoIU26UYRQALzaM3PAAM	region	LV	가르칼네 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJNwMAATIj6kYRoPzyaM3PAAM	region	LV	굴베네 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJC_rQKDwE6UYR0PzyaM3PAAM	region	LV	네레타 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJcY2GDNb9wkYRIP_yaM3PAAM	region	LV	다그다 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ28kB_zCUwkYRgPzyaM3PAAM	region	LV	다우가프필스	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ84un2X8-7kYR0GqX0A2vNmA	region	LV	둔다가 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJvQ6eAV8UwkYRgP3yaM3PAAM	region	LV	레제크네	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJu_1xQ_oVwkYRkP3yaM3PAAM	region	LV	레제크네	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJKf5awhIH8EYRTcIMTPp2XT4	region	LV	루차바 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ7T0H5bDP7kYRRazILQ-36rQ	region	LV	리가	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJhSsbChrU6UYREAHzaM3PAAM	region	LV	리바니 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJNWS6eNKn-kYRMP3yaM3PAAM	region	LV	리예파야	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJxz3NtByT6UYRyVYQ5PVr8tU	region	LV	마도나 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJrwZxoATa7kYRMALzaM3PAAM	region	LV	바비테 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJD0I_WrSL60YRIP7yaM3PAAM	region	LV	발미에라	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ0bo4kCzJ60YREAPzaM3PAAM	region	LV	발미에라	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJk_kkTxxg6UYR0P3yaM3PAAM	region	LV	발미에라	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJHSy9CC6960YRAAPzaM3PAAM	region	LV	발카스	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ63DqssHG6EYRMeF2FoJmtOI	region	LV	베춤니에키 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJM2P3qWfR8UYR9WWjzbapqVk	region	LV	벤츠필스	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ2UhCZpbI8UYRxC6oJkf7jUw	region	LV	벤츠필스	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJA6LdYk8y6EYR0P7yaM3PAAM	region	LV	비에시테 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ56N2q8biwUYRUP3yaM3PAAM	region	LV	빌랴카 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJeyAZjNiv7kYRoAHzaM3PAAM	region	LV	사울크라스티 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJgS6cntmZ70YReWYLQs93atU	region	LV	살두스 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJwTYJVmgt6UYRkAHzaM3PAAM	region	LV	살라스필스 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJaWT1x4F8wkYRAAHzaM3PAAM	region	LV	아글로나 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJYTM24UoS70YRcP7yaM3PAAM	region	LV	아우체 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJH-ONfQEE7EYRAADzaM3PAAM	region	LV	알로야 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ38YpX9Np6kYRMPzyaM3PAAM	region	LV	알룩스네 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJsQViO0n-7kYRwALzaM3PAAM	region	LV	엥구레 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJjxbtbksl70YRsPzyaM3PAAM	region	LV	옐가바	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJtfi6GykU6UYRwADzaM3PAAM	region	LV	오그레 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJRZ4K7OEp70YRgAHzaM3PAAM	region	LV	올라이네 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ1wAzb4fd7kYRaZBkQ8e5IAo	region	LV	유르말라	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJwRRxv7yTwkYRjkBX4OPl9FA	region	LV	일룩스테 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJAZwgiUAw70YRNWNx08m9U44	region	LV	젤가바	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJaY5J1d217kYR0AHzaM3PAAM	region	LV	차르니카바 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJ7evHmlgr6UYRcAHzaM3PAAM	region	LV	체카바 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJi5l2kY00wkYRMADzaM3PAAM	region	LV	카르사바 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJiXwf29Xc70YR6ybmN2i8sC4	region	LV	쿨디가 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJkXWrnpFF6UYRsAHzaM3PAAM	region	LV	크리물다 시	ChIJ_ZqKe2cw6UYREPzyaM3PAAA
+ChIJDQHOjtmSqBMRKsL5x0FgB_o	country	LY	리비아	
+ChIJyQCwRpYIrRMRwPObmS8lQbY	region	LY	가다미스	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJLaSAnxtMzRMRCSFqCurHp2U	region	LY	가트	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJzZpTWKaixRMRGrYTNWkZ_Vo	region	LY	무르주크	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJVfl8SSv4pBMRA0Fg62aVMu8	region	LY	미스라타	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJ7xMdeSNUsBMRIrCau4HCWkw	region	LY	미즈다	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJr3tibNSWgxMRmtJ0MaQSsB8	region	LY	벵가지	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJB9pHmcXTxhMR_mpLS3hJ7Ro	region	LY	세바	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJk07oDOR-mBMR-fbtDYltzn8	region	LY	시르테	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJ2fTE9CV5iBMR2-Uwt3_jFt4	region	LY	아즈다비야 지구	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJJ7Zg2jQ-qRMRM_c3mJkxiDk	region	LY	안누카트알캄스	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJrwVJdtXVfxQRFLmiwstY5Og	region	LY	알 쿠바	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJ44AWRId9gRMRx-iIa1Rl0PY	region	LY	알마르즈	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJC3AMfJhkphMRqWT-xt7V-do	region	LY	알무르굽	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJhzoaEPJheRQRs0BCvDS7Yj4	region	LY	알부트난	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJt-vZwnhlfxMR6OGS26eBoXM	region	LY	알자발알아크다르	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJX_9ofzNclRMRlOKA3I9eoEI	region	LY	알주프라	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJD_c9Au_4-BMRd6wbpEdOxpo	region	LY	알쿠프라	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJJ10_wZAhqRMRD3eRyZJ8l-0	region	LY	앗자위야	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJJxvWPh0syBMRad7xKyNS8zw	region	LY	애쉬 샤티	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJHfrGLKwtzxMRiMgcskOS7i0	region	LY	와디알하야	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJDQHOjtmSqBMRASUseCw__3s	region	LY	타주라 와 안 나와히 알 아르바	ChIJDQHOjtmSqBMRKsL5x0FgB_o
+ChIJjcVRlmGICw0Rw_8sxIGT09k	country	MA	모로코	
+ChIJ117d5kiloA0RsmDQ33s8ZSY	region	MA	가르브슈라르다베니흐센 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJ2yP13VqctQ0R0sPXYIBMjQQ	region	MA	겔밈에스스마라 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJJfN_G46_rw0R-dTvWefBibo	region	MA	두칼라압다 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJY0kN5EfpvA0R9JinkcrVwm4	region	MA	메크네스타필랄레트 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJa3SAOYenqA0RfMKM0QWC8sQ	region	MA	샤위야와르디가 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJ95kt7qwhsQ0R2z94c4GwoJA	region	MA	수스마사드라 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJwxahuPbSnA0Ro--f5kY1M3I	region	MA	오리앙탈 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJUZciCgl4pA0RT-J-Km2IbuA	region	MA	타들라아질랄 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJ_d-TxGCinw0RxhxhQcd1aNg	region	MA	타자알호세이마타우나트 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJUWYCXtceCw0RhEywL-MUH-0	region	MA	탕헤르테투안 지방	ChIJjcVRlmGICw0Rw_8sxIGT09k
+ChIJMYU_e2_CzRIR_JzEOkx493Q	country	MC	모나코	
+ChIJoWm3KDZ8yUARy6xT36wZgSU	country	MD	몰도바	
+ChIJ7-LcrlVOy0ARoOHWb5GyRDA	region	MD	글로데니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJM11-QqFMykARqN5RxHW9ExI	region	MD	니스포레니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJRVmBSO9JM0cRU50xTFX0wD4	region	MD	돈두셰니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJeabuBSSwzEARwDiwMxJGT4o	region	MD	드로키아 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJU-zuHXn6yUARsj0gCd63MZE	region	MD	레오바 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJrxxz85dzzEARyqLAUhr7Co0	region	MD	레지나 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ248IfytVy0ARoCKc-Z8YKJw	region	MD	르슈카니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJhbhz5KfayUARXP8IBwm5IGs	region	MD	바사라베아스카 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJS61nSr5gy0ARAu1vjrYhnZU	region	MD	벌치	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJq1qtOVFwM0cRjINd2U_IOM4	region	MD	브리체니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJH3XXBevAzEARAQAaP8XFE5Q	region	MD	소로카 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJb-UtPZxkzEARYn_YJ9qJF2Y	region	MD	숄더네슈티 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJMa5V7VRbyEARZ8ev-atPlNQ	region	MD	슈테판보더 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ72EO-GLPy0ARU5TMjnthuvc	region	MD	스트러셰니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJnaVq0ildyUAR7Q56XAwI_NA	region	MD	스틴가 니스트룰루이	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ6Y__NPx6y0ARMzsYryeUrcY	region	MD	슨제레이 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ76sRRccMyUARsL0Y_i5pC5Q	region	MD	아네니노이 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJCQflpmNcM0cRtvoe4znQVs0	region	MD	에디네츠 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ41mC5Q3uy0AR8mvplzu-E48	region	MD	오르헤이 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ28kLq68-M0cRSsVkleNgIbQ	region	MD	오크니차 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ-QVCy7cHy0ARbV_Gxjy1-UM	region	MD	운게니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJw7lqE2uDyUARzjy2oo2yCtM	region	MD	이알로베니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJq77J99PqyUARFfmI2X5UjUs	region	MD	치미슐리아 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJz7BLtahRyUARRs7QbF29tHc	region	MD	카멩카	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJb19WvtADt0ARxHxJaMaif7c	region	MD	카훌 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJZWCZNYYZtkARp7XOpLr6Qx4	region	MD	칸테미르 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJmfyMuX6uyUARL6LoEdg_G2w	region	MD	커우셰니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJp1FNGJy7y0ARep1cajLMpn0	region	MD	컬러라시	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ2SQHfjtvyUARowd7X767SN8	region	MD	크리울레니 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJPSOipW58yUAR97pzmHD6zkk	region	MD	키시너우	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ2yoEI3xLtkARVAoDHNxxHtw	region	MD	타라클리아 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJEe3s7t-Ey0AR7yXsTQ_z5KQ	region	MD	텔레네슈티 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJVXNg5cBqy0ARMXtjus7_na4	region	MD	펄레슈티 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJ53ixIWOFzEARVQDLg2mm7gU	region	MD	플로레슈티 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJXYXq4NwlykARSI8jmBA896Q	region	MD	흔체슈티 구	ChIJoWm3KDZ8yUARy6xT36wZgSU
+ChIJyx8sJBcyTBMRRtP_boadTDg	country	ME	몬테네그로	
+ChIJDUZ6d_j_TBMRzupHj-Kg4ao	region	ME	닉시치 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJYzwJk-W8TRMRSCqetuwo_dE	region	ME	다닐로브그라드 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJv6Wq3hPnUhMRwUGY0ZuG-wk	region	ME	로자제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJhbkuTGxhTRMRwcw-QCZ5W5s	region	ME	모이코바츠 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJWWCXbIjfTRMRdMGzcZdObxg	region	ME	바 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJ_zo7zRKTUhMRHMwha_HzvWo	region	ME	베라네 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJnWbL3vnUTRMRccvGNcRC-Ao	region	ME	부드바 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJqxZYBlijUhMRgxVSWZS9_jY	region	ME	비옐로폴레	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJdULOigcTTRMRJ22E12AXMEc	region	ME	샤브니크 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJ_-SfPzGGUhMRZlU7HgsvJpQ	region	ME	안드리예비차 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJbyQPYIdATRMRvVXxtjEjt-U	region	ME	자블라크 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJE2XctCbKTRMRoqKV6Kf-TWI	region	ME	체티녜 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJB25XYlMxTBMR7Bjla-bS65k	region	ME	코토르	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJoTlpGHR5TRMRMZF_Ni6TUAI	region	ME	콜라신 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJqbhVsIgxTBMRO1yyGz_RpjA	region	ME	티밧	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJsVNqqfGSTRMRtJRlO6dzP3I	region	ME	포드고리차	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJT89X63xgUhMRRueBQxGwjgM	region	ME	플라브 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJg4HX-e5LTRMRLwX_iUZk_cw	region	ME	플레블라 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJ5ctR3qshTRMRKtirFx5KcWw	region	ME	플루지네 지방 자치제	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJF6gMnW85TBMRApdKBpScRiw	region	ME	헤르체그노비	ChIJyx8sJBcyTBMRRtP_boadTDg
+ChIJRYUj6uOk0SERiBN7l8HjRFI	country	MG	마다가스카르	
+ChIJ-we3MFVmEyIRFvYR_9kOlGI	region	MG	다이아나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJo_NxIO_jXR8RAhvo2ju7xWk	region	MG	메나베	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJM-ZdousEVh8RastthoXr-oI	region	MG	멜라키	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJORX_qW2UwiER3--jZj7JlCU	region	MG	바토바비-피토비나니	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJ56rpzNBi-CER_q77jv-XyNI	region	MG	벳시보카	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJFdXJzEaEASIRy2qV6JKxFzs	region	MG	보니	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJsyfLxvhGFiIRlaOHQsgDiG0	region	MG	사바	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJzVXT6RJSGiIR7VpzAniRYXk	region	MG	소피아	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJvZHwBoYM0CERWWgK1nPYEgw	region	MG	아노시	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJ1cLlbGAA5iERBzGBsaO6lB4	region	MG	아모로니 매니아	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJjzcAtVxsfh8R4ofSk-ctfMc	region	MG	아시모-안드레파나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJZRtaxQvL2iERJlLUquMP5E0	region	MG	아시모-앗시나나나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJHejiLOyk1SERbrN1UISBOPQ	region	MG	안드로이	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJv64YiEdu-iERQw_cuZ35V3A	region	MG	안타나나리보	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJtXHeBP94-yER0eNoAykL7ys	region	MG	안타나나리보	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJUdjHrtjh5CER4rLIv-BO6Vs	region	MG	안타나나리보	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJQzCtM3nf-iERGNmKa2kJcqI	region	MG	안타나나리보	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJjUFylQZh3SERx1lN0_NHRwk	region	MG	오트 마티아트라	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJmdHznFqt2yERr8YLHH9anaQ	region	MG	이호롬베	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJhRv1knUqHyIRuhXS8uKR-9E	region	MG	토아마시나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJTUsMsl1y7iERJaQ6ds7U7WU	region	MG	토아마시나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJJ4psSzzz9iERpbYNCc-kme0	region	MG	토아마시나	ChIJRYUj6uOk0SERiBN7l8HjRFI
+ChIJK8opIbIZAWURdrcJqugDPos	country	MH	마셜 제도	
+ChIJtXc8pWjOp2UR9VQkQEuF4l0	region	MH	라일릭 체인	ChIJK8opIbIZAWURdrcJqugDPos
+ChIJ2SaUUyHhAGURWrmViTdyoe8	region	MH	라타크 열도	ChIJK8opIbIZAWURdrcJqugDPos
+ChIJCUi8cJ8VVBMRscUfyNZa8uA	country	MK	북마케도니아	
+ChIJwf8bnHQ9VhMRejfqsEFki3A	region	MK	게브겔리야 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ-diYYDpaURMRw2RftLzVfMg	region	MK	고스티바르 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJS0Mul2h-VhMR82xLpJI6QJ8	region	MK	그라드스코 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJkW1KPxNxVhMRAaQab0TqSsc	region	MK	네고티노 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJF5qpEaMcVxMRGGOHhX_43To	region	MK	노바치 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJC5aTZm72qRQRDZGB1-a_3qc	region	MK	노보셀로 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ7zdv3MtsVhMROIUJdIfitUk	region	MK	데미르카피야 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ6TQynIPUVhMRIt3SKtAnfkg	region	MK	데미르히사르 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ-RSfLVwRURMRv_TpxzLE05s	region	MK	데바르 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJF5A4gpkmURMRlM4Z631azj4	region	MK	데바르차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ-ViiaGV6qhQR7jq5jX06gQw	region	MK	델체보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJBdQwniLhqRQRR_gnvB-P_8o	region	MK	도이란 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJwTMRDm6_VhMR8yK0BNMukZA	region	MK	돌네니 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ2dVHX6z7VRMR2dZlvunkYzU	region	MK	라도비시 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJRTSyOmunVRMRSUFfkfVckW4	region	MK	란코프체 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJP13UfkTMUBMRPFXLR0EesjM	region	MK	레센 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJkwld5dhiVhMRUzAxC7BUA80	region	MK	로소만 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ3bX72p_TVRMREGwQh3OV4S4	region	MK	로조보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ1V7xI61EVBMRDevK1V1fLT0	region	MK	립코보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJF-82uRtqURMRCvuDD8qCuCc	region	MK	마브로보 로스투샤 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ9Z3A20-BVRMR05H7wQ2fuDk	region	MK	마케돈스카카메니차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJv5mtXBiuVhMRUqPID2Po8lw	region	MK	마케돈스키브로드 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJnQuL2KbfVhMRSVbYU5az3D0	region	MK	모길라 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJfYjiyHgbVhMRNQqXWRsHQcw	region	MK	발란도보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJKR12KdoPqhQRgWgXXNEs2Ds	region	MK	베로보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJrSnox6bjUBMR5m4Jbhc-T0Q	region	MK	베브차니 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJoSD6VEEpVBMROClinZLxMAs	region	MK	벨레스 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJvVwwCpnkUxMRy3Js6F7f4V8	region	MK	보고비네 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJKaOWKk8gVhMRKNCWOwAoq6Y	region	MK	보그단치 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJGQm5Cn_4qRQRta1DIzjqwus	region	MK	보실로보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJqZ0svXniUxMR_AXnh7CxY3A	region	MK	브랍치슈테 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJoeIHq-T-UxMRFEJwDhQMm-M	region	MK	브르베니차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJm-kPQRuLVRMRrhE23NU9eg8	region	MK	비니차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJVRFh-mElVxMRsCHyjlnlDJ4	region	MK	비톨라 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJQSTDVnIbVBMRqGtXEs9V-_o	region	MK	소피슈테 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJE-oGOBjcVRMR6czoBm0HEJE	region	MK	슈티프 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJO3DEj1nJVRMRHv-eQMaxavQ	region	MK	스베티니콜레 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJSwoYre4wVBMRePuZ73TjneY	region	MK	스코페	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJifNDcwGrVRMR-TQUNMKzPn8	region	MK	스타로나고리차네 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJNwTO1ysfVBMRlBbVHKnZnbE	region	MK	스투데니차니 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJDbBiA-fhUBMRAYATtt_BSkQ	region	MK	스트루가 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJTeJ1z4b9qRQR1-sJNUw_dYA	region	MK	스트루미차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJxfnPLFQ4VBMRBnXZ99XkAUs	region	MK	아라치노보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJTTi_Ps4KVBMRpjulL_i5v0Y	region	MK	예구노프체 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJy0XeDTU2URMROppC1VgkLVQ	region	MK	오슬로메이 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJjUGGJFLbUBMRFcLfs1HArHM	region	MK	오흐리드 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJgUtrK_IjVBMR_N6_1_IFEpA	region	MK	젤레니코보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJW9GXSggHVBMRYehZVz0MroQ	region	MK	젤리노 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJTeMrwlsUVBMRh_urxafkZbY	region	MK	조르체페트로프 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ3SEqS2ztVRMRzXxxfd4K_Vc	region	MK	즈르노프치 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ4xaNdzmaVhMRPJZGVAp5RSk	region	MK	차슈카 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJRw1BD9nqVRMRObYJe6nCrb0	region	MK	체시노보오블레셰보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJNYJZ_5UQURMRkNRoGVhX9K4	region	MK	첸타르주파 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJbyTnYxNpVBMRcA5KiZZkqLc	region	MK	추체르산데보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJGUEifqTpVRMR8OhpMbgAe8I	region	MK	카르빈치 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJLffAVx1dVhMRY-YtC5cL6r0	region	MK	카바다르치 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJrXav_1GQVRMRk38wVHmd_2U	region	MK	코차니 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJX-tLE_4IVhMRwyL6wVZx8mU	region	MK	콘체 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ9T3ZJBZMVBMREcm_tjVdhKs	region	MK	쿠마노보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJG08NNcikVRMRyTfV__JXgx0	region	MK	크라토보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJZ-KK7gjPVhMRLNYeXtCK8W0	region	MK	크루셰보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJoVR3yjl0VRMRt64rQhFC9jY	region	MK	크리바팔란카 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ-Y5BorvEVhMR60BW_v8Dcss	region	MK	크리보가슈타니 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ0Xtj_fb0UxMRkMHgKqR4pBM	region	MK	테아르체 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJQaRyfsfvUxMRHyNBFTqUGT0	region	MK	테토보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJEVIgBJ5sqhQRKHY6qHkRNME	region	MK	페흐체보 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJv7O_RpS-VRMRy0bpQa2yKQA	region	MK	프로비슈티프 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJ9xSu89fvVhMRcHuU5cd-n90	region	MK	프릴레프 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJdT_TeT_LVhMRr7KGHmRNC8M	region	MK	플라스니차 시	ChIJCUi8cJ8VVBMRscUfyNZa8uA
+ChIJz3MQG4g-FA4RgM-9oOJbOrs	country	ML	말리	
+ChIJ9x65qss15xERi1SeoWAf4dk	region	ML	가오	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJX8q5T7SqOw4RajhAVmzvzFs	region	ML	몹티	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJkQpFJxLNUQ4Rvgd_JbCGZY0	region	ML	바마코	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJ860rPUeoSA4R62_d_2hbBdY	region	ML	세구	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJBVt1iZVqTQ4R85EM2Luu0Zs	region	ML	시카소	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJ6774cQmM9g4RPBhnaDcl53E	region	ML	케이스	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJu1bp69VZRQ4RMlq490tIpWg	region	ML	쿨리코로	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJ6UMKxgOm_BERtkZuHPbGYMY	region	ML	키달	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJO_1YwRb4Cw4RyR7A8ZEaft0	region	ML	통북투	ChIJz3MQG4g-FA4RgM-9oOJbOrs
+ChIJBylOcadSVjAREStiHOQOe7o	country	MM	미얀마	
+ChIJO604CqbBsDARU0dHFhOI8i4	region	MM	라카인	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJ7QULd4MwtjARVOc_805KUvU	region	MM	마궤 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJEXTS8CNtyzARNU6mRzNO-_E	region	MM	만달레이 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJRRxsDu7zwjARtW-4ICmjtso	region	MM	몬	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJGZzEZeS4wzARCo2wpH_q3Vc	region	MM	바고 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJv6z-g-oLNjcRtbu5Q1k-Ah4	region	MM	사가잉 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJadHi9y2L0jARsah-c_kKs0U	region	MM	샨	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJC6G19Y2MwTARUqwcDJpVeFg	region	MM	양곤 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJY7d4NutWkTARchyO0GX8ZfA	region	MM	에야와디 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJ8yMsmoQ8sjARAPdGTtcqhIw	region	MM	친	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJcQvmylR9xTARrzqnFdGryaQ	region	MM	카야	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJhcpNh9SvwjARnCFPG1AZvFE	region	MM	카인	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJt_N254ZzMDcRAv9omvt07J0	region	MM	카친	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJgTbydqdSVjARBZa-DFBHT9s	region	MM	타닌타리 구	ChIJBylOcadSVjAREStiHOQOe7o
+ChIJS22qaQYFJzYRluDmNzkh3eA	country	MN	몽골	
+ChIJq4qx4luSll0RUeihxGubDJs	region	MN	고비숨베르	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJgUY8R1LoZl0RmY_4phiJjsY	region	MN	고비알타이	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ04c8XC9Ao10RLinO7khnJSc	region	MN	다르항올	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ2YPR2uOM910RDVmKXO8DJ2U	region	MN	더르너고비	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJuYJP5wyLxF0RGfdJV9ZrkLs	region	MN	더르너드	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ2-lxjM0Ehl0RzoK7dxNbCj4	region	MN	동드고비	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJaYLpx4K0tEIRY-z5F0wI08o	region	MN	바잉울기	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJkZxbiIJ60DcRoNj6XYxas-o	region	MN	바잉헝거르	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJbW34I9wTn10R3RNYVPShrV4	region	MN	볼간	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJv_OOguZfvV0RfIlhj1oX-ew	region	MN	셀렝게	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ76UDTpLz5l0R8qpF4n7B6ns	region	MN	수흐바타르	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ20MJvpnLd10RJN5SpwsxG9s	region	MN	아르항가이	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJD57TOwAHol0Rl8HArIJY_CU	region	MN	오르홍	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJYTeZyBXWSV0R7cEZQX40pHQ	region	MN	오브스	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ7Xq12vIEJzYR0YKP9HQTU9k	region	MN	으므느고비	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJsXmcS5GDgV0RRLropw6Rq88	region	MN	으브르항가이	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ-VlQh11GQF0R7i5N_XZzqWU	region	MN	자브항	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJQWVhqf3qkF0RFY0Oz_5de7U	region	MN	투브	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJE3Ol9gpKTF0RM2iSekuTTfg	region	MN	허브드	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJR3qFaZbX610R3r74rn6FfSI	region	MN	헹티	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJV2L0_h-bCl0RXpd0E8tXm_0	region	MN	흐브스글	ChIJS22qaQYFJzYRluDmNzkh3eA
+ChIJ88g14uB6ATQR9qyFtCzje8Y	country	MO	마카오(중국 특별행정구)	
+ChIJUVyZkDSx2GYRMg46fKvrt50	country	MP	북마리아나제도	
+ChIJlyNFa8FoIGcRDEFhDEWlMt4	region	MP	로타	ChIJUVyZkDSx2GYRMg46fKvrt50
+ChIJ1Riq2uV_KmcRpsZr7CyZiSk	region	MP	북마리아나 제도	ChIJUVyZkDSx2GYRMg46fKvrt50
+ChIJUVyZkDSx2GYR0OGWcyirmE8	region	MP	사이판	ChIJUVyZkDSx2GYRMg46fKvrt50
+ChIJgygzUVVS32YR9A6qh2e74jk	region	MP	티니안	ChIJUVyZkDSx2GYRMg46fKvrt50
+ChIJDQdmAPmgaowRsOevFxIbAOE	country	MQ	마르티니크	
+ChIJWTVAp5m8aowRXDX24jaEpQM	region	MQ	마르티니크	ChIJDQdmAPmgaowRsOevFxIbAOE
+ChIJTzmzFMO4gA4RTlO-1usLIoM	country	MR	모리타니	
+ChIJVdTx0VRUjQ4R_LGdRhXvzuw	region	MR	고르골	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJC3riPhuM8w4R9w51YpTvyRk	region	MR	기디마카	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJ114UikJTlg4RsJQCkKgC3Wc	region	MR	누악쇼트	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJ5yyZP9M6mQ4R3McdpndHNs8	region	MR	다클레트누아디부	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJLwniX-EJkg4R2Lz9p564Q80	region	MR	브라크나	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJy1TtTlw3fg4RbTPD4Db8Od8	region	MR	아드라르	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJuRsbX2wfiw4R7cHC-EHI4F0	region	MR	아사바	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJ1_9KdbKsmw4RzbUagLJieHg	region	MR	인시리	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJVfESTFT5iA4RHWUjMfXFUq4	region	MR	타간트	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJWV6Os1pgkQ4RFuSTl688XF4	region	MR	트라르자	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJp7O_1v2xKQwRHUjoNjKy5YI	region	MR	티리스젬무르	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJGT55kQswaA4Rhrd7fX0ToGs	region	MR	호드에슈샤르기	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJRTHxKJSUYA4RWqXle5YJ16A	region	MR	호드엘가르비	ChIJTzmzFMO4gA4RTlO-1usLIoM
+ChIJnTbH4VOrE4wRorEFiIPqDx4	country	MS	몬트세라트	
+ChIJQdTiW0KsE4wRt1lzH3gMCF4	region	MS	세인트 안토니오	ChIJnTbH4VOrE4wRorEFiIPqDx4
+ChIJSULxKDBTEowRe7ssNku4DDU	region	MS	세인트 피터	ChIJnTbH4VOrE4wRorEFiIPqDx4
+ChIJfQ9ifKOsE4wRSOcaNg-gAHY	region	MS	세인트조지구	ChIJnTbH4VOrE4wRorEFiIPqDx4
+ChIJxUeGHShFDhMROUK-NmHYgvU	country	MT	몰타	
+ChIJl0RwKm5ODhMRc78g36vgxDE	region	MT	나샤르	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJr_2nTBNRDhMRBZBTIYnNI4U	region	MT	라바트	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJrwf09aVbDhMRnmfzxkZKi6g	region	MT	비르제부자	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJwemaite0DxMRseELU3oA-Hs	region	MT	산라우렌츠	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJiXZgdVhFDhMRArOQXckN_WI	region	MT	슬리마	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJV8ediidbDhMRmPK49p-CNdc	region	MT	칼카라	ChIJxUeGHShFDhMROUK-NmHYgvU
+ChIJyXRE-U1QfCERMdBrEcLZA0I	country	MU	모리셔스	
+ChIJv9VQljX1fCERoU08UWdklws	region	MU	그랑포르 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJxVQn5VOt4yMRqb_OSOy71Xg	region	MU	로드리게스섬	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJA4R0fyAAfSERbsqBUmY8br0	region	MU	리비에르뒤랑파르 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJ_Qmj8rtZfCERU1WPHJtp_vI	region	MU	모카 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJldY9RD5CfCERRIiSLvtrHgw	region	MU	블랙리버 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJWYYletdlfCERd3ZhqgQHJck	region	MU	사반 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJs1L5hfhUfCERYCB68NLKU6c	region	MU	팜플레무스 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJm_SWpANRfCER6ho4OZ6D_WU	region	MU	포트루이스	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJC5jTde75fCERv5DDjvRAC94	region	MU	플라크 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJu1K82X1cfCERkucxHDozvFw	region	MU	플랭윌렐름 구	ChIJyXRE-U1QfCERMdBrEcLZA0I
+ChIJvXv7qr-ZtSQRiWKVgeEJRUE	country	MV	몰디브	
+ChIJy8dX8ASUajsRCkgHM4JhZPo	region	MV	바 환초	ChIJvXv7qr-ZtSQRiWKVgeEJRUE
+ChIJ18ATk91b2BgRQ4VmKRcuo0Q	country	MW	말라위	
+ChIJdQ7bGRux3xgRlK7hWI4rXNs	region	MW	망고치 현	ChIJ18ATk91b2BgRQ4VmKRcuo0Q
+ChIJgxBjWDcRARkRotAYsnAw_xQ	region	MW	치티파 현	ChIJ18ATk91b2BgRQ4VmKRcuo0Q
+ChIJYbMpbgaMHxkR6KoXdy5yUkA	region	MW	카숭구 현	ChIJ18ATk91b2BgRQ4VmKRcuo0Q
+ChIJU1NoiDs6BIQREZgJa760ZO0	country	MX	멕시코	
+ChIJPyAn81hly4UROst3QpsiNzE	region	MX	게레로	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJf3-bUI9bK4QRoEO-gRmmjuc	region	MX	과나후아토	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJR9s-5pyoIIQROdKUhqL1yMI	region	MX	나야리트	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJXbClooSVYoYRxrtsw0L0HXA	region	MX	누에보레온	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJSUVzr8GpkIYRsgjjq0HifSk	region	MX	두랑고	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJOwrrwJKJzYURV6jFn775_sI	region	MX	멕시코	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJJyk1sTYAzoURW4rR6E6e_d4	region	MX	멕시코시티	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJR_72Ja7fzYURD91poSWCX5c	region	MX	모렐로스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJt1yzHj5fKoQR1OBL8wxlxzs	region	MX	미초아칸	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJ0913qAxw14ARjt4YA5_9pPw	region	MX	바하칼리포르니아	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJyR6itTnTr4YRGFmnqTqz33E	region	MX	바하칼리포르니아수르	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJbVJUr9BVw4URs7kQZwp_dy0	region	MX	베라크루스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJb_7JfqDRgYYRmG0lXv0tHxw	region	MX	사카테카스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJefusBQCiKoQRXkEExEGyIOY	region	MX	산루이스포토시	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJD9JN52kpmIYRdOO7_Br_Vs0	region	MX	소노라	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJWUmnKJRTn4YR71--DXbfe5w	region	MX	시날로아	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJuRMJdqXmKYQRHxX0saYvLmY	region	MX	아과스칼리엔테스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJUVwOOk_YwIURyQvZPUMMxkQ	region	MX	오아하카	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJ7QTWqvgPVI8RCj0IMXUhzMw	region	MX	유카탄	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJ5y_OIgQK0YURG3hAeb_FUoE	region	MX	이달고	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJZ85Xl7REjYURFdYZRoIzAM8	region	MX	치아파스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJCaSRhS91loYRB36nQFPig5s	region	MX	치와와	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJFeLHS0LD6IURw_yqe4z3i-Y	region	MX	캄페체	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJX3BEYdFE04URu2lIpMSxRpE	region	MX	케레타로	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJKR6Opr1yiIYROXrNFNeaAGQ	region	MX	코아우일라	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJ6yVw_g0yJYQRCmlXH5dAHiw	region	MX	콜리마	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJlSbD6vD8T48RnI1MSCrF8MQ	region	MX	킨타나로오	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJWSQe265TeYYRJRnoNVqfhTM	region	MX	타마울리파스	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJT8t4j1_77YURRGuG2RHLJtQ	region	MX	타바스코	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJE2EAHD_Zz4UR4L181Friujg	region	MX	틀락스칼라	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJZafA3bCMz4URrSAC1luuXOI	region	MX	푸에블라	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJb05i1OtAH4QRU0obWqOw_qA	region	MX	할리스코	ChIJU1NoiDs6BIQREZgJa760ZO0
+ChIJrzBnX5fTNDAR2BwhKJOWRQc	country	MY	말레이시아	
+ChIJK9odZW_nzTERSQIXvC9ITis	region	MY	느그리슴빌란	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJjyIiA74ZIzIRP5TEnSjUEgs	region	MY	라부안	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJd3J6lejk0TERaU5U1OUmM5g	region	MY	믈라카	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJR25LAQ8q9jERABP-xW6lWvI	region	MY	사라왁	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJnYq8yHFRFTIRB7OWbEMenYg	region	MY	사바	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJXwTrzVJCzDERuftdIeG-4SY	region	MY	슬랑오르	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJn9vtiTLMxDERtK0Mv5sya3s	region	MY	조호르	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJ0-cIvSo2zDERmWzYQPUfLiM	region	MY	쿠알라룸푸르	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJoUVAXxN2STARpE6rChGD5Gw	region	MY	크다	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJWRr6ZHLZtTER8LyfSrt7yW4	region	MY	클란탄	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJV9P7V3XdtjER_qPy7a_lj2o	region	MY	트렝가누	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJixCdiOIExTERRqhbfnbrOYs	region	MY	파항	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJHUBEL_y1NDAR0lr-XPDW2aI	region	MY	페락	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJ94azHxu2zTERCFb0lYf5LM8	region	MY	푸트라자야	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJ-b3U8hZ5TDARb_v8dfzJXmc	region	MY	프를리스	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJ3ZBTCQOUSjARP2OP86UFwyk	region	MY	피낭	ChIJrzBnX5fTNDAR2BwhKJOWRQc
+ChIJxUr95uqs1BgRFaEWrrm_uxI	country	MZ	모잠비크	
+ChIJl5VPKj774B4R8xnsDO0QOL4	region	MZ	가자	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJVwKjPco1xhgR1PxuN70x_oQ	region	MZ	남풀라	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJF0qQHTn14BgRJufSkh7J66k	region	MZ	니아사	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJ-2zfazdGKxkRI1uGRELDAk8	region	MZ	마니카	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJt9Hrnhyb5h4RM_h14sKP6mE	region	MZ	마푸토	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJEcBYzfGa5h4RTyrY6rqwUIs	region	MZ	마푸투	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJwUegXV9qKh8RWRu0BHB0JTA	region	MZ	소팔라	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJNwS2w10aIB8RuSMmxd-IEHw	region	MZ	이냠바느	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJeaYGHfLz0hgRB9ptWDCfGjw	region	MZ	잠베지아	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJFb8REtFrkxgRToDo2vgrYks	region	MZ	카부델가두	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJubCl_4hHJhkRcPzNP7yc7IM	region	MZ	테트	ChIJxUr95uqs1BgRFaEWrrm_uxI
+ChIJIXXTbn489RsRYbLsqKXludM	country	NA	나미비아	
+ChIJUeRAkFZ1dhwRKGqYcDR9VVQ	region	NA	에롱고	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJORna8VQ8CBwRKuzHCRsRWRA	region	NA	오마헤케	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJKVwOPd93kRsRknpawZUFHtE	region	NA	오무사티	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJ351td3tQkhsRSSlO9bvIDQA	region	NA	오샤나	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJM6s7YUpk7RsR83RcPyC3lVs	region	NA	오시코토	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJ_7SqpVK99hsRJoAG7f5HMeY	region	NA	오초존주파	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJzSuq73-37BsRCclBLbpy_4E	region	NA	오항궤나	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJOXAYCPJOFBwReYfMOAG9Bcg	region	NA	카라스	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJOXG0DuxO7hsRZDtlVFtqXTQ	region	NA	카방고	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJ6ZWCJLviWRkR7vczZyMxxu4	region	NA	카프리비	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJy6ZNZrxdmhsRK8rm7hk7sZI	region	NA	쿠네네	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJg3HumstlEhwR3bDMQ42_PX4	region	NA	하르다프	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJf8ozTv4NCxwRVM1-FtmyAyk	region	NA	호마스	ChIJIXXTbn489RsRYbLsqKXludM
+ChIJyzIaP2niJ2wR7HqT1Y_20PY	country	NC	뉴칼레도니아	
+ChIJ9YSsTnEXKGwRqy-0J4UK3No	region	NC	남쪽	ChIJyzIaP2niJ2wR7HqT1Y_20PY
+ChIJ6yRNWbejg24R3DXqUBjE3s8	region	NC	로열티 제도	ChIJyzIaP2niJ2wR7HqT1Y_20PY
+ChIJN7k-M9bFnm4RXxcaX0n3q-w	region	NC	북쪽	ChIJyzIaP2niJ2wR7HqT1Y_20PY
+ChIJXa-hxnrsmRER1CSOFQqSM8k	country	NE	니제르	
+ChIJOUfMJHN10BERe6H-GxKgJ94	region	NE	니아메	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJsYR5_1HhxhER4lBnzdYpGBw	region	NE	도소	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJHajL9EAaDhERgrsquuf-mLI	region	NE	디파	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJnY-OjnuAuhER6s-5m19Rv5c	region	NE	마라디	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJkSYyDLUxmBERECmbaH6AWZQ	region	NE	아가데즈	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJmbPPv6s_oRER_5Sb6OW64Es	region	NE	잔데르	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJJ4d0ETWyuBERBuBHP2WqUT4	region	NE	타우아	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJmye9mDqx2xERdarWGtp8IzM	region	NE	틸라베리	ChIJXa-hxnrsmRER1CSOFQqSM8k
+ChIJOcm6rR_RS2wRUhVdMyOYerk	country	NF	노퍽섬	
+ChIJDY2kfa8LThARyAvFaEH-qJk	country	NG	나이지리아	
+ChIJiTR8OjDQ_xARSXMSImOGZB4	region	NG	곰베	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJbx-pchSWURARL4YujhB4XrU	region	NG	나사라와	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJDxTO8DxBNRARuFlBY8npUqw	region	NG	나이저	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJIT0sDUKrQRARaXBMQG_Ahxs	region	NG	델타	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJDVUn4rryOxAR1om-G3-tcec	region	NG	라고스	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ4y71DGjraRARXLlP8kNiVIg	region	NG	리버스	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJl40pvr5NBxERPyxci6XSa4A	region	NG	바우치	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ0cYnhCVlahARakM6A1Nf5mk	region	NG	바이엘사	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJNfZjYHj0WhARrkjD65n3QQI	region	NG	베누에	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJJ5eaMlEHGxERHXoXstVJ1-Q	region	NG	보르노	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJuTsGcf2PtxER6qEZo4cEKWI	region	NG	소코토	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ-cKEFhqFQxAR0LT76AGtYs8	region	NG	아남브라	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJzVf2EAsA_BAR_eIXdOZnG5g	region	NG	아다마와	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJfddsxNhlXRARvk_EPyQm6YI	region	NG	아비아	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJlcPp66oTaBARgYrwXU3uEqk	region	NG	아콰이봄	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJeQnPhiVmWxARF0cDpCFWWSc	region	NG	에누구	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ_3eM_4m1RhARahWUwfbdXrU	region	NG	에도	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJl1u4h_uGXBARg939xoXAa7o	region	NG	에보니	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ800P5w3gRxARNR4uu8-8H90	region	NG	에키티	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJqe0-zldhThAR_C3jizYcrzI	region	NG	연방 수도 지구	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJy4cQ6-4NOxAR6JxAUS_YZ64	region	NG	오군	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJGZnxkhQbOBAR0_wa49epREQ	region	NG	오순	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJRZr7RV7lNhAR6QXwLpDha5w	region	NG	오요	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ_XWm_-tJRxARgvZUBoqnrZc	region	NG	온도	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJJz2WrejpBxERxE67Opd7Flc	region	NG	요베	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ_ylxZRmOQhAR2VN1FpalMZQ	region	NG	이모	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJYa07N-D5thERCQcRP14cbZE	region	NG	잠파라	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJhQ1txnJPqBERNQwRJli1XwM	region	NG	지가와	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJt-v6QSlJrBER2wz1frIRcrc	region	NG	카노	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJPR3j26pKTRARV8S8klgpnRQ	region	NG	카두나	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJK_DGcIMwsBERNrh4QiNfN5M	region	NG	카치나	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ4zA_Qk1TyhERbEeHoNSqsTI	region	NG	케비	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ3RIf1ulBTxAR_apYLU_5yb0	region	NG	코기	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJMbt8W4-lSRARz52F4APcaJw	region	NG	콰라	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJ-_JmKTiOYBAR8iKT9j8YRHQ	region	NG	크로스리버	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJF1m99TzgVxARhJ1qwN8zYaI	region	NG	타라바	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJYcm0y5Q5URARxcQ6nnFXP88	region	NG	플래토	ChIJDY2kfa8LThARyAvFaEH-qJk
+ChIJzSL_zgDCEI8RtRWsP-Wn-sg	country	NI	니카라과	
+ChIJeSryR-0MdI8RUZZYplJVAgY	region	NI	그라나다	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJ6chW8QYIDI8RpB4DOlSmD1k	region	NI	남아틀란티코 자치구	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJI33IspbkbY8RjIUDRc8qzOE	region	NI	누에바세고비아	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJRUnPguMScY8RAJL4a3DHQg0	region	NI	레온	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJUyYgT8FOdI8REkhrKLL_j9M	region	NI	리바스	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJb7BGK67NCo8Rcq6oxf7JuP0	region	NI	리오산후안	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJAWZ_HNXfcY8Rh2uztwRPfpU	region	NI	마드리스	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJKRUckR0GdI8R-MzUqD6wuks	region	NI	마사야	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJLx1W-TBIco8RBl_l3XIc--k	region	NI	마타갈파	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJ-bMtCowMc48RSmWYDLp6JGI	region	NI	보아코	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJ828chdnkEI8RfB3WTR7D8Do	region	NI	북아틀란티코 자치구	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJg_vHoGmMcY8RLcvukdEMgJ0	region	NI	에스텔리	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJX1T9kOljc48RYZWF6uLkKl8	region	NI	촌탈레스	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJG-nDgNlZcI8RLHzftslE18Y	region	NI	치난데가	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJXx8sSk8ddI8RU9GmileemrA	region	NI	카라소	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJS1uy8qNxbY8R3gaQiUfxNjk	region	NI	히노테가	ChIJzSL_zgDCEI8RtRWsP-Wn-sg
+ChIJu-SH28MJxkcRnwq9_851obM	country	NL	네덜란드	
+ChIJtanWwXa_xkcRwFwejVreAAM	region	NL	노르트브라반트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJu-SH28MJxkcRJYI2wf63IME	region	NL	노르트홀란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJJe9hK-IhyEcRMK4d-ISmq2o	region	NL	드렌터	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJkzteeLbpwEcRh3gtWm9Fi90	region	NL	림뷔르흐	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJMxy1uXMUuEcRn_OKFanz9VM	region	NL	오버레이설	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJPzM8M01oxkcRsFwejVreAAM	region	NL	위트레흐트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJ3xx5hqRHxEcRqpVxnOHVK_w	region	NL	자위트홀란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJyfyksadZxEcRt6HidhtRRCo	region	NL	제일란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJleoU4ozkyEcRQFwejVreAAM	region	NL	프리슬란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJ1xORtvImxkcR4SzuR8Lc-j8	region	NL	플레볼란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJB-9Q0R-6x0cRcFwejVreAAM	region	NL	헬데를란트	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJqwJiN3vCyUcRUaoxQRV3RfI	region	NL	흐로닝언	ChIJu-SH28MJxkcRnwq9_851obM
+ChIJv-VNj0VoEkYRK9BkuJ07sKE	country	NO	노르웨이	
+ChIJvTic8NUzbUYRflObX3-sL_0	region	NO	노르트뢰넬라그	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJU1QPxFM-30URIB3dD6sIAgM	region	NO	노를란	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJC9fcKj81OkYRvMAMC7ocBuA	region	NO	로갈란	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJWcLG1x1UEUYRWmPHRZ1TRJ4	region	NO	뫼레오그롬스달	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJq311jTi3RkYREHPaqYwyXss	region	NO	베스트폴	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJe8BoDMeAQEYRcByzKCZ3AQM	region	NO	부스케루	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJKRWbpZZ-QUYRMByJQaHlAAM	region	NO	아케르스후스	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJD0JSTvhPOEYR8vitVnMQwW0	region	NO	에우스트아그데르	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJvRIImcJtQUYReQpUuAPqbBA	region	NO	오슬로	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJJT6QT2_jQ0YROFtwp9cjGHw	region	NO	외스트폴	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJybyAB_-rOEYRkByzKCZ3AQM	region	NO	텔레마르크	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJE7uBNmHsxEURi6hbErxYONk	region	NO	트롬스	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJ9coT_se7yEURo1grnImVsG0	region	NO	핀마르크	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJi7dNxCDIakYRGiV44hMlmp8	region	NO	헤드마르크	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJv16rc8s5FkYROwJbXfdDQg0	region	NO	호르달란	ChIJv-VNj0VoEkYRK9BkuJ07sKE
+ChIJz2gufcfolTkR3obM0LyaojQ	country	NP	네팔	
+ChIJC8-58DxxlTkRKb2YyXiycPo	region	NP	간다키 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJ3VcY0zB-7DkR4ZeNT1Gt-QQ	region	NP	나라야니 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJgQJOSit5ljkR6lK-Oz3cNcg	region	NP	룸비니 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJ_wJv86_i6jkRESgJiF7pmkQ	region	NP	바그마티 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJlSRJE2TGvDkRAFmPDaDubQY	region	NP	베리 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJJTMWst7W6DkRYeNF5qo7HsY	region	NP	보지푸르 지구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJm4QKVy1ZoTkR6IGi80pLKog	region	NP	세티 구	ChIJz2gufcfolTkR3obM0LyaojQ
+ChIJTVvkHR8cfW8RgQrUxfSd2Vk	country	NR	나우루	
+ChIJNQ_bxDQcfW8RNcVeUmWm9RA	region	NR	메넹 구	ChIJTVvkHR8cfW8RgQrUxfSd2Vk
+ChIJfxc2TCIcfW8R1xotKc-cwB8	region	NR	부아다 구	ChIJTVvkHR8cfW8RgQrUxfSd2Vk
+ChIJtfVZEnAcfW8Rvei5c-qP-lI	region	NR	아니바레 구	ChIJTVvkHR8cfW8RgQrUxfSd2Vk
+ChIJL9I4GKIefW8RNRclmqLYhyo	region	NR	아이워 구	ChIJTVvkHR8cfW8RgQrUxfSd2Vk
+ChIJJaqNuyocfW8RdiJ3qsF5qls	region	NR	야렌 구	ChIJTVvkHR8cfW8RgQrUxfSd2Vk
+ChIJO7duNyolnXERGIvcezR4QpE	country	NU	니우에	
+ChIJJ0M2qgE7nXERPnXk8sOzbMg	region	NU	니우에	ChIJO7duNyolnXERGIvcezR4QpE
+ChIJh5Z3Fw4gLG0RM0dqdeIY1rE	country	NZ	뉴질랜드	
+ChIJywobglO-ZW0RHvjoTHu-q8w	region	NZ	기즈번 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJbZlQAuvtO20RYvlyW3Cn70k	region	NZ	넬슨	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJSXUwhBupC20RTDf7LvIIKT0	region	NZ	노스랜드 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJA9E1Od9eam0RVWqrT8HZJ1c	region	NZ	마너와투왕거누이 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJDe95unrUO20ReTYDHp9blss	region	NZ	말버러 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJZVO9teMdb20REOnhQ55OiPs	region	NZ	베이오브플렌티 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJzbQ_BcVz1KkRIhhERwwn9VU	region	NZ	사우스랜드 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJ_cRwha_WDG0RFsRcbJNdG2E	region	NZ	오클랜드 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJFe1jDnUQK6gRt_6SQX6lQmA	region	NZ	오타고 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJN3rOJv_-bG0RA14UknN3UgQ	region	NZ	와이카토 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJ2Yjvx8umJW0Romz7lRXnyOE	region	NZ	웨스트코스트 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJV89DvQVSP20RwniAxOnjrfc	region	NZ	웰링턴 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJM-fHqWXos3IRiC_KQFZExk8	region	NZ	채텀 제도	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJA9l1eDPYLW0RgeJpMTBkdzM	region	NZ	캔터베리 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJKbaycjcEFW0R8b8kFBWuJPQ	region	NZ	타라나키 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJp4D0-_oSO20RxHRglie6KJk	region	NZ	태즈먼 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJwYEchkOzaW0RZyhYJpjiVAQ	region	NZ	호크스베이 지방	ChIJh5Z3Fw4gLG0RM0dqdeIY1rE
+ChIJv5vVqWaf1j0RF6ixZXZMBjo	country	OM	오만	
+ChIJQ4DUt-4rjD4Ryk7yaguCa3o	region	OM	남바티나	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJizZZXpdljz4Rn3ROOx0o-oo	region	OM	다킬리야	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJl1Yol5amiT4RXJ-YPdEosVk	region	OM	다히라	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJFYjRYj-GLDwROeZRgVhWk8U	region	OM	도파르	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ42mTJ-aI9j4RSLzktVjE0UU	region	OM	무산담	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ0WK2tavykT4RYWFJzBe5lcY	region	OM	무스카트	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ-brPRbPGij4RTGnANgfCmRg	region	OM	부라이미	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ177_yJyinD4RuQbz4c2dlEg	region	OM	북동부	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJT7UXoH8Lmz4RJhpjUdtTxLU	region	OM	샤르키야 지방	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ-Ywhaj4rjD4RokId6dkfWzs	region	OM	알 바트나 노스	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ3Y5zvD9Ggz4Rbi19BHvx5Nw	region	OM	중부	ChIJv5vVqWaf1j0RF6ixZXZMBjo
+ChIJ4yu-yIMVpo8Rz5ulH03g7nk	country	PA	파나마	
+ChIJzwYbKNQ9UY4RMPakCySw2RM	region	PA	구나얄라 특구	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJlYO9odIsUo4RK5-pPe4LDJQ	region	PA	다리엔	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJeUPlSlSPrY8R_VPtoJ8XWCo	region	PA	로스산토스	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJOwnFrg0Xro8R_WKdyNT8WMU	region	PA	베라과스	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJ_yifk_YPpo8RZh_dn8o36us	region	PA	보카스델토로	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJZ3hpMO6UrY8R000E7DkBSt8	region	PA	에레라	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJzWQPV2YQUo4RQWmnp-tuN48	region	PA	엠베라워우난 특구	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJV92RcynVqI8RdK1oAFq6Z8U	region	PA	응가베부글레 특구	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJGf_ac4gJpY8R6Z-yVlDWzYk	region	PA	치리키	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJ1xvNywpIrI8RLaz-6Fd6V0k	region	PA	코클레	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJBdTu-_Ylq48RmvKsu60uA7w	region	PA	콜론	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJbylwukRZU44RaOsDdrpfyyI	region	PA	파나마	ChIJ4yu-yIMVpo8Rz5ulH03g7nk
+ChIJ9RRZwFDIBZERSAYheRIBnvI	country	PE	페루	
+ChIJtb_q012uUpARxw1viFESX04	region	PE	라리베르타드	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJV78yEaplS5ARtM8nRmdk0IQ	region	PE	람바예케	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJT1K64sNIwJER0pp9zh0Naos	region	PE	로레토	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJ9RRZwFDIBZERaQu5ns5XPts	region	PE	리마 군	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJSRRF8k7BBZERGaqtInjbr-s	region	PE	리마 군	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJ2zyNRKNicJERHI31PpmaRxE	region	PE	마드레데디오스	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJ_XUmSjJDQ5ERePk8OXx66TQ	region	PE	모케과	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJow3lpCOBr5ERB_--2eDwCgw	region	PE	산마르틴	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJd1xRtbwlQJERi1SQgq47onM	region	PE	아레키파	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJm2ixsmj6tZERTLSQe7l8TCc	region	PE	아마소나스	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJ6b6y9Yh9EpERyfcw37G1V4M	region	PE	아야쿠초	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJnV41gX-QbJER6Rtf-x0YMTU	region	PE	아푸리막	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJz2IrHOdoqZERrp9_isW79p0	region	PE	앙카시	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJne-AAMFIppERYnLTRJmbrNE	region	PE	우아누코	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJEfc5HiMBDpERivN8zcj26xk	region	PE	우앙카벨리카	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJMxQ-Uf96n5ERkUi6X3IsgB4	region	PE	우카얄리	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJtxV-iYYWEJERTRjF6eLEoxo	region	PE	이카	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJh9DHP_1aspER0EAoVr6d5RI	region	PE	카하마르카	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJJ8Z6wWvMBZERbx-CWHkHViw	region	PE	칼라오	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJzZ7Q_vRSbJERQwZKR0cCO2I	region	PE	쿠스코	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJF0qsbcOvWpERCkWZRfLvB3M	region	PE	타크나	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJm288OiuNM5ARhPSdKN8OT6s	region	PE	툼베스	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJqcfoXlptCJERuz2Oilq9d0o	region	PE	파스코	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJh6fRegzFXJERFpndzDDAK3c	region	PE	푸노	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJfYkX516ANpARvsjGDQ7ZTbw	region	PE	피우라	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJ--_HHNtECZER25fQttIZ28A	region	PE	후닌	ChIJ9RRZwFDIBZERSAYheRIBnvI
+ChIJTddtfNB1GHQREVfDCXp6wJs	country	PF	프랑스령 폴리네시아	
+ChIJbaR5OmrmNXYRjrl-CTmvpxY	region	PF	마르키즈 아일랜즈	ChIJTddtfNB1GHQREVfDCXp6wJs
+ChIJDaZMmeI0mnYR3A_xxCu2nGY	region	PF	윈드워드 아일랜즈	ChIJTddtfNB1GHQREVfDCXp6wJs
+ChIJr54Ov6_oWWgRehKcjg3l8No	country	PG	파푸아뉴기니	
+ChIJh099ek4uVGgRYys9VQtaH0E	region	PG	걸프	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJlc3mqiXMm2gRtqvaHyWVP8s	region	PG	뉴아일랜드	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJS-cmKCLpw2gR2NuJ9joA9sw	region	PG	동뉴브리튼	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJOW5LLZNpXWgRWnjGMt2wyoE	region	PG	동세픽	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJOxRHd170hWgRcOf7tlYAi88	region	PG	마누스	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ6RUWQRv182gRiWByU39somg	region	PG	마당	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJOf0TwK3T82gRaLQDvdvTWrs	region	PG	모로베	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ6yYys5zoIGkRD8NYavAvatI	region	PG	밀른베이	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJAR9IZEbvzmgRlJynL4Xa2YQ	region	PG	부건빌 자치	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJG2awIDL1Q2gREKXi5drZ95Q	region	PG	산다운	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJG_oQ7R0r6WgRDtz0DKqqUek	region	PG	서뉴브리튼	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ46c51YdqWmgR5sBZ3T-cgeU	region	PG	서던하일랜즈	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJoc0DR6YPTmgRgeTgr_8Sm2A	region	PG	서부	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJfdfjRfmEWWgRTsOl4NBiFjs	region	PG	심부	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJs03HHYaXW2gRB07axhkvoXk	region	PG	엥가	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ4ZsR731R_WgRon2IfPAy6Xo	region	PG	오로	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJdUSdcxKlWWgRUOBQoNt5dR8	region	PG	웨스턴하일랜즈	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJI9P8q5BzWGgRv24ne_lsv2w	region	PG	이스턴하일랜즈	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ6ZGKpEYIA2kRM6Pfg1b8bd8	region	PG	중앙	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJ3QUzhfxHAmkRNA2llRjcTnQ	region	PG	포트모르즈비	ChIJr54Ov6_oWWgRehKcjg3l8No
+ChIJY96HXyFTQDIRV9opeu-QR3g	country	PH	필리핀	
+ChIJM7RB5XuJ-TIRzHI3okcr4PM	region	PH	다바오 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJDUs8_P7bCTMRWsKGBxUGoVY	region	PH	동비사야 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJbTgmYNLIlzMR0HiSrNoj7V8	region	PH	마닐라 수도권	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJ15tKmiSnvDMRgqZLXnp65v0	region	PH	미마로파 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJ49hGyFaSWjIRNbBw4T9eQeY	region	PH	방사모로 자치지역	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJjWvt7eRkADMR5MfVbPLs2mM	region	PH	북민다나오 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJWXhtda6MoTMRLuir4NcCUaY	region	PH	비콜 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJ7XVqWKfhUzIR4kPY7diFOuY	region	PH	삼보앙가반도 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJ0d8NVSkRrDMREkWBAgvaxSI	region	PH	서비사야 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJi5rGCnMU-DIR59ey-3ltPlI	region	PH	소크사르젠 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJi_RPNjrJjjMRzYB5Jl1fMTI	region	PH	일로코스 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJ4UqGC8MvlzMRNAh-R31d2qw	region	PH	중부루손 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJVc7VivHFqzMRAaGfJmRsBzs	region	PH	중부비사야 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJd4zH4YCGhTMRnDIGET89QrE	region	PH	카가얀밸리 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJoSl4oDSaATMRuL0izHPiV1s	region	PH	카라가 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJfTlj-wQCmDMRzJLM6XtvvTU	region	PH	칼라바르손 지방	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJP_HeeWihkTMRL09E0vtNltU	region	PH	코르디예라 행정구	ChIJY96HXyFTQDIRV9opeu-QR3g
+ChIJH3X9-NJS2zgRXJIU5veht0Y	country	PK	파키스탄	
+ChIJ-2KAIReaMjkRssYQf8eDtJE	region	PK	발루치스탄	ChIJH3X9-NJS2zgRXJIU5veht0Y
+ChIJK5TBa2vATDkRLeiLx6lWIC4	region	PK	신드	ChIJH3X9-NJS2zgRXJIU5veht0Y
+ChIJHWyVfKG_3zgRkqcUZrwNOLY	region	PK	이슬라마바드 수도권	ChIJH3X9-NJS2zgRXJIU5veht0Y
+ChIJm2fuN8mu3jgRcad6v070EZY	region	PK	카이베르파크툰크와	ChIJH3X9-NJS2zgRXJIU5veht0Y
+ChIJy5pBdImU3zgRoOxO0hgwnjo	region	PK	펀자브	ChIJH3X9-NJS2zgRXJIU5veht0Y
+ChIJuwtkpGSZAEcR6lXMScpzdQk	country	PL	폴란드	
+ChIJ8UOYsiKqD0cRIMAOrTIOAgE	region	PL	돌니실롱스크	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJl-1h9KBdBkcRUMAOrTIOAgE	region	PL	루부시	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJK0vVBBKtI0cRQMDkxa18AQE	region	PL	루블린	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJXe0Xc18WFkcRcMDkxa18AQE	region	PL	마워폴스카	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJ-diLDIDRHkcRgMA4lLefAgE	region	PL	마조프셰	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJF67FrD4N4kYR8MAOrTIOAgE	region	PL	바르미아마주리	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJRRG3jpPtBEcRUCx0TfnBsbc	region	PL	비엘코폴스카	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJLy84bzblAEcREMEOrTIOAgE	region	PL	서포모제	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJzQPI7bX0F0cR4MDkxa18AQE	region	PL	시비엥토크시스키에	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJI_4pjVvOFkcRVyRWoIov_rA	region	PL	실롱스크	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJ8dBjhfStEUcRkMDkxa18AQE	region	PL	오폴레	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJZWt_KnA3GkcRRhcejaLlBRY	region	PL	우치	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJE4dDGsQ2A0cRMMAOrTIOAgE	region	PL	쿠야비포모제	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJtWGj2--LPEcRoMDkxa18AQE	region	PL	포드카르파츠키에	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJRZjMVSwh4EYRy_GtRDS4U8g	region	PL	포들라스키에	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJowVujNqG_UYRwMAOrTIOAgE	region	PL	포모제	ChIJuwtkpGSZAEcR6lXMScpzdQk
+ChIJ0VcO-0tLbEsREVxs6jdncZw	country	PM	생피에르 미클롱	
+ChIJiweo3H8POJ4RyJoVGceMnEY	country	PN	핏케언 제도	
+ChIJ-aeSGyaWAowRGpsEGCjsNvM	country	PR	푸에르토리코	
+ChIJOYbLafsvA4wR40vjxv9ctto	region	PR	푸에르토리코	ChIJ-aeSGyaWAowRGpsEGCjsNvM
+ChIJ2b1miNLyHBURhvZm0QGgF-4	country	PS	팔레스타인 지구	
+ChIJ1SZCvy0kMgsRQfBOHAlLuCo	country	PT	포르투갈	
+ChIJsXnCIOfsPA0RoCyQ5L3rAAM	region	PT	구아르다현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJXWZ7D3pmIg0RhcUriIRC71Q	region	PT	레이리아현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJWxIr4ajVGA0RwCyQ5L3rAAM	region	PT	리스보아현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJ7y75-KDpXwwRb166dGfldww	region	PT	마데이라 제도	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJp4xxnIZ0Gg0ReFUhsBqUOiA	region	PT	베자현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJTbBRj7L8JA0Rj3WW_ergDtY	region	PT	브라가현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJM6lehvtJOg0R4PgXuXfZGSw	region	PT	브라간사현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJE0PUD38KJQ0REC2Q5L3rAAM	region	PT	비아나두카스텔루현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJCyhU8FE2Iw0RxX05dc6r9pM	region	PT	비제우현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJrS32IGbeOg0RjsQ8ybgq0dc	region	PT	빌라헤알현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJl-FuC5heGA0R8CyQ5L3rAAM	region	PT	산타렝현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJaXWtREE2GQ0RDfjDYFSWnKU	region	PT	세투발현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJFR5NoOR0Iw0RICyQ5L3rAAM	region	PT	아베이루현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJBTvkER5_RgsRHQzOS2cbkeI	region	PT	아소르스 제도	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJd6RBNKnjGQ0Rn7HqtYv-QWQ	region	PT	에보라현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJFSA9e6BDPQ0RsCLTRdTrn1k	region	PT	카스텔루브랑쿠현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJFUjiC3P5Ig0R7rw4Vqbg9Dk	region	PT	코임브라현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJ78_RVe5UBQ0RRQ6REi5l4oA	region	PT	파루현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJb79TytOEFw0Rph3T2F80icY	region	PT	포르탈레그르현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJadR08PpkJA0RPnb8Lg60iNo	region	PT	포르투현	ChIJ1SZCvy0kMgsRQfBOHAlLuCo
+ChIJmQOvorRFhDIRu-uhOd0e7RI	country	PW	팔라우	
+ChIJN-QhAe181TIR9g4fQJoV3C8	region	PW	가렘렝구이	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJuTAI2bVi1TIRi_AzJ6qixfw	region	PW	가르드마우	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJsRTWuYmZKjMR6d7BlrPy8nM	region	PW	가르첼롱	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJ9wBHPNOdKjMRNOUnIE24nz8	region	PW	기왈	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJU4sQ6lJk1TIRE9A4lSr2Fxg	region	PW	멜레케오크	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJkfbSxJxt1TIRqL905zGGqAI	region	PW	아이라이	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJLaGwMNxw1TIRfvH6xhyCVUk	region	PW	아이멜리크	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJ1eBiwQpl1TIRrLujWhm_5WU	region	PW	체사르	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJDwp3wHGo1TIR9vSKILemCXY	region	PW	코로르	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJ-cPuKXdR1DIRT7lKBOZwOgQ	region	PW	펠렐리우	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJYQlX8VO3vjIRzfF-C0wCEE0	region	PW	하토호베이	ChIJmQOvorRFhDIRu-uhOd0e7RI
+ChIJYz3xkDQIXJQR8y5YHWH_-rM	country	PY	파라과이	
+ChIJAchjNZwsWZQRG3EV7pHaxgU	region	PY	과이라	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJS2r2gV0FW5QR2Fh99D4GVig	region	PY	녬부쿠	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJH5OR0zcjWpQRrMmF_kLcyJY	region	PY	미시오네스	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJCfyeK9r_cpQRSziGuQcOhZs	region	PY	보케론	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJh5yWLTgjXpQRaYurvKb1j7s	region	PY	산페드로	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJ-TzOkoZRXJQRQAAYcPqmzFQ	region	PY	센트랄	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJN0G22zYwYpQRzCu2U_ZsDFE	region	PY	아맘바이	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJv4lIEtKnXZQRZnNRA0ZNB7g	region	PY	아순시온	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJVfGcd95YdZQReTuqpInKSUM	region	PY	알토파라과이	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJ85TOJnvX9ZQRwwUJouUPD0A	region	PY	알토파라나	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJueD1AwN_V5QRz-IlHCn7nXQ	region	PY	이타푸아	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJIUis8OPsXpQR0nG8fqMbeFw	region	PY	카과수	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJD4owclvPipQR77G0JHCDXZ4	region	PY	카닌데유	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJEa_3f9L6WJQRIaJRYbaWYc0	region	PY	카사파	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJJYsND2vWXZQR_WU4kBacv6U	region	PY	코르디예라	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJPfyIHsFvZJQR1yK9OilPMXA	region	PY	콘셉시온	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJnxfdCrz3W5QRnGR_72WyRo0	region	PY	파라과리	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJPSduk5WYXZQRsXwhvXBZW3k	region	PY	프레시덴테아예스	ChIJYz3xkDQIXJQR8y5YHWH_-rM
+ChIJf-jc_zTFRT4RMkArgc-I-hw	country	QA	카타르	
+ChIJ-1Qr6CHDRT4RTArqZp7mbGk	region	QA	도하	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJARuQtdLRSD4RXF5DxEysbEM	region	QA	아시샤말	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJ4ab6cfTkRT4RY2mGkaYEdkw	region	QA	알다옌	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJq0zWqT4YRj4Rsca9jCwDP3o	region	QA	알라이얀	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJQzFaV2QuRD4RnEBQw06TeNQ	region	QA	알와크라	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJ41Ryadf5RT4RtaoH68b0_Ls	region	QA	알코르	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJqXy22FvhRT4RSk9isW0rjSY	region	QA	움살랄	ChIJf-jc_zTFRT4RMkArgc-I-hw
+ChIJO-S4EIF3eCER-erb7ImOf0o	country	RE	레위니옹	
+ChIJV-JVcCR7eCER2UDdwHPFeYg	region	RE	레위니옹	ChIJO-S4EIF3eCER-erb7ImOf0o
+ChIJw3aJlSb_sUARlLEEqJJP74Q	country	RO	루마니아	
+ChIJtcTyieXetkARjU8Fsz6nTD4	region	RO	갈라치	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJkSodn9kUUkcR012tXpRDw-Q	region	RO	고르지	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJB81tbQ7XUkcRBpWYV4LFOaY	region	RO	돌지	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJXypAB5z1skAR0_SguIHvPrg	region	RO	듬보비차	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJN28gtHDcN0cRxh06eVc75-M	region	RO	마라무레슈	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJq-1TCMiHUUcRnGZ9aI3ljDU	region	RO	메헤딘치	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJd5E-VUq2S0cR0LbfbkS1jms	region	RO	무레슈	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJOeFQzewQykAR0QmYAXWXyZU	region	RO	바슬루이	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJC-OCOBhwtUARtK5hbKZ3Mvc	region	RO	바커우	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJEatP0tfrNEcR5vdS1t9FdUo	region	RO	보토샤니	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJr_Zv_dhfsUAR6I3EbWkCWjU	region	RO	부저우	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJw3aJlSb_sUARM24B2-DNqIQ	region	RO	부쿠레슈티	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJ8RSiKoZbs0ARq9j546ZhS-w	region	RO	브라쇼브	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJre_K_QkitEARA5camYcCuqg	region	RO	브란체아	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJQZTGxSrWtkARtZa5A4TEQ40	region	RO	브러일라	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJKc7R9XdsTUcRKeryu7WA1-4	region	RO	블체아	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJWwtrR0HjSUcR5ZhyPaPPswA	region	RO	비스트리차너서우드	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJUyN2aONHRkcRQ0Y9SRqIKn4	region	RO	비호르	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJKwzl9DQEOEcRdQ11VcuzCrs	region	RO	사투마레	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJy4t2WktHSEcRk1kYidZ35lY	region	RO	설라지	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJZaiPlklUNUcR8oYAN72kIC0	region	RO	수체아바	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJ1Rws_YhnTEcRYHxhnkL6sqE	region	RO	시비우	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJw1lco0uYRUcRLdg7q_qRtcQ	region	RO	아라드	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJWytS4Iu8skARvw6fAEmSC2E	region	RO	아르제슈	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJZdpVeI4pSUcR19X4rqa3sdk	region	RO	알바	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJ76DWs0FWTUcR395fSl9T208	region	RO	올트	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJu9059nz7ykARpJyg2swFmVs	region	RO	이아시	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJHR7RTzicsUARB_akNLAYbP8	region	RO	이알로미차	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJGzLex0QdskAR6dMhIc5oMg0	region	RO	일포브	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJx-sy0qMHskARHQ5nu7zEACQ	region	RO	지우르지우	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJLW6qKKkAUUcRhzks2Jp5mhM	region	RO	카라슈세베린	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJjZJi6U7nsUAR7EMrd0cgvNs	region	RO	컬러라시	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJv1LKlZlKS0cR4ErYSY6JKXI	region	RO	코바스나	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJx2UixiXhukARjVHPJktMmQU	region	RO	콘스탄차	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJiwtskR8MSUcR6Nk3QsedRkI	region	RO	클루지	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJW8jIM6sMrUARXUUWec1eWAo	region	RO	텔레오르만	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJW35vFOEDukARYf8nXMWgTQ8	region	RO	툴체아	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJp7UPy31nRUcRLDo6Gt5VZdE	region	RO	티미슈	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJ9-_WqPZJskARiu2xsGG1Pbg	region	RO	프라호바	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJmypj21diSkcRlOrcYBLZRBM	region	RO	하르기타	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJD0j9oaHeTkcRHpA5FHaMhnI	region	RO	후네도아라	ChIJw3aJlSb_sUARlLEEqJJP74Q
+ChIJlYCJ8t8dV0cRXYYjN-pQXgU	country	RS	세르비아	
+ChIJwacVX8xmQ0cRj2JoJcRMC3c	region	RS	북바치카구	ChIJlYCJ8t8dV0cRXYYjN-pQXgU
+ChIJ-yRniZpWPEURE_YRZvj9CRQ	country	RU	러시아	
+ChIJxzP62zhN-EQRIo8epQT1_dk	region	RU	네네츠 자치구	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJc_dpU4GNHUMRPFMGiXZtmN8	region	RU	노보시비르스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJZzMkg_JyuUYRYJfxg6WjAgE	region	RU	노브고로드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ7wrHyEc5UEERonVMLoqQ9Vk	region	RU	니즈니노브고로드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJJ7wfNCRiTkARlWe8YPJG1dE	region	RU	다게스탄 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJI_OrHRUvSEERzelNFHeHaD0	region	RU	랴잔	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJgxy2QfxivUYRAJdzzhbvAAE	region	RU	레닌그라드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJIffqXTC6HUER4Jfxg6WjAgE	region	RU	로스토프	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJJZMSbOcKOkERb2g1eBuJov8	region	RU	리페츠크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJsxK4KWNWelkRIJdvOTRYBAE	region	RU	마가단	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJsYzAN4GUWUER0JTxg6WjAgE	region	RU	마리옐 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ8yIQXvUlREER4JTxg6WjAgE	region	RU	모르도바 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ2cXDsDGySkERQvLeO8CzDJE	region	RU	모스크바	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJr-dYmSzISkERysTPiPSjVws	region	RU	모스크바	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJAdY6mZ7EMEQRQJfxg6WjAgE	region	RU	무르만스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ_UeUVQW02UMRNFQ0VFqKPHA	region	RU	바시키르 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJMbmuUuiAJkERAJbxg6WjAgE	region	RU	벨고로드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJk3WzYsopI0ERUJbxg6WjAgE	region	RU	보로네시	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJmwd7FuN-EEERaMmemJeB6WY	region	RU	볼고그라드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJz6D6PuAMqUYRQJbxg6WjAgE	region	RU	볼로그다	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ54-EMRH7rF0RQJRFUq_GAwE	region	RU	부랴트 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ325Jz03R0kYREJbxg6WjAgE	region	RU	브랸스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJz2agUxR1TEER-gV5T4yzCPo	region	RU	블라디미르	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJpYvAqJVWE0ERLadaTEr-qus	region	RU	사라토프	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJu61Uz18ZZkERmE1NRiHorHI	region	RU	사마라	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJazNRLwMa61sRjtUnokgK4DI	region	RU	사하 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJCWD1VFIvLF8RIJhvOTRYBAE	region	RU	사할린	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJnW9Kx4w3lkYR5MklR1rKR_o	region	RU	상트페테르부르크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJz1g0hm1-WkARGR7AtSw9CSI	region	RU	세베로오세티야 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJwYqGKV4nzEYRQJjxg6WjAgE	region	RU	스몰렌스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJdSSInMv9lEMROHmOUj5RGJM	region	RU	스베르들롭스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJQ6Vyx8On-EAR6kQG4kRWElY	region	RU	스타브로폴 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJsYkSDGEr8UARIJTxg6WjAgE	region	RU	아디게야 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJsZkY5klgGkQR4JXxg6WjAgE	region	RU	아르한겔스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJib6bin8Lm14R0JVvOTRYBAE	region	RU	아무르	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJO2dyzAF4B0ER7wxvfaRgtyM	region	RU	아스트라한	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJWelnppUmxkIRUJRFUq_GAwE	region	RU	알타이 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ_0EiPofU50IR1TtsjXACf-4	region	RU	알타이 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJXyfDUqZgskYRJA-YkhpiTE8	region	RU	야로슬라블	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ27G9vj6nnkQRoJlFUq_GAwE	region	RU	야말로네네츠 자치구	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJM7gVTEy6fUERx9mf3fl-ShA	region	RU	오렌부르크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJDU8FOJPwMUER22dHyN39iUM	region	RU	오룔	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ6VtPzxrtqUMRKTPPvsfODQg	region	RU	옴스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJUUBNcq_i40MRMJXxg6WjAgE	region	RU	우드무르트 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJuQJWTTOcQkERoJjxg6WjAgE	region	RU	울리야놉스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJk1aSp8rX8F4RAJlvOTRYBAE	region	RU	유대인 자치	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJn7wx-uZ5WFwRcJZFUq_GAwE	region	RU	이르쿠츠크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJL9TQufxtTUERYJbxg6WjAgE	region	RU	이바노보	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJzRiNljkOUEARcJTxg6WjAgE	region	RU	인구시 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJz2KBC6qxNVwRt7-NcdzSUNE	region	RU	자바이칼 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJcbkTnXzVUUARO-HX6l3cqn8	region	RU	체첸 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJeS5_7Xgj0EMRsJhFUq_GAwE	region	RU	첼랴빈스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ_2UGAxQNW0ERYJXxg6WjAgE	region	RU	추바시 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJhbU5q2mP91kRdiupvy5swl8	region	RU	축치 자치구	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJO6ZvccVkWEARoJTxg6WjAgE	region	RU	카라차예보체르케스카야 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJbXFLDYG8IEQRsJTxg6WjAgE	region	RU	카렐리야 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJudb9wC0DWkARq_YZMPqW1N8	region	RU	카바르디노발카르 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJW7vsU2CyzEYRfQJmUqcZTbc	region	RU	칼루가	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ4wsuREWc40YRewI60MRYJR4	region	RU	칼리닌그라드	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJb8ymTKKzAUERTo0UAurDSeY	region	RU	칼미크 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJYRQHDUx6AlkRj3uM6H_nPBI	region	RU	캄차카 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJu5gZnWVs10IR-GLuzKifBlU	region	RU	케메로보	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJS64Xnc24dUQRwJTxg6WjAgE	region	RU	코미 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ7QHRPpCTVEERe127GtBI0hc	region	RU	코스트로마	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJDfgp0eiXt0MRK8axsd7DTXo	region	RU	쿠르간	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJN0RZ1nkFL0ERqDhDv8LfAq0	region	RU	쿠르스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJO4mGd7lC8EARgJXxg6WjAgE	region	RU	크라스노다르 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJHyMdKZGKqFwRLuE1LERdadI	region	RU	크라스노야르스크 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJOdag4USS_EMRiqjO9pH1tOc	region	RU	키로프	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJaf-Qi0dEXkERaIvmnXcqnhI	region	RU	타타르 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJKzzpz5U9OUER5yBjwpuYi0o	region	RU	탐보프	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ_V9fmlJGPUMRGMMELSwHeZ4	region	RU	톰스크	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ9UKBC9azO10RIJVFUq_GAwE	region	RU	투바 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJc7c_RiwJNEERSxxmDujG1aA	region	RU	툴라	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJN9hfSngypEMRkJhFUq_GAwE	region	RU	튜멘	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJAS4yugIKt0YRizHZ99vDWRY	region	RU	트베리	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ1axYe9cB70MRwJfxg6WjAgE	region	RU	페름 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJh_6zX0LlQEERsJfxg6WjAgE	region	RU	펜자	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJN2Xp3lfbql8R_qp_YAZ9e34	region	RU	프리모르스키 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJYfKAmurvwEYRg4DSoMysQOY	region	RU	프스코프	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJRwD15oS6t14RGTxkb761lT0	region	RU	하바롭스크 지방	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJqRn0IdrV0kIRJ5t1SFWUjE8	region	RU	하카스 공화국	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJH39VhUk4cUMRja3IWYUvaQM	region	RU	한티만시 자치구	ChIJ-yRniZpWPEURE_YRZvj9CRQ
+ChIJ40A451SWwhkRA6HMyyawkHQ	country	RW	르완다	
+ChIJGx6PxyW73BkR9BK5YFta4dw	region	RW	남부	ChIJ40A451SWwhkRA6HMyyawkHQ
+ChIJddMbZRiN2xkRPrFGq6lJRPY	region	RW	동부	ChIJ40A451SWwhkRA6HMyyawkHQ
+ChIJpb1zdpZC3BkRaVQqTWozpHI	region	RW	북부	ChIJ40A451SWwhkRA6HMyyawkHQ
+ChIJXYv3fhsd3RkR9XADsNpIi8A	region	RW	서부	ChIJ40A451SWwhkRA6HMyyawkHQ
+ChIJl-fYjiWk3BkRNAgf0zO1-zI	region	RW	키갈리	ChIJ40A451SWwhkRA6HMyyawkHQ
+ChIJQSqV5z-z5xURm7YawktQYFk	country	SA	사우디아라비아	
+ChIJ45zbxwfr_hURfzOBUQX8Cqs	region	SA	나즈란	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJhYY947MZQD4Rpli7AuRzsW0	region	SA	동부	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJwS4u9s4DJz4R1GIN45_BpL4	region	SA	리야드	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJG2op1WXnuRUR8PHAuu4aUjA	region	SA	메디나	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJWX4TsR_QwxURGOVE2IRJ6PM	region	SA	메카	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJhWCB2EZI7xURg8hZoRUVLZY	region	SA	바하	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJSzet3A40bhURA1BCESBhSU8	region	SA	북부 변경	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJEzBjOaRwAT4RGxyMEbYDH5s	region	SA	아시르	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJO77ib61ZfxURqgANOx1i--E	region	SA	알 콰심	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJi8egT-QmDRURauBXzcDVuOw	region	SA	자우프	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJE9USGEcl4hURmz1R5mfY8zo	region	SA	지잔	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJZSMTlAWtqRURYmPqLhZQMbs	region	SA	타부크	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJaSIjDKQidhURk7Cr1kLXx1o	region	SA	하일	ChIJQSqV5z-z5xURm7YawktQYFk
+ChIJ0QlQVeBR02gRgClEF6DATLQ	country	SB	솔로몬 제도	
+ChIJd8YB1hK70G4RH5foXBoPk1U	region	SB	렌넬벨로나	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJo-mVTObL2G4RZh6aMG7B_1M	region	SB	마키라울라와	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJGf71vt5U02gR1-f-4SVmjBg	region	SB	서부	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJH3BcleFlzWgR5Frv7__a7dg	region	SB	슈아절	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJc1sGCXeHLm8R_s_4DKGWHtU	region	SB	이사벨	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJLb4FIHpuKW8Ra2oBn76kmQY	region	SB	중부	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJTUUQONYUKG8R6i4quapG5vc	region	SB	호니아라	ChIJ0QlQVeBR02gRgClEF6DATLQ
+ChIJO62-cP0hXCIR99pJ06DQ0zI	country	SC	세이셸	
+ChIJQZADYVDlHyMRmKGdHd1Nj_s	region	SC	그랑당스프라슬랭 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJB9SDuzruHyMRrmKGn4RWOW4	region	SC	그랑당스프라슬랭 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJqYh5sy0m4CIRStCjqAl_8nA	region	SC	글라시 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJ2UbTZZyZ3yIRTI10zPcRfak	region	SC	라디그섬	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJ032_BWMo4CIRzDnyz495lnQ	region	SC	라리비에르앙글레즈 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJATt9Wf8o4CIRJeESNueoijM	region	SC	몽뷕스통 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJ8VUj1Y4p4CIR5H8lKE8c0pE	region	SC	몽플뢰리 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJfftPCWPV4SIRdeGv6j5iWH8	region	SC	베라자르 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJG9P6UxDxHyMRyACC92CM4n8	region	SC	베생트안 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJ3XcyhufXHyMRWxOhgtwLgx8	region	SC	벨에르 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJsRR4GDIp4CIRGaEvbTKS-JE	region	SC	벨옴브르 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJD_W9h-8o4CIREyl_m3CozII	region	SC	보발롱 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJB1EfJr8qHiMRNNO8r43v-_M	region	SC	앙스루아얄 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJK8Y-CqAq4CIRGGhF6MEVyw4	region	SC	앙스부알로 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJVdUz377VHyMRaQTzX3rsVb4	region	SC	앙스오팽 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJL_2HwWrVHyMRmjIgIS0dDv0	region	SC	오카프 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJF9b-ivXVHyMRYqqV95MvhZ8	region	SC	카스카드 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJazdGFBUqHiMRH7jRZTpLtjc	region	SC	타카마카 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJWSzgNTEs4CIRte6CT2C2ILI	region	SC	포르글로드 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJL974r_Qp4CIR6d5TZTt5ss4	region	SC	플레장스 구	ChIJO62-cP0hXCIR99pJ06DQ0zI
+ChIJlbFyEMQc2RURNythKkZwv9I	country	SD	수단	
+ChIJW46YJ3DFgRYR-2wY5fgnqJw	region	SD	나일	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJZ_f9fgaz0BYRyovVN9H4TUw	region	SD	남다르푸르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJwS3ocpKq5RYR89BzE3Jsdzo	region	SD	남쿠르두판	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJE10XHN1H2hYROdD8cdpa_ZU	region	SD	동다르푸르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJpWlnrmkd8xYRnTiS23ytzt0	region	SD	백나일	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJ2SDJHTYNtxYRgUWeVyYwCbo	region	SD	북다르푸르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJb96Eu8CCnxYR2uAlHcD_NJs	region	SD	북부	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJOU7SIMs2kxYR4T6m_ODrKMU	region	SD	북쿠르두판	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJH4TIV87MzBYRwpxJLwT2Wf0	region	SD	서다르푸르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJKVQVTbaP9RYRP330x-gzdG4	region	SD	센나르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJXQvYeDeCixYRG0n13jciqic	region	SD	알자지라	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJTaU_9CxOYBYRjANSlrpFi54	region	SD	알카다리프	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJpW41ozdn0hYRNlAE5RBxrUA	region	SD	중앙다르푸르	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJry4qRM0y9hYRUejUU3FDX98	region	SD	청나일	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJwXeam_rcYxYRHBDFnM4aAnI	region	SD	카살라	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJjbt_4AvYjhYReGSe1WnE5OA	region	SD	하르툼	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJea5tEmsTyRURZqQlBFiXB5E	region	SD	홍해	ChIJlbFyEMQc2RURNythKkZwv9I
+ChIJ8fA1bTmyXEYRYm-tjaLruCI	country	SE	스웨덴	
+ChIJiyZCHCEC90YRYIvkQfP-AAM	region	SE	고틀란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ9eaY2YKJ4UQREOGMe_KiB3I	region	SE	노르보텐	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJp9hqlA_ZZ0YRkIqM3gZFAwM	region	SE	달라르나	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJh53Ud3ASQ0YRSVFDogtl63k	region	SE	베름란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ1Y-qVKfZZEYRcIqM3gZFAwM	region	SE	베스테르노를란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJMwbPXVNAeUYRD9qCNYa3TQs	region	SE	베스테르보텐	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJlRL-UXszRUYRcIsOKXiQAQM	region	SE	베스트라예탈란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJzRXH8jBhXkYRl-My_cp5cHk	region	SE	베스트만란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJU7cBB4IgVEYRxeATdpMgZIY	region	SE	블레킹에	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJp2liQzTYXkYR8IrkQfP-AAM	region	SE	쇠데르만란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJP1A75D94TUYR4fC34heiR70	region	SE	스코네	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJPauYNIoH2EUR-vzAobVCa7M	region	SE	스톡홀름	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ39j0ZoXGYEYRC49P1AV6Cxg	region	SE	예블레보리	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ3wdvqJ6nUEYRMIsOKXiQAQM	region	SE	옌셰핑	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJkTD51Ea4b0YRd2z75PmgOZI	region	SE	옘틀란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJI4RyRY7ORUYRrX-3JHQ_fn4	region	SE	외레브로	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ027DEINYWEYR3CQ8UjRByE0	region	SE	외스테르예틀란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJ7zcyuFgQXkYRoceQrKI9PuQ	region	SE	웁살라	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJT1xycijvV0YREIvkQfP-AAM	region	SE	칼마르	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJb-eYz5YjV0YReztcl6qBpPA	region	SE	크로노베리	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJK_ODRKHoT0YRS8g5yI8zSmo	region	SE	할란드	ChIJ8fA1bTmyXEYRYm-tjaLruCI
+ChIJdZOLiiMR2jERxPWrUs9peIg	country	SG	싱가포르	
+ChIJYYOWXuckZUcRZdTiJR5FQOc	country	SI	슬로베니아	
+ChIJNcUkKKxsb0cRXm5ThDJNl0k	region	SI	고르냐 라드고나	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJNx4eXZ5mb0cRUE19BSz610o	region	SI	고리슈니차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ4WNKekMCe0cRebWC2ItEWuU	region	SI	노바고리차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJEcTTuMh3ZUcR9SU6nwk_QlY	region	SI	도베	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJzYO6OhFVZEcRZrK0SPkCGhw	region	SI	돌렌스케토플리체	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJd1BzDLXxb0cRm6OCGmW3aDY	region	SI	드라보그라드 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJWZmmgGuWekcRtdh3zGK4UF8	region	SI	라도울리차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJY8nn7vCNb0cROrXtaYvneoU	region	SI	라들레오브드라비	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJwYxGQVxzZUcRkPM_ghz4AAQ	region	SI	라슈코	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJPYfEFLPwb0cR_eQ9UxUEp3k	region	SI	라우네나코로슈켐	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJtSag8wxub0cRAO8_ghz4AAQ	region	SI	레나르트 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ964qd7ZKb0cRza6UNb1EiXE	region	SI	렌다바	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJO0Pw31ibZUcR0PE_ghz4AAQ	region	SI	로가테츠	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ29em_wPYekcRMO8_ghz4AAQ	region	SI	로가테츠	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ3y75S97SZEcRKljKwfqY8BE	region	SI	로슈카돌리나	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJndyswonnZEcRxJYyV3m6fWo	region	SI	로슈키포토크	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJuxos7YE2ZUcRJ18T740caGI	region	SI	루코비차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJM-2ilvUxZUcRSkaEGzU1EOc	region	SI	류블랴나	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJj-Kn7ddFb0cRxhOePwx7qIc	region	SI	류토메르	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJeT9FDzAWZUcREO8_ghz4AAQ	region	SI	리티야	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJwYq6qB1QZEcRzL-w_hCy4a0	region	SI	메틀리카	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ-Qm2_Ew8b0cRXFlYImsihDA	region	SI	무르스카소보타 도시 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJfZvCxMhYekcROL_WG65SaUU	region	SI	보베츠 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ0f7ONYVwZUcRrjGhBh1GnPs	region	SI	보이니크 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ_wWasKW5ZUcRaFf5QF3Kyb8	region	SI	브레지체 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJbTLZ_j_WekcRJH3E5bK0bHI	region	SI	브르흐니카 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJD99Gsdh-ZUcRrEQaUbRj2wM	region	SI	비타네	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJg5Fhzq2gZUcRRkIpFEQutmQ	region	SI	세브니차 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ9UkoUTSDb0cROPWhLaRyLEo	region	SI	셀니차오브드라비	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJh1TC4HJ1b0cRTEi5fEBKrKs	region	SI	셴틸	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJX5jKSohcZUcRojqwRP2xFFo	region	SI	솔카바	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJM7ogETthZUcR1VxJm9Aa-kI	region	SI	쇼슈탄	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJHWngGnvGekcR1zaTQjKvFrs	region	SI	슈코퍄로카 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJJQIJT6R3b0cRYmHuoGkeS3M	region	SI	스타르셰	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJC0AYMupYZUcROhRiAPjD1P4	region	SI	슬로벤그라데츠 도시 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ63LIIS4Ze0cRALy7_lljts4	region	SI	아이도우슈치나	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJd3d5f5O4ekcRh8K5tNplU14	region	SI	예제르스코	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJFz-euZ1Qb0cRw0Bxz3WYg40	region	SI	오르모	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJF9pS9QqAZUcRIPE_ghz4AAQ	region	SI	오플로트니차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJt5g1xmQmZUcRIO4_ghz4AAQ	region	SI	이반치나고리차	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJD1e4qrdle0cRDctVepeEs1o	region	SI	이졸라	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJh-V300y0ZEcRB7PGcWqwgME	region	SI	일리르스카 비스트리카	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJVWGJ62gVZUcRQYto8PtezGU	region	SI	자사브스카	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJg0U87VloZUcRYMQVkqklI48	region	SI	잘레츠	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJiZiohWzgekcRnzq74uD3_ug	region	SI	체르크노 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJKfY5OHVcZEcRCk9BteAWoMI	region	SI	치르노멜 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJZxosJcNOZUcR2bKX6Fr4X-0	region	SI	캄니크 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJ99UIy4IVe0cR1Z9MZL1Q7po	region	SI	코멘	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJlQB2VD7uZEcRW-ZI08_mkUM	region	SI	코체베	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJVXLXGCtde0cRSMBcLvplGSA	region	SI	코페르	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJC6nB7e2FekcR2nJVj8R6npg	region	SI	크란스카고라	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJGUK1rEClZUcR2bsKFqRrKIU	region	SI	크르슈코 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJY7OwwJwcZUcR7HPMPYmNNiQ	region	SI	트레브네 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJl4cyK067ekcRQPI_ghz4AAQ	region	SI	트르지치	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJk7xX3ERke0cRRjerzvf2-oM	region	SI	피란	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJOxWDnGzTZEcREOVAznku8K0	region	SI	피우카	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJd_dvKcVsZUcRFSiC0zuq1HQ	region	SI	흐라스트니크 지방 자치제	ChIJYYOWXuckZUcRZdTiJR5FQOc
+ChIJgQmY0JVjd0URQdKkzJ42A4U	country	SJ	스발바르제도-얀마웬섬	
+ChIJScCjT9zPoUURdeg1G-dz8ys	region	SJ	스발바르 제도	ChIJgQmY0JVjd0URQdKkzJ42A4U
+ChIJf8Z8rrlgFEcRfTpysWdha80	country	SK	슬로바키아	
+ChIJ63V7wzUga0cRQIyXxtH3AAE	region	SK	니트라	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJG2vvS7FQFUcREIyXxtH3AAE	region	SK	반스카비스트리차	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJmy3CYGuUbEcRAIyXxtH3AAE	region	SK	브라티슬라바	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJIdNKhDisFUcR4IuXxtH3AAE	region	SK	질리나	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJ7fW4HnEgP0cRMIyXxtH3AAE	region	SK	코시체	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJ0x7veW6iFEcRIIyXxtH3AAE	region	SK	트렌친	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJqRGA5COfbEcRYIyXxtH3AAE	region	SK	트르나바	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJ_1JvgBuMPkcRUIyXxtH3AAE	region	SK	프레쇼우	ChIJf8Z8rrlgFEcRfTpysWdha80
+ChIJQ_OrOhgGAQ8RGfcsx83paVM	country	SL	시에라리온	
+ChIJzYPrnVGsBQ8RpLmF2IQZZ48	region	SL	남부	ChIJQ_OrOhgGAQ8RGfcsx83paVM
+ChIJaxLkGt6YBw8R6wcKfwnftvg	region	SL	동부	ChIJQ_OrOhgGAQ8RGfcsx83paVM
+ChIJnZ6yDb6pBg8Roi0Wdqg5mFQ	region	SL	북부	ChIJQ_OrOhgGAQ8RGfcsx83paVM
+ChIJT1PK_a7DBA8RS-ThQBzQ2Gs	region	SL	서부구	ChIJQ_OrOhgGAQ8RGfcsx83paVM
+ChIJeT_m9V_rLBMRECA0gpnzAAA	country	SM	산마리노	
+ChIJc30z55zrLBMRYCA0gpnzAAQ	region	SM	도마냐노	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJUYXn6djsLBMRgCA0gpnzAAQ	region	SM	몬테자르디노	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJn_wVUEqTLBMRQCA0gpnzAAQ	region	SM	보르고마조레	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJOQvp-SSTLBMRUCA0gpnzAAQ	region	SM	산마리노	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJrQ_GywDrLBMRoCA0gpnzAAQ	region	SM	세라발레	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJ69OQYV_rLBMRMCA0gpnzAAQ	region	SM	파에타노	ChIJeT_m9V_rLBMRECA0gpnzAAA
+ChIJcbvFs_VywQ4RQFlhmVClRlo	country	SN	세네갈	
+ChIJabTX_BoLwQ4Rj8NrhMs3i8Q	region	SN	다카르	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJU66lFOVx6g4RkDEwT67Eetw	region	SN	디우르벨	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJQ3z0qa2N6g4R9HgjoR5AOtc	region	SN	루가	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJ6y8FSa3T8w4RVXsp1yxSzGc	region	SN	마탐	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJ25yMNIk67Q4Ras94Yh1QBe0	region	SN	생루이	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJ9duhoKY-5g4Rc-sZ-MSCueU	region	SN	세디우	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJuRVOjDqkwg4RvXIOgLISUT0	region	SN	지긴쇼르	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJw7gyZD446Q4RwPx-sCT-KR4	region	SN	카올라크	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJK9jH-2FH6Q4ReiBPjRedoto	region	SN	카프린	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJD_AOxLQj-g4Ru1_YXoO_9i8	region	SN	케두구	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJkd044Dzz5Q4R3USbOgKXnbk	region	SN	콜다	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJy_19m7hI8A4R8eiKGbyM8GM	region	SN	탐바쿤다	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJgTpNdonAwQ4RqW8UqiJSKJI	region	SN	티에스	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJHy1LWTnO6Q4RZEcGLqBXvlE	region	SN	파티크	ChIJcbvFs_VywQ4RQFlhmVClRlo
+ChIJg1vR7KcuHRgRvuXpXM46OZ4	country	SO	소말리아	
+ChIJLxtPWPRFZD0Rvi4ShC2W-pQ	region	SO	갈구두드	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJo-KYU4Ut7xcRuMlHgKXQKPU	region	SO	게도	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJu5n2fo0Nnj0RQxhn7AzXjdI	region	SO	누갈	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJzV8O-V_LcT0RNzAUSBxo91c	region	SO	무두그	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJI7Hu-OpDWD0RiAr8BxMJOOc	region	SO	바나디르	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJ_7_SlzWYoj0RnlrF02OML3c	region	SO	바리	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJTdea2NAe5BcRw8cKuc_koZo	region	SO	바이	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJp0TaL8N-3hcRGG-n-VQAPt8	region	SO	바콜	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJo_1E9seQXj0R_5Qo4tLVMSc	region	SO	샤벨라하데헤	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJ86djBb8-4xcRmIvHrUbEbV8	region	SO	샤벨라하호세	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJ9e5Jx9aj8BcReVEtBjt-XXk	region	SO	주바다데헤	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJsa6igqJyHRgRWSG33kL25Oc	region	SO	주바다호세	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJheecZ4iiYT0RSzyjqMMC5fc	region	SO	히란	ChIJg1vR7KcuHRgRvuXpXM46OZ4
+ChIJUdXT2dU2CI0RsjYpccDhNxA	country	SR	수리남	
+ChIJw1GLY2orpI0R4bV60DDjt58	region	SR	니케리 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJg_TNS8c8CY0RHVVcQRKl7bw	region	SR	마로베이너 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJQ_OhtnjLCY0RGBU6xhGviG8	region	SR	바니카 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJ1clIeFb2CY0RzR8pezvNpSI	region	SR	브로코폰도 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJafoZDiRlp40RuZtfv3cRNQk	region	SR	사라마카 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJ6WIF1s-vn40RTCebpxNVY7E	region	SR	시팔리비니 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJx-WwF93gpo0Role85a8UJlo	region	SR	코로니 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJkcJ6ampJCI0R2h07gI9xjNg	region	SR	코메베이너 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJOVqsG_i5CY0RXDPsJy0AWiU	region	SR	파라 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJuZxz2dU2CI0RBR6DKtb5pGs	region	SR	파라마리보 구	ChIJUdXT2dU2CI0RsjYpccDhNxA
+ChIJGTE-PbUwGRcRl7y2fmND8Ns	country	SS	남수단	
+ChIJs-Y1p-xiDBcRmNaSGxVTIhU	region	SS	동에콰토리아	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJbzOj7pZWFxcR-oCjPTVfdGI	region	SS	레이크스	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJOzn5yOLXJhcR4Sf2Vpwy76g	region	SS	북바르알가잘	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJQZ1Nj3vX4hYRcByAdppfNj0	region	SS	상나일	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJTe_sNiFnJhcRgcDTIUEBVxc	region	SS	서바르알가잘	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJJXF_8MUDPhcRJp-ES8BQo0c	region	SS	서에콰토리아	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJlTf8Rdh1IhcR-D5RPHgILpQ	region	SS	와랍	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJA6mlY05nHhcR0flic2J7jUA	region	SS	유니티	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJwXeV7MdxBBcRz3KzIYz9UMg	region	SS	종글레이	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJ8TCdfTv5EhcRb4iOmZNt9oo	region	SS	중앙에콰토리아	ChIJGTE-PbUwGRcRl7y2fmND8Ns
+ChIJidiaC_nscBAR6jB2VQwjUWI	country	ST	상투메 프린시페	
+ChIJW84-18sadhARREBNRG1IzgI	region	ST	상 투메	ChIJidiaC_nscBAR6jB2VQwjUWI
+ChIJ41QBLEfqcBAR3-egpr_wIYQ	region	ST	프린시페	ChIJidiaC_nscBAR6jB2VQwjUWI
+ChIJVwZkWaYnY48RMkiFmOsWmm8	country	SV	엘살바도르	
+ChIJj7ku93kjY48RJGGpDtNMEcI	region	SV	라리베르타드	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJy6O9EC40ZY8R4URqXg0Kxn8	region	SV	라우니온	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJnYCx7pysfI8RLfSQ-ywD4Uw	region	SV	라파스	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJSXeMaB0gZY8Ry9DNr_zc_z0	region	SV	모라산	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJ35FKXEraZI8RXVACWt7kTk0	region	SV	산미겔	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJXwxGTfypZI8Refo7RsMoMQc	region	SV	산비센테	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJiQdx_IwwY48RcE0bppyj52A	region	SV	산살바도르	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJEcZ0j6joYo8RXcmrQ8iJtUg	region	SV	산타아나	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJ7Z4mAjDIYo8R22fPB_zvcuw	region	SV	손소나테	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJT534gkiUYo8R7R2nffhF7Zc	region	SV	아우아차판	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJ5ynC4hQze48RMhS9q7jOHeE	region	SV	우술루탄	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJ88EAd0ttY48RFspp9x5f7DA	region	SV	찰라테낭고	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJh_-eGbBCY48RQ-BRDOCiMV8	region	SV	카바냐스	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJfyd7CWsVY48R7dWYX7cC8Ag	region	SV	쿠스카틀란	ChIJVwZkWaYnY48RMkiFmOsWmm8
+ChIJw5D41mJuDowRQo8zJsIsi3I	country	SX	신트마르턴	
+ChIJp8Y8QdzmGBURIPYqiPRGdYc	country	SY	시리아	
+ChIJ541uAaFfGRURnNQ1EnZBa_8	region	SY	다라	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJp8Y8QdzmGBURe4Gw1Yq45Wk	region	SY	다마스쿠스	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJrdvTFDMVSBURf8IhQoBoWp0	region	SY	데이르에조르	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJH1a_woscJBURK8NFXKztsts	region	SY	라타키아	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJ5wzG5M4ZNxURtpqJDuBXRp0	region	SY	락까	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJs9VVgNEXGBUR0BtGJWxQV-0	region	SY	리프디마슈크	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJEWNy8UWOGRURHhb4Yzns2iE	region	SY	수와이다	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJyRcLwFr4LxURG7Z03NijjvY	region	SY	알레포	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJe9JuzOYAJRURTMIfZS9-muU	region	SY	이들리브	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJnwY-za-0HhURI1amCDjWu7w	region	SY	쿠네이트라	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJrSFVGeZ9IRURfbu3JKtsRSI	region	SY	타르투스	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJGS8F1ZOCJBURlu05HFjhbW4	region	SY	하마	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJ-y3uLZF2CUARsFQkSn62NRc	region	SY	하사카	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJpygFseoOIxURmYZ6AohbZWU	region	SY	홈스	ChIJp8Y8QdzmGBURIPYqiPRGdYc
+ChIJBw8yR-HO6B4RaXANGC_GPcE	country	SZ	에스와티니	
+ChIJhbYnTavp5R4ReSyMcA3yhI8	region	SZ	루봄보 구	ChIJBw8yR-HO6B4RaXANGC_GPcE
+ChIJk5BIPe5O7x4R9aPun8B20OQ	region	SZ	만지니 구	ChIJBw8yR-HO6B4RaXANGC_GPcE
+ChIJP2-y8Zyg7x4RvG0fJwRsuPY	region	SZ	시셀웨니 구	ChIJBw8yR-HO6B4RaXANGC_GPcE
+ChIJBw8yR-HO6B4RNLoGYLhxLgQ	region	SZ	호호 구	ChIJBw8yR-HO6B4RaXANGC_GPcE
+ChIJdWu7vlVfS4kR3sGNAoDHEX4	country	TC	터크스 케이커스 제도	
+ChIJTy761T3Wso4RwyjAET022bk	region	TC	그랜드 터크	ChIJdWu7vlVfS4kR3sGNAoDHEX4
+ChIJu2rV7BRWS4kRvaVdDq1Rsw8	region	TC	프로비덴시알레스 앤 웨스트 케이커스	ChIJdWu7vlVfS4kR3sGNAoDHEX4
+ChIJYXNnvXg55xARnIDAzluDYDs	country	TD	차드	
+ChIJPSwcNdr4JBERaKwvBen4SB8	region	TD	게라	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJ5axPb-b6EBERBeYTElq_iIA	region	TD	라크	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJTaoQqznm3RARDuiwTSMG-9E	region	TD	로곤오리앙탈	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJyWZkgEop5xARf5s_D028dIs	region	TD	로곤옥시당탈	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJZRtBU7_Z4RARkt9sKRsoA34	region	TD	마요케비에스트	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJN2rUFNPD4xARhM66I9zZ3o0	region	TD	마요케비우에스트	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJp5p2hUCK2xAR3D9CvtSbOfs	region	TD	망둘	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJ5ztr8XY-2RARkulpoGCMzJs	region	TD	무아얭샤리	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJRSllzPYMPhER0qUSy9kA-7w	region	TD	바르엘가젤	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJVRHxevRBOxERpfuFieuuzfE	region	TD	바타	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJh0quWSTRXxERDqE7f6VcX5o	region	TD	보르쿠	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJ3wQNnXAPKRERk_Z7CYo4NQY	region	TD	살라마트	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJw5nAffBhGRERoDNmgyjnDzw	region	TD	샤리바기르미	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJv7HwVWPILRERokw_yDGsF4k	region	TD	실라	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJceEJWTp1UhERbzs9Igk1VCc	region	TD	엔네디	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJGYMKpnJEMRERGbZ_sdr6tgE	region	TD	와다이	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJ61ahNaS5NRERkUtNaetVRHM	region	TD	와디피라	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJZcHfnTpiGRERpKot3_Nk6qA	region	TD	은자메나	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJiXd_T2niExERLDJqrz_0AiU	region	TD	카넴	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJm4riJXGR3xARUAczEs3HB4A	region	TD	탕질레	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJrSlHZaJeGBERiBkLEBMGMJs	region	TD	하제르라미	ChIJYXNnvXg55xARnIDAzluDYDs
+ChIJN8QJBD7EFLMRKdDmkEwhirg	country	TF	프랑스령 남방 지역	
+ChIJGVQYE8HhIxARYJPRGjBbrvo	country	TG	토고	
+ChIJ4Ygox3ECJBARUynQ6N9HCLA	region	TG	마리팀	ChIJGVQYE8HhIxARYJPRGjBbrvo
+ChIJM82nCYXSKhARFrfoINH_Vys	region	TG	사반	ChIJGVQYE8HhIxARYJPRGjBbrvo
+ChIJoaGBl-44KRARH1aDFViHrTU	region	TG	중부	ChIJGVQYE8HhIxARYJPRGjBbrvo
+ChIJ4w5uoDm5KxARwKuo2t0Tp5k	region	TG	카라	ChIJGVQYE8HhIxARYJPRGjBbrvo
+ChIJM-ARAnwFJhARo8SeORTmZaQ	region	TG	플라토	ChIJGVQYE8HhIxARYJPRGjBbrvo
+ChIJsU1CR_eNTTARAuhXB4gs154	country	TH	태국	
+ChIJndZBBtUa4zAREj5xkg68l08	region	TH	깐짜나부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ7_Phyhy1IjERBetMsaEzTzA	region	TH	깔라신	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJLWBJlzwf3jARYEsIsFT7BAE	region	TH	깜팽펫	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJCZN_LXmNUTARkEw2LLwjAgE	region	TH	끄라비	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJafilP8PxszER8P_-TdZxspk	region	TH	나라티왓	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJSyjnIC-uHTER6AzOvrA2X10	region	TH	나콘나욕	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJRZcoupNMGTERMgrLgnUq5Vo	region	TH	나콘랏차시마	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ0YjsB-zl4jARAWLcuPG-8JY	region	TH	나콘빠톰	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJNVAlmTY-4DARbyjxP-AbA64	region	TH	나콘사완	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJi1amohUBUzAR8gJfvEMI4zQ	region	TH	나콘시탐마랏	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJv6Zfy56LOzERNINp--IRNtQ	region	TH	나콘파놈	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJu20dDgmOJzERwJWGOLGCgAs	region	TH	난	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJO6t2z8CE4jARpO5V399Gdpg	region	TH	논타부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ13REBMXDIzER8EneyM9pBAE	region	TH	농부아람푸	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJuTma0QHrJDERMEpgE0G1AgE	region	TH	농카이	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJUer_g9-E3TARcEuK-sVGAwE	region	TH	딱	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJkcqdpTYRBDER3GHa_srFgGk	region	TH	뜨랏	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJh9NIKjWMTTARiLuehT0re4A	region	TH	뜨랑	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJscF6ROVFVjAR0Ew2LLwjAgE	region	TH	라농	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJIT_DODj8AjERiEAlWu8e-8A	region	TH	라영	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ2e8DBvVs2TARwEqK-sVGAwE	region	TH	람빵	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJHxRsiNzT2zARgYyIDKKXXgU	region	TH	람푼	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJR_N3z9gd4zARglXbp8AaPus	region	TH	랏차부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJh7NMFtLlFzERUEpgE0G1AgE	region	TH	로이엣	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ1Y7ZWv3_4TAR2iPvC4f2UuM	region	TH	롭부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJSQQQcBolITERIEreyM9pBAE	region	TH	르이	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJWb4Q1OymIjERniPLhuSVrbs	region	TH	마하사라캄	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJb5te4IPZ2jARIEuK-sVGAwE	region	TH	매홍손	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJyQe8sVa6PTERkEpgE0G1AgE	region	TH	묵다한	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ82ENKDJgHTERxw-LhWOFRTY	region	TH	방콕	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJRzKjJ8CZGTERcEneyM9pBAE	region	TH	부리람	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ8QLpEBAwOzERAFjkXbIAAQE	region	TH	븡깐	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ-Wbe2QIEszERGNSRJDCOQVQ	region	TH	빠따니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJR477qYqAHTERUEgMRTeSAQE	region	TH	빠툼타니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJf03jaw-E_jARynu0c2pbVPM	region	TH	쁘라쭈압키리칸	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJL1W4VklfHDEREEkMRTeSAQE	region	TH	쁘라찐부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJR07uWgsUGzER4NmS94eOBUI	region	TH	사깨오	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJY9r3RlmjPDER0x35-I5Ud5M	region	TH	사꼰나콘	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJhTYCwHhNTDAR-7OgEzJW_mA	region	TH	사뚠	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJh7kmgLDdHTERsEgMRTeSAQE	region	TH	사라부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJWV8GL4-h4jARCvzY7dWvlUE	region	TH	사뭇쁘라깐	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJWQJASRK44jARGGWC2nURVAo	region	TH	사뭇사콘	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJn3d2FzvU4jARN7JVQf87eJg	region	TH	사뭇송크람	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJQSQJr9zVTDAREo4d7Hg3myU	region	TH	송클라	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJz22WBHADVDARwEw2LLwjAgE	region	TH	수랏타니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ6-IAWpRbFzERyXEzN28hdKU	region	TH	수린	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJYTv15-Tv3jARgEuK-sVGAwE	region	TH	수코타이	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ7Yh-0iuI4TARlYmRmbPHbBg	region	TH	수판부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ2ZxSrf_bFjERww-4eJTbhHs	region	TH	시사껫	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ7W8KRcLz4TARkEgIsFT7BAE	region	TH	싱부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJf4_9W29z4jARYEgMRTeSAQE	region	TH	아유타야	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJFcCwpUQZFjER0ElgE0G1AgE	region	TH	암낫짜른	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJe5QwaqIP4jARd94r8cW6_wg	region	TH	앙통	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJidGTeaEtFjERl7oyVRt8T1Y	region	TH	야소톤	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ7e_r-zB0szER5eLe4IG_xf8	region	TH	얄라	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJhUO3g153IzEROAErH0LKwjY	region	TH	우돈타니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJnaS9Gk-r2DAR0EqK-sVGAwE	region	TH	우따라딧	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJzfzghbQuFDERx0XQjV54hjc	region	TH	우본랏차타니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJrXXdW3g84TARsH4qR-18t3Y	region	TH	우타이타니	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJQ3JU7At2AzERgRfOeSBD2Mc	region	TH	짠타부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJIRWw6IqY4TARoEgIsFT7BAE	region	TH	차이낫	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJXdNCK201HzERB-qIxull0wo	region	TH	차이야품	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJSwiDq83dHDERliGiGrQ_H7g	region	TH	차층사오	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJPxDrgxewAjERH_3dUV-RDik	region	TH	촌부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJ1VjorI4FVjAR4Ew2LLwjAgE	region	TH	춤폰	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJS-onCWcG1zARHqY6uRHYazg	region	TH	치앙라이	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJQXiZwsjM0DAR1AMlknbhaWo	region	TH	치앙마이	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJg8oWN29tIjERAEreyM9pBAE	region	TH	콘깬	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJGzA39CAh2DARjGrJ9iFLWhk	region	TH	파야오	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJrQxx1gFwTTARUE02LLwjAgE	region	TH	파탈룽	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJB1p6qg4BUTARe8l0q0Lig6c	region	TH	팡응아	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJI8uaQ0zq_DARQEw2LLwjAgE	region	TH	펫차부리	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJWYy2wcMnIDERp4HHBBHdZkQ	region	TH	펫차분	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJT1JixOIxUDARIbo9BoWayuk	region	TH	푸껫	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJIYV-mWLh2DAR4EqK-sVGAwE	region	TH	프래	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJQ7PzA3_i3zARoEsIsFT7BAE	region	TH	피찟	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJoej0TmB43zARkEsIsFT7BAE	region	TH	핏사눌록	ChIJsU1CR_eNTTARAuhXB4gs154
+ChIJzbO8enN2sTgRtYgZT4QxwyU	country	TJ	타지키스탄	
+ChIJhyDtakFSwDgRr4eMdSgl_2I	region	TJ	고르노바다흐샨 자치	ChIJzbO8enN2sTgRtYgZT4QxwyU
+ChIJgUr_0opdtDgR-m0960llG_0	region	TJ	공화국 직할구	ChIJzbO8enN2sTgRtYgZT4QxwyU
+ChIJGW0YSGbRtTgRjqhyOqVSCb0	region	TJ	두샨베	ChIJzbO8enN2sTgRtYgZT4QxwyU
+ChIJpbCSOGI2yDgRmsCy4JYSptE	region	TJ	하틀론	ChIJzbO8enN2sTgRtYgZT4QxwyU
+ChIJU4p5pmR8sDgR0JdGbXBxSus	region	TJ	후잔트	ChIJzbO8enN2sTgRtYgZT4QxwyU
+ChIJ9x14s6omUnARN5vbbUZicI8	country	TK	토켈라우	
+ChIJKaHkhgnl_SwRPFvoh4PG5QM	country	TL	동티모르	
+ChIJFzg5OlDkAS0RbbOQh3bj3Pc	region	TL	딜리 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJY1RPV8px_SwREEkzR913Dug	region	TL	라우텡 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJF5vS04bWAS0RK-ec5pEXuzw	region	TL	리키사 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJtWYYs9Hh_SwRZiGwRM424C0	region	TL	마나투투 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJryemO2Vz_iwRzbmb_1Ohx3o	region	TL	마누파이 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJVTF-H_J1Ai0Rqrman0r9mB8	region	TL	바우카우 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJ4fkrPAQ1_iwRtbuMNUMGdjQ	region	TL	보보나루 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJx1mbunfD_SwRd5_xsX66rTU	region	TL	비케크 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJIaJEyZxq_iwRo4OeIdQJEBg	region	TL	아이나루 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJ677m0ZYe_iwR-y638VDeOXk	region	TL	아일레우 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJcys2dJcv_iwRoCCs_gEjfMk	region	TL	에르메라 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJ_WsL_zZxVSwRgjpXixnM3dU	region	TL	오에쿠시 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJ05oz5G9U_iwRGbg_D9WZjOs	region	TL	코바리마 현	ChIJKaHkhgnl_SwRPFvoh4PG5QM
+ChIJy2y8dFXLZT8RkaRpQWuC3X4	country	TM	투르크메니스탄	
+ChIJeSEwf20D2UERbIbWneItyOE	region	TM	다쇼구즈	ChIJy2y8dFXLZT8RkaRpQWuC3X4
+ChIJ-z2ejiPgRD8R8ynVfO4H4gs	region	TM	레바프	ChIJy2y8dFXLZT8RkaRpQWuC3X4
+ChIJU2wq4x_jQD8R8rNbeconUSI	region	TM	마리	ChIJy2y8dFXLZT8RkaRpQWuC3X4
+ChIJaeolWIv_KkARdJtx7a_WlxM	region	TM	발칸	ChIJy2y8dFXLZT8RkaRpQWuC3X4
+ChIJEX3vZloKZT8RLueEJqTQ7pU	region	TM	아할	ChIJy2y8dFXLZT8RkaRpQWuC3X4
+ChIJ4aQWg0SVVRIR75sBqjozhDo	country	TN	튀니지	
+ChIJEQ5bqupvVRIRAT7WCEFs62A	region	TN	가베스	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJOzRQ4i2W-BIRxOw_7Gh48Fg	region	TN	가프사	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJ18MDfSasAhMRX89mqCnclwM	region	TN	나뵐	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJGTsEULXQ_BIRyrC--GE46Cw	region	TN	마누바	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJt07s7ACQARMRLZvZ2KpYu1A	region	TN	마디아	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJu3O6UeSkqhMR76N0Rdaw-LY	region	TN	메드닌	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJH7ZpKuwPAhMR67LFsjPru8E	region	TN	모나스티르	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJk0nhr3-n_BIRfQORuyohbY8	region	TN	베자	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJxVMC_Oc4_RIR0lNLOfptHDY	region	TN	벤아루스	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJu_Hr_e8w4xIR-DSuB7AD5EM	region	TN	비제르테	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJ8RlFm9CL_RIRxguPuu0NJfw	region	TN	수스	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJG8BhBX_M_xIRywnWoQXBbo8	region	TN	스팍스	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJ6zh89NPY_hIRILEfMCay2n8	region	TN	시디부지드	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJf-E3h0pl_BIRzM8nb2sD-aI	region	TN	실리아나	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJzxv48O4E_RIRT55U-KshabA	region	TN	자구완	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJyy1EK18i-xIRJbIiXhpcGuY	region	TN	젠두바	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJO9NPd_0U-RIRP2XzBsF0UWk	region	TN	카세린	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJTc0a8QIp_BIRIg6us1d9qh4	region	TN	카이르완	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJDdKGgfCMVhIRDFvSSnnTkt4	region	TN	케빌리	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJLVBchjG9-xIRM3J3c2TPfdE	region	TN	케프	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJcQLZlotYUhIRgMT0JpDrO-o	region	TN	타타우인	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJ9VvFfi7qVxIRrW6i_9fijNw	region	TN	토죄르	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJQ_V-Xn8z_RIRsw3PcTi10kU	region	TN	튀니스	ChIJ4aQWg0SVVRIR75sBqjozhDo
+ChIJHdCfu0S2k3ERqeJexcrMbfM	country	TO	통가	
+ChIJ0Re2O7RKi3ERo8NEj5WqXek	region	TO	에우아섬	ChIJHdCfu0S2k3ERqeJexcrMbfM
+ChIJY03IqMS69HERwcdqADnAnfs	region	TO	통가타푸섬	ChIJHdCfu0S2k3ERqeJexcrMbfM
+ChIJo1b2aAATjXER0zSWnqcH7CA	region	TO	하파이 제도	ChIJHdCfu0S2k3ERqeJexcrMbfM
+ChIJcSZPllwVsBQRKl9iKtTb2UA	country	TR	튀르키예	
+ChIJe8jvhnAeLhURlcmNGgvZAMA	region	TR	가지안테프	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJAUqEeks7ZUARNfgJPHqSyK8	region	TR	귀뮈샤네	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJx4YKX09sY0ARB-EyCkss_GY	region	TR	기레순	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJFw1CMipjKhURR457eLLpFcs	region	TR	네브셰히르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJmTGnvr7CKRURIJLOpByfv2s	region	TR	니데	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJyUoz1lMhxxQRPutwm0_SDq4	region	TR	데니즐리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJYR7PBRwMnUAR6qre4eHaOv4	region	TR	뒤즈제	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJKYdkxsTtdEAR9PirLj3SNLE	region	TR	디야르바키르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJE9z2qBASZkARUaA4l5PWHH4	region	TR	리제	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ6eR21vE5uBQRd0B5rS2pwNc	region	TR	마니사	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJA0eeMsdhCkAR4rWVU2iQJO8	region	TR	마르딘	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ4_53PL02dkARwVpgH1F78LQ	region	TR	말라티아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJhWM7OJ9V2BQRxATNMu83S4w	region	TR	메르신	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJNTLe_x2DckARFcuJxccXCTo	region	TR	무슈	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJX51L60hlvhQRDbqxCzgXX2c	region	TR	물라	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJEcwyQb0Em0AR9uxxx6Fz398	region	TR	바르틴	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ2etqNV2Hb0AR1HG2D0T406E	region	TR	바이부르트	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJT292SzdHC0ARlJbust6-JJk	region	TR	바트만	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJn7Zt8JppEkARtnkeoEgO2QM	region	TR	반	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJH8v7UQmfsBQRGnQDTYgil0E	region	TR	발리케시르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJS5YnrBE_nUARrD5lYVDtAMo	region	TR	볼루	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJaRuHVRskwRQR8mOpq-8nR_4	region	TR	부르두르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJqSK43XuPtRQRzUZGtXCmLJI	region	TR	부르사	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJCThGO5I_DUARQ5IVg5F4Prs	region	TR	비틀리스	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJn9GQNw2JyxQR9CrRkKFAt_0	region	TR	빌레지크	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJDYfeHxktckARPYQuLhkXRG0	region	TR	빙괼	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJGxhSlha1zBQRAZKNx6UHqOs	region	TR	사카리아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ_UgA7uLNh0AR7uWvU3HeoSs	region	TR	삼순	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJoW1m1blxNBURpOstzQgB8eE	region	TR	샨리우르파	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJh6ciCVKNhUARXCW1s5P8-g4	region	TR	시노프	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJn5DuRChQCUARdVvXpDGfUtI	region	TR	시르나크	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJsz6fBVdneUARwi2Iuj7GQok	region	TR	시바스	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJwTvnL2BkDEARmBNbHJAWmbI	region	TR	시이르트	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJg21zJkCPKBURF3JZ9qjdVP4	region	TR	아다나	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ36Dytn4TMxURhHH05BhCdro	region	TR	아디야만	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ-epJl4wqaEARSH0h4AbGz84	region	TR	아르다한	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJK4nJE7ZkaEARuKTpRFj8lVE	region	TR	아르트빈	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJwYv6t9ODbEARFq48x8dFeVU	region	TR	아리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJYa1bkTECh0ARK8gVc9h_pqQ	region	TR	아마시아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ1S3GGXoruRQRHuK76NRF3GI	region	TR	아이든	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJl50XWstDzhQRHzukmhQi06s	region	TR	아피온카라히사르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJFVWc0hVx1hQR2zZTrApp7KA	region	TR	악사라이	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJs09LsqQrwBQRogQIK8fWlfI	region	TR	안탈리아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ2UbubYMC0xQRePrg-9apYgY	region	TR	앙카라	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJGz57GSnlyhQROSN5y9o_Za8	region	TR	얄로바	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ4-ghsqgGsxQR8pJnsFPeVsI	region	TR	에디르네	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJU49FnZ9fbkAR_1QX2Gx7vXQ	region	TR	에르주룸	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJO_svv9QMcEARPhJNXbX7UqI	region	TR	에르진잔	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJF44c-PoVzBQRTydTJ7V7mtg	region	TR	에스키셰히르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJO7lorzy4dkARwk9iPOL2dZA	region	TR	엘라지	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJU_Hbfb-7YkARKa90O2R5Br8	region	TR	오르두	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJyTldUJXFLhURKeFMs6kFb2I	region	TR	오스마니예	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ76eISbrBf0ARaIOsNQ1HAa0	region	TR	요즈가트	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJMZ2vjFDSxxQRnmCMoOW4Me4	region	TR	우샤크	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJSa3orsoga0ARyAXbHBICG2I	region	TR	이디르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJexVgWlG2yhQR6B1akfSarCI	region	TR	이스탄불	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJYTRep910xRQRe-9DhYT5cV0	region	TR	이스파르타	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ-WH1ACuduRQR49dv6TmTrs4	region	TR	이즈미르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJrWWezm98nEAR6CIbevCrcOo	region	TR	종굴다크	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJq7A1iKJHsBQRVemXvUVtCwQ	region	TR	차나칼레	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJt-4y3u27g0ARg16uGIOHKXk	region	TR	창키리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJt6TjDx8ygUAR8ocO2zlxu-o	region	TR	초룸	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJgWqEb6eN2RQR7q0O1zDQEnQ	region	TR	카라만	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ9aHuY_6XLRURzU1HAd0mSF8	region	TR	카라만마라슈	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJNSlfa3irnEARuG2RWxfPShM	region	TR	카라뷔크	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJm0ygH9SDaUARlmwDpJ9iD2o	region	TR	카르스	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJvTmZLWTlhEARYG2X6Q3ueQs	region	TR	카스타모누	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJhTFnBh4SKxUR4I2VbK5eQKE	region	TR	카이세리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJSyNSQaWF0BQRMSzEJc1PH_g	region	TR	코니아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJQ8zKb5QgyxQRWdhW642zLKg	region	TR	코자엘리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJcd7mch4DyRQR2MtOz3EXbg8	region	TR	퀴타히아	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJexi3M48W1RQRUbA0k_cbDeA	region	TR	키르셰히르	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ57rwhkekoEARgtVBbodBgTM	region	TR	키르클라렐리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJBaMJMPzPgUARrxdupjpaXkE	region	TR	키리칼레	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJ8V_pAqItLhURXSDvKsOLWFo	region	TR	킬리스	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJhZSct9OOtBQR9hzqRco7nrg	region	TR	테키르다	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJNSbWuRpxfUARt3LfBCDRUS8	region	TR	토카트	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJv6XzcQpMcEARJazqqEJnpRA	region	TR	툰젤리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJmy8sJTg8ZEAR0GgT1o_iZKU	region	TR	트라브존	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJPxrSRlkAD0ARfKDv0KurOxE	region	TR	하카리	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJK2XOdBfzJRUR0x4NBmIp45s	region	TR	하타이	ChIJcSZPllwVsBQRKl9iKtTb2UA
+ChIJxbZQY5cHNowRJ_E5xlUoCP8	country	TT	트리니다드 토바고	
+ChIJ0_IB_sQKNowRxbeJS7qHfb8	region	TT	디에고마틴 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJZz5rzCRtSowR7XcEkDxKndw	region	TT	리오클라로마야로 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJZSsMV94GNowRDyjDpygJi_A	region	TT	산후안라벤틸 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJVz7jkLzzSYwR0bMm9U3O23g	region	TT	상그레그란데 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJh7LAtvuMNYwRFJUVkENiEVE	region	TT	샌퍼넌도	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJCVVEcXKQNYwRUv1RLIB3rb4	region	TT	시파리아 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJP8S9knn_SYwRbQQBxghEEOA	region	TT	아리마	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJzWvePmj5NYwRm2KaRnepLBE	region	TT	차과나스	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJHz8XdNv3NYwRtP7y_sR2rH4	region	TT	쿠바타바키테탈파로 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJIYq_LoRUSIwR47KMMwO_2ok	region	TT	토바고섬	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJeb7I6z_-SYwRJGszXjcSb3U	region	TT	투나푸나피아르코 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJAYtIHVyPNYwRFQBB2w4nbcY	region	TT	페날데베 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJORia-ReYNYwR7VgC0q7wSUc	region	TT	포인트포르틴	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJQXaelBIINowROnwXa-il7JY	region	TT	포트오브스페인	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJWwJ1zSGKNYwR-bnslRLCHig	region	TT	프린세스타운 지역	ChIJxbZQY5cHNowRJ_E5xlUoCP8
+ChIJTaCxWbmcwW8RLhIHB2hUZ48	country	TV	투발루	
+ChIJL1cHXAbzbjQRaVScvwTwEec	country	TW	대만	
+ChIJG3R6elFDbjQRNypzVEqiJkg	region	TW	가오슝시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJrUldGqrWaDQR2vYXX6n7SBM	region	TW	난터우현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJk9NaC4pUaDQRG4hgT-5vqMw	region	TW	먀오리현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJX2S2sDhVXTQRwO0gZvoNqVo	region	TW	신베이시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJ9-datXdKaDQR-x-h4mLoTF4	region	TW	신주시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJ1U9noSxBaDQRyR8fDl8UYUA	region	TW	신주현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJQfPHcye6bjQRlSrRA3zE5Ho	region	TW	윈린현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJWy8jaz3gZzQRrAfTE55Su88	region	TW	이란현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJdQADvTGUbjQRbmls8YZnZjA	region	TW	자이시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJUaq7v1frbjQRNXYqVp3u5Zc	region	TW	자이현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJdRR5tR5JaTQRJ380ulhL6NY	region	TW	장화현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJlXSDuP1NXTQRaGXyRapr954	region	TW	지룽시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJP4bazg49aDQRakg6WFJP5FQ	region	TW	타오위안시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJE_4_lcx8bjQRTnbcpapMf9Q	region	TW	타이난시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJAQQqpdK4bzQR__KzdeRxaM8	region	TW	타이둥현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJi73bYWusQjQRgqQGXK260bw	region	TW	타이베이시	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJ7yJ5-d8XaTQRf0SmfuQ-Uoc	region	TW	타이중 시티	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJgSJ04U7ZcTQRVYOms5RRIe0	region	TW	핑둥현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJAxIodMGzaDQRcx386sY33lo	region	TW	화롄현	ChIJL1cHXAbzbjQRaVScvwTwEec
+ChIJEaFpSDFRSxgRMMTBSzEXWog	country	TZ	탄자니아	
+ChIJMW_y7KiNyBkR0kCKSRI-g48	region	TZ	게이타	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJFTcW2xsu_hgRq5rxdKYoSDw	region	TZ	느좀베	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJAdytM3ZJXBgRJbvL4QJNT2g	region	TZ	다르에스살람	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJmTQni0KQTRgRvxbk4f4cxeQ	region	TZ	도도마	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJKTdmx_BA-xgRbqdkcJhTSjM	region	TZ	루부마	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJ10bhYWdppRkRSvW3LLmO-cQ	region	TZ	루콰	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJJWQoCjvc8hgRk-o2yQTMzYQ	region	TZ	린디	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJQRndy4ocNxgRBr5MhoQ5mpA	region	TZ	마냐라	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJFxN3JV4X0hkRi6G8DS6B5UU	region	TZ	마라	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJ2RGBgXF1VxgR7WWIkGObZmI	region	TZ	모로고로	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJB6_ZcUg_qhkROsljDneqkKU	region	TZ	므베야	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJOXOqJ8phzhkR-V7yRSNIthw	region	TZ	므완자	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJh2tgYShFjRgR9iOJFZ1KiI4	region	TZ	므트와라	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJyd5fAFTCyxkRGKDjqIYkY18	region	TZ	시니앙가	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJszEklvhUyxkRe8D8-iloFOs	region	TZ	시미유	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJyV2IyiAqTRgRULt2ScfTO9A	region	TZ	싱기다	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJAXA6kENnMRgRU0ESZivtD9c	region	TZ	아루샤	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJa1h2r4A9VBgReIwtX23PdcY	region	TZ	이링가	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJQT0dOfPQXBgRzffIXg9Ni3Q	region	TZ	잔지바르 도시·서부	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJmYjZ-UTUQhgRWN0lTIHa4V8	region	TZ	잔지바르 북부	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJH8CxkWPfXBgREIik_fIrjcU	region	TZ	잔지바르 중부·남부	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJFV7wwBYexRkRyfw7gpTnVEM	region	TZ	카게라	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJ5wD5JdLJuhkRP5avsr38dm4	region	TZ	카타비	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJcanY8kvbuBkR89YN-OJ2-Ow	region	TZ	키고마	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJTwPS81dqOBgRjZfI59mwNnA	region	TZ	킬리만자로	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJkbIfw3fXQxgRucp3bOjRQV4	region	TZ	탕가	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJM1sHjv5AQhgRb3JryGuyvDY	region	TZ	펨바 남부	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJ905G_dMbQhgRe3oDDzOzwsk	region	TZ	펨바 북부	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJTYgfpn6RXBgRa9OdjCjBx6k	region	TZ	프와니	ChIJEaFpSDFRSxgRMMTBSzEXWog
+ChIJjw5wVMHZ0UAREED2iIQGAQA	country	UA	우크라이나	
+ChIJe9U9ohib30ARJEyiBAomT7o	region	UA	도네츠크	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJoevoYl_c20ARlxgBvjfDzlk	region	UA	드니프로페트로우스크	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJ8zUQQaAY4EARuDtkU2fs3IQ	region	UA	루한스크	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJb5xjPmndOkcRYj26h4iMDWM	region	UA	리비우	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJERyljUNML0cRIED2iIQGAQE	region	UA	리우네	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJydRVsbqaxUARLq1R8Q3RgpM	region	UA	미콜라이우	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJBYI5hgM0JEcRQED2iIQGAQE	region	UA	볼린	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJiy6tDP5UzUARsED2iIQGAQE	region	UA	빈니차	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJYaRz_CACKUER0KUajIxyN1A	region	UA	수미	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJaRSOmoExxkARxdd-tWjwax8	region	UA	오데사	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJHTiwNGzBMEcRn1rIHA4suJc	region	UA	이바노프란키우스크	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJDQKKqwsTOUcRLtC2-ZaZ5Fk	region	UA	자카르파탸	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJ0U8jLBVn3EARjGp5k7-Oh-E	region	UA	자포리자	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJC9KIyxTxK0cRoED2iIQGAQE	region	UA	지토미르	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJH2F-TOwINEcR3I8UhwBnFyw	region	UA	체르니우치	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJT7SGL2DAKkERMEH2iIQGAQE	region	UA	체르니히우	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJg26lOnZL0UARiu-AtokbRyg	region	UA	체르카시	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJ_Y7vgK9C0EARlBkNFDXFp9g	region	UA	키로보흐라드	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJ94pF_F3O1EARB10ge68K4KY	region	UA	키예프	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJBUVa4U7P1EARBBiQlxMdJV8	region	UA	키예프	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJZdKe1ltLMEcRUED2iIQGAQE	region	UA	테르노필	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJ5cdqFjh110ARcEH2iIQGAQE	region	UA	폴타바	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJAfZeLutYJ0ERoEH2iIQGAQE	region	UA	하르키우	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJh1TvTkORw0ARQEH2iIQGAQE	region	UA	헤르손	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJtbpfwCz5LUcRkED2iIQGAQE	region	UA	흐멜니츠키	ChIJjw5wVMHZ0UAREED2iIQGAQA
+ChIJRfmZZJ-mcRcRSUUBQ85VQYc	country	UG	우간다	
+ChIJFaABn_1eexcR6Pzd1PaaoY4	region	UG	라카이 구	ChIJRfmZZJ-mcRcRSUUBQ85VQYc
+ChIJ_RDv8xv-fhcRaytFkgY3Nfk	region	UG	마유게 구	ChIJRfmZZJ-mcRcRSUUBQ85VQYc
+ChIJx6gYaiIEYxcRS89Xb7RJk2Y	region	UG	은퉁가모 구	ChIJRfmZZJ-mcRcRSUUBQ85VQYc
+ChIJPRW4-QsJbRcRDoHeQJxspw4	region	UG	카봉 구	ChIJRfmZZJ-mcRcRSUUBQ85VQYc
+ChIJBQ-2twOlemQREDZxw68t4QQ	country	UM	미국령 해외 제도	
+ChIJCzYy5IS16lQRQrfeQ5K5Oxw	country	US	미국	
+ChIJcbTe-KEKmYARs5X8qooDR88	region	US	네바다	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ7fwMtciNk4cRxArzDwyQJ6E	region	US	네브래스카	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJY-nYVxKD11IRyc9egzmahA0	region	US	노스다코타	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJgRo4_MQfVIgRGa4i6fUwP60	region	US	노스캐롤라이나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJqVKY50NQGIcRup41Yxpuv0Y	region	US	뉴멕시코	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJqaUj8fBLzEwRZ5UY3sHGz90	region	US	뉴욕	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJn0AAnpX7wIkRjW0_-Ad70iw	region	US	뉴저지	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ66bAnUtEs0wR64CmJa8CyNc	region	US	뉴햄프셔	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJO9YMTXYFx4kReOgEjBItHZQ	region	US	델라웨어	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJD9cOYhQ15IkR5wbB57wYTh4	region	US	로드아일랜드	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJZYIRslSkIIYRA0flgTL3Vck	region	US	루이지애나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ_b9z6W1l44kRHA2DVTbQxkU	region	US	매사추세츠	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ35Dx6etNtokRsfZVdmU3r_I	region	US	메릴랜드	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ1YpTHd4dsEwR0KggZ2_MedY	region	US	메인	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ04p7LZwrQVMRGGwqz1jWcfU	region	US	몬태나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJmwt4YJpbWE0RD6L-EJvJogI	region	US	미네소타	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJEQTKxz2qTE0Rs8liellI3Zc	region	US	미시간	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJGdRK5OQyKIYR2qbc6X8XDWI	region	US	미시시피	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJfeMiSNXmwIcRcr1mBFnEW7U	region	US	미주리	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ_87aSGzctEwRtGtUNnSJTSY	region	US	버몬트	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJzbK8vXDWTIgRlaZGt0lBTsA	region	US	버지니아	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJpTjphS1DfYcRt6SGMSnW8Ac	region	US	사우스다코타	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ49ExeWml-IgRnhcF9TKh_7k	region	US	사우스캐롤라이나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ6Znkhaj_WFMRWIf3FQUwa9A	region	US	아이다호	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJGWD48W9e7ocR2VnHV0pj78Y	region	US	아이오와	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJYSc_dD-e0ocR0NLf_z5pBaQ	region	US	아칸소	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJG8CuwJzfAFQRNduKqSde27w	region	US	알래스카	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJaxhMy-sIK4cRcc3Bf7EnOUI	region	US	애리조나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJdf5LHzR_hogR6czIUzU0VV4	region	US	앨라배마	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJVWqfm3xuk1QRdrgLettlTH0	region	US	오리건	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJnU-ssRE5rIcRSOoKQDPPHF0	region	US	오클라호마	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJwY5NtXrpNogRFtmfnDlkzeU	region	US	오하이오	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJaS7hSDTiXocRLzh90nkisCY	region	US	와이오밍	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJ-bDD5__lhVQRuvNfbGh4QpQ	region	US	워싱턴	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJW-T2Wt7Gt4kRmKFUAsCO4tY	region	US	워싱턴 D.C.	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJRQnL1KVUSogRQzrN3mjHALs	region	US	웨스트버지니아	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJr-OEkw_0qFIR1kmG-LjV1fI	region	US	위스콘신	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJzfkTj8drTIcRP0bXbKVK370	region	US	유타	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJHRv42bxQa4gRcuwyy84vEH4	region	US	인디애나	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJGSZubzgtC4gRVlkRZFCCFX8	region	US	일리노이	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJV4FfHcU28YgR5xBP7BC8hGY	region	US	조지아	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJawF8cXEXo4cRXwk-S6m0wmg	region	US	캔자스	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJPV4oX_65j4ARVW8IJ6IJUYs	region	US	캘리포니아	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJyVMZi0xzQogR_N_MxU5vH3c	region	US	켄터키	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJpVER8hFT5okR5XBhBVttmq4	region	US	코네티컷	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJt1YYm3QUQIcR_6eQSTGDVMc	region	US	콜로라도	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJA8-XniNLYYgRVpGBpcEgPgM	region	US	테네시	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJSTKCCzZwQIYRPN4IGI8c6xY	region	US	텍사스	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJieUyHiaALYgRPbQiUEchRsI	region	US	펜실베이니아	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJvypWkWV2wYgR0E7HW9MTLvc	region	US	플로리다	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJBeB5Twbb_3sRKIbMdNKCd0s	region	US	하와이	ChIJCzYy5IS16lQRQrfeQ5K5Oxw
+ChIJCd5f-zoHdZURSlIWYGGWVUo	country	UY	우루과이	
+ChIJd-vjFK7BppURqzdD1Y2Rcgk	region	UY	두라스노	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJZxOLmie6CpURAktzUL_v_NU	region	UY	라바예하	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJffMb7ZqmDJUR8G5RiV1Y84c	region	UY	로차	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJGX5yn_ebB5URVDinSCrYVXc	region	UY	리베라	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJYTYkGrhNpZURyHdFlNFmd6Q	region	UY	리오네그로	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJmy_r7joHdZURKAxEmlmmpH0	region	UY	말도나도	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJ0_c7xv-An5URZKZVcui9b2g	region	UY	몬테비데오	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJR-EJTpdwoZURIYEwIBJtHwU	region	UY	산호세	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJqYIp4ifdrZURPwLSqN75meQ	region	UY	살토	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJ1ajbONsmCZURfaNP1AXV6MI	region	UY	세로라르고	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJg08GaQ_8pJUR2YV-JSBJj2E	region	UY	소리아노	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJAQrGD-ALq5URGiJ4JwEwfHg	region	UY	아르티가스	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJsfhxHBCSn5URykFCIfGFQno	region	UY	카넬로네스	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJOXYdHPazpJURFB8kenSpdbA	region	UY	콜로니아	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJtTam1oD2B5URXQz07SpL7h4	region	UY	타쿠아렘보	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJbW656ReYCZURkgxYn9LpVLA	region	UY	트레인타이트레스	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJ4SVCmDger5URu49wLO-7UNM	region	UY	파이산두	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJC1-BgIqgppUR8Aa40TGLxFY	region	UY	플로레스	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJ_2f_hbzAoJURzlkiVuDLtGM	region	UY	플로리다	ChIJCd5f-zoHdZURSlIWYGGWVUo
+ChIJsXbWpSCLrjgRIB6Efq1tCso	country	UZ	우즈베키스탄	
+ChIJMUK15QjHpDgRRN_isGvNcU4	region	UZ	나망간	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJAZVhMHAAWD8R-Be8-Pgil04	region	UZ	나보이	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJ1TyZZQ4GUD8RFzfNesesVH0	region	UZ	부하라	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJdWWtBSEZTT8RpmrZAu7q1j0	region	UZ	사마르칸트	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJwyP6yw8RtTgRGOd8xLu-lbA	region	UZ	수르한다리야	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJqawR91jqsjgR3_SghGyRjeE	region	UZ	시르다리야	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJcfXJLJyTvDgRyFRmt8frd_Y	region	UZ	안디잔	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJZZLohoi26UERWuUa5fDK8cc	region	UZ	카라칼파크스탄 공화국	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJT3jzPnMPTD8R57BARkd3ia0	region	UZ	카슈카다리야	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJTc7yc6q8rzgRZ_PiE-ma8Vc	region	UZ	타슈켄트	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJk1BMkb-KrjgRVNMnB0d5NC0	region	UZ	타슈켄트	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJ77qJf7883kERfnOigsRLhw4	region	UZ	호레즘	ChIJsXbWpSCLrjgRIB6Efq1tCso
+ChIJPS3UVwqJJRMRsH46sppPCQA	country	VA	바티칸 시국	
+ChIJuzU5nuKsQIwRsaHSjejT_TE	country	VC	세인트빈센트그레나딘	
+ChIJm4_MSFhZR4wRjWgdkVr-Efs	region	VC	그레나딘구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJjZ1dYnCtQIwR03fOBT6-arE	region	VC	샬럿구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJXeczwHyrQIwRsqNdUMEPSCc	region	VC	세인트데이비드구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJffxS6XhUR4wRx56mDulh7Is	region	VC	세인트앤드루구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJ3f0_T9RTR4wR_oHza_HFJtE	region	VC	세인트조지구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJS50yx65UR4wRlIO1B_gBb0Q	region	VC	세인트패트릭구	ChIJuzU5nuKsQIwRsaHSjejT_TE
+ChIJAdjLNstTKIwR003VfFjyoNw	country	VE	베네수엘라	
+ChIJsREEdiCqKowRe3mPgc0KeCY	region	VE	과리코	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJ8_5cWCqTMYwRwLHKACIvCDw	region	VE	누에바에스파르타	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJnZee-HzwNIwRAO5y_rOF_WY	region	VE	델타아마쿠로	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJcYY-eB1nh44R0sugz0kmKT8	region	VE	라라	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJBxaSgccOY44RqtDVKY7LBcw	region	VE	메리다	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJSWWNgLwSM4wRG9mrtoWYcdE	region	VE	모나가스	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJgUMkqIsMK4wRruFfecaymjY	region	VE	미란다	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJfShfU5xZKowROAYy9-02LZo	region	VE	바르가스	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJO6VlRcMJZY4RO1zxEMw7Ixg	region	VE	바리나스	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJTyc9aJBTto0RBlSa-c3ZGPw	region	VE	볼리바르	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJ88bP9r1YKowRr_Wj7uND9aQ	region	VE	수도 지구	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJBdvjB9KVM4wRFXWBu6_cBmo	region	VE	수크레	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJjfSyPOzSY44Rw2-PTQ5qD-s	region	VE	술리아	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJtVOanOOtKowRQU5W0bqJKNA	region	VE	아라과	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJNZWv1QL-440RBnp2AvBHL9o	region	VE	아마소나스	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJ508wg8Xzb44RPK4CvUlzIco	region	VE	아푸레	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJM1BfCVl4LYwRqGnJCv3XWhg	region	VE	안소아테기	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJ8yveugDGgI4RVnQjLTMKGtg	region	VE	야라쿠이	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJuZqeZLyOgo4RXOGksdoKg4U	region	VE	연방 속지	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJJ6ppsb9CgI4RvS5xt2Oz0VY	region	VE	카라보보	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJCS3HJpoWfo4RCY1AwtPwPNM	region	VE	코헤데스	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJxTueGdrVZY4R9eVsOAKmY_g	region	VE	타치라	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJseRGlN-1Yo4RVoczIeEy7r4	region	VE	트루히요	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJKeGb9zcMgY4Rv81uADR0t_U	region	VE	팔콘	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJB8nHCto4fI4Rn2I3gBIvTPk	region	VE	포르투게사	ChIJAdjLNstTKIwR003VfFjyoNw
+ChIJzVNkK5xzBYwRPTvsse5woG0	country	VG	영국령 버진아일랜드	
+ChIJJ0gnqZ1wBYwRqDcDU2Zo4eU	region	VG	브리티시 버진 아일랜즈	ChIJzVNkK5xzBYwRPTvsse5woG0
+ChIJuaza8mUQBYwRBRzFGx2JHfk	country	VI	미국령 버진아일랜드	
+ChIJ8Z9MDR7KGowRGaGJrQxBsZ8	region	VI	생 크루아	ChIJuaza8mUQBYwRBRzFGx2JHfk
+ChIJkT9y1mQaBYwRS1oz68RNXSs	region	VI	세인트 토마스	ChIJuaza8mUQBYwRBRzFGx2JHfk
+ChIJk6rTwDgSBYwR2qH2OlAVwVM	region	VI	세인트존구	ChIJuaza8mUQBYwRBRzFGx2JHfk
+ChIJXx5qc016FTERvmL-4smwO7A	country	VN	베트남	
+ChIJez-heqBJoTERs-aysVPn-a8	region	VN	까마우성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ52dYYbZcyjYRWFR2N_RyN2U	region	VN	까오방성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJzYJzkp9ioDERZ-wJEdljpHI	region	VN	껀터시	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJL4V4mtcBSzERaoal8PR5B-0	region	VN	꽝닌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJcwkWqew-aDERse05Mm6NoU0	region	VN	꽝응아이성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJKfEdqqvkQDERKE3VIOD6ceQ	region	VN	꽝찌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJwcgQb6twNjERLQwTPE5T5W0	region	VN	닌빈성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJEyolkscZQjERBn5yhkvL8B0	region	VN	다낭시	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJV3Ew99r3cTERFTOI2ZR2-Y4	region	VN	닥락성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJJepKuFLZdDERVRZuS_HmSuA	region	VN	동나이성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJHxIM1bNlCjERQG40rV7JoNw	region	VN	동탑성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ8_vR4A4fLTER9A7fYoWMcUg	region	VN	디엔비엔성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJMXJO1JFCCzERzWzchde8giQ	region	VN	떠이닌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ4R5JpfutNDERf3iEknEBVH8	region	VN	뚜옌꽝성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJBw5Mv4w7zTYRaJBG-7m2oiE	region	VN	라오까이성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJUbTROSwyLTERLjxIkWCRKeI	region	VN	라이쩌우성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJbyVFtz5UtTYRWm6Chdo0Pfo	region	VN	랑선성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJfdvzWSYTcTERbPVUX9_SWrs	region	VN	럼동성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJUXqvJl0KNTERcI9VxsAgWeU	region	VN	박닌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJE45EIbybCjERpXVcaT5qxlI	region	VN	빈롱성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ1R093JBZMjERezgPalpkLVg	region	VN	선라성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJjSriTooZCjERuojAUiywHNw	region	VN	안장성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJrR1aC2TOOTERGaUZ13y_YVw	region	VN	응에안성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJo4EvAoIfbDERDbVDgfa1Uow	region	VN	잘라이성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJldPcqIwbcDERzggjMicIwmk	region	VN	카인호아성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJd3qgchjENDERW0_vaRA3qVc	region	VN	타이응우옌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJmZJ2447GNjERT_urFvXeeAE	region	VN	타인호아성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ95BkcoecQTERtYTL98oPHKs	region	VN	트어티엔후에성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJ-zyQ3XmDNDERbmTIyOCN7DA	region	VN	푸토성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJKQqAE44ANTERDbkQYkF-mAI	region	VN	하노이	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJx8Pp7qEoODERaxB9uCZ7xxo	region	VN	하띤성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJJzcV2WViSjERPPfF4sM-Mpk	region	VN	하이퐁시	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJI9kl2-8udTERFHIryt1Uz0s	region	VN	호찌민시	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJXSYdMDWvNTERgtTWzxbqqac	region	VN	흥옌성	ChIJXx5qc016FTERvmL-4smwO7A
+ChIJE2CSyF5giW4RaibQvs85gzQ	country	VU	바누아투	
+ChIJi3-tpNSz9G4REzpB1FuzxG0	region	VU	말람파	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJGw36omf68m4R8xy1Pm9aeRw	region	VU	산마	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJT2lhbkN7iW4R4v5Pmf3Ixgs	region	VU	셰파	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJ_QkmwrZFfW4RfqfOANg2aYg	region	VU	타페아	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJcX0yTIA-8W4RHXXYrZ7E9ls	region	VU	토르바	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJnW2t8-i59G4R3ewTZcSumKI	region	VU	페나마	ChIJE2CSyF5giW4RaibQvs85gzQ
+ChIJPUsabgaxyHERGwrSj-wYyRY	country	WF	왈리스-푸투나 제도	
+ChIJP__XXPv_2nER3PhmfM3DrEQ	region	WF	시가베	ChIJPUsabgaxyHERGwrSj-wYyRY
+ChIJi34FvSf-2nERpSfMTHXZTHM	region	WF	알로	ChIJPUsabgaxyHERGwrSj-wYyRY
+ChIJicjjCkyyyHERvbgh5-MEZSY	region	WF	우베아	ChIJPUsabgaxyHERGwrSj-wYyRY
+ChIJAxDsZKMTpXERcnhhdJYMh6Y	country	WS	사모아	
+ChIJpbCtBiYXpXERkKm76B6JoHg	region	WS	가가에마우가 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJL_iDM-ijunERY-SX0ullVAE	region	WS	가가이포마우가 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJT1Ts-EKbunERycPp5C5Lnt8	region	WS	바이시가노 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJfwQmFWiXunERFyiShiPx2ow	region	WS	사투파이테아 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJBwcUALs7pXERKipmbTDSQSE	region	WS	아아나 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJ2XExzSwGpXER-TYZOwvJCFk	region	WS	아투아 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJpyt3vtSzunER_yZfrfZ1sDQ	region	WS	파아살렐레아가 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJO54JOha6unERR0H3NTKmqHI	region	WS	팔라울리 구	ChIJAxDsZKMTpXERcnhhdJYMh6Y
+ChIJX7w0fKzbAxYRrneufjcp8ZI	country	YE	예멘	
+ChIJp2NIoL3fAhYRt14oeY4kQfI	region	YE	다마르	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ4YSBGnFqHRYR_kMOQx8zh0E	region	YE	달리	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ5XQndt2gBBYRB2BYiM27q8A	region	YE	라이마	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJiQlh0AgxHBYRaqaAdA-Nl8Y	region	YE	라히즈	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJM33V63xD2T0RJvPUnkrYdRQ	region	YE	마라	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJzaIOAHQp_z0RLGIcljVYaaQ	region	YE	마리브	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJM9OVDV1tBBYR6DrMYXVGSso	region	YE	마위트	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJy1E_wiUx-D0Rt2IXcP01q-I	region	YE	바이다	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ-a6m5EDSAxYRcWSz_r7X_gg	region	YE	사나	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ9YDtVsjZAxYRBwTHRL52HLs	region	YE	사나	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJs2Odycxv_hURR0zQ4krHJrc	region	YE	사다	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJKcI7THUA8D0RxesRodVF8L8	region	YE	샤브와	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJC_dB4JI_HhYR6LLj53OyVNE	region	YE	아덴	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJj90ExWwu8T0RQOiisXNXJT4	region	YE	아브얀	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ3V1FFBOqBhYRMXIJ-Lrpgs4	region	YE	암란	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJOX_IuC-xHBYRoD_r7sKZBoM	region	YE	이브	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJbwDFneKBAD4RTSsBjG2K_7Q	region	YE	자우프	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJ23jeyUACHBYRewkoLW15ysU	region	YE	타이즈	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJg1dU1eM94T0RF-1wQSEG-O8	region	YE	하드라마우트	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJzYnlvCxVBhYRT2ypNSyI2Q4	region	YE	하자	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJO82SM9klBRYRZLJopjSNh3M	region	YE	호데이다	ChIJX7w0fKzbAxYRrneufjcp8ZI
+ChIJu43y3DMOCiIRSyr-lWcXMv8	country	YT	마요트	
+ChIJr8iv5RMVCiIRnTRTQj4n3i0	region	YT	마요트	ChIJu43y3DMOCiIRSyr-lWcXMv8
+ChIJURLu2YmmNBwRoOikHwxjXeg	country	ZA	남아프리카	
+ChIJbUtwf_UhJBwRkEyPkNb4AAM	region	ZA	노던케이프	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJ612A6EIKmB4R_5BkMf6qLUc	region	ZA	노스웨스트	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJwTDNNhTJxh4RStzIZh49iWI	region	ZA	림포포	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJ841peohdzB0Ri6I2IY95juk	region	ZA	웨스턴케이프	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJPSAvTvpg6h4RhGvk9A3foGQ	region	ZA	음푸말랑가	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJu5znKjRWYh4RkqxyqdKUajo	region	ZA	이스턴케이프	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJVQ7iWQ4Q8R4Rjdnka6d4YYI	region	ZA	콰줄루나탈	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJGRTWM2HFjx4RRwqiTVWK9e0	region	ZA	프리스테이트	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJn3cRVJUSlR4R4jhUy8fnnm0	region	ZA	하우텡	ChIJURLu2YmmNBwRoOikHwxjXeg
+ChIJcQv8_KX0QBkRRT5Yfqz5n_E	country	ZM	잠비아	
+ChIJ3Twm3YuVRhkRtGXyia8C878	region	ZM	남부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJZeUdcOHrGBkRreUD5bPm1nk	region	ZM	동부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJcQv8_KX0QBkR6Mh424dx5LA	region	ZM	루사카	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJqT3dFvbEoRkRnhYHoai6NbQ	region	ZM	루아풀라	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJFyavjSVrEBkRjq-1Z-eQGYg	region	ZM	무칭가	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJCSawLB3GCBkRU02vV1iiP34	region	ZM	북부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJFd4FqkdDZBkRM1MvApyhKpc	region	ZM	북서부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJjzUdTGDzWBkRAfGrqvLUL0U	region	ZM	서부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJs1K-ztu6ahkRVyuYZObuUF0	region	ZM	중부	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJX3g3Y_-AaxkRlb9vqQyicNc	region	ZM	코퍼벨트	ChIJcQv8_KX0QBkRRT5Yfqz5n_E
+ChIJYXGxBuekMRkR7r_LxV84wKE	country	ZW	짐바브웨	
+ChIJx_1lHvpNtB4Rn3BAg5MlrOo	region	ZW	남마타벨랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJMzJ9iEQeLhkRjvW2scDHyX4	region	ZW	동마쇼날랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJ559gB2rqLBkRQ9w3bsOdErA	region	ZW	마니칼랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJn5rv5NzgzB4RxBMZpFYNj8g	region	ZW	마스빙고	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJb7hyxL5kyx4Ru9ER3JioNRc	region	ZW	미들랜즈	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJ8cHnEghUtR4RGyIkP-0vunI	region	ZW	북마타벨랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJ_UDt82tStR4ROQRcqF945uc	region	ZW	불라와요	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJYf9BksKkNhkRAluslZxwQ7g	region	ZW	서마쇼날랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJPa8u1C17JRkRvx53jAaxlgE	region	ZW	중앙마쇼날랜드	ChIJYXGxBuekMRkR7r_LxV84wKE
+ChIJfRomRiGlMRkRopbpfy-4H5w	region	ZW	하라레	ChIJYXGxBuekMRkR7r_LxV84wKE
+`;
+
+export const REGION_ROWS: readonly RegionRow[] = DATA.trim()
+  .split("\n")
+  .map((line) => {
+    const [id, kind, countryCode, name, parentId] = line.split("\t");
+    return [id, kind as RegionKind, countryCode, name, parentId || null];
+  });

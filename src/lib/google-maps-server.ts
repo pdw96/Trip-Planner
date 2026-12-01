@@ -6,12 +6,19 @@ import {
   type TransitSummary,
   type WalkSummary,
 } from "@/lib/leg-display";
+import {
+  EMPTY_REGION_IDS,
+  type FetchedRegion,
+  pickRegionIds,
+} from "@/lib/region-ids";
+import { regionIsMetroCounty } from "@/lib/region-lookup";
 
-// Google Places API (New) Place Details 와 Routes API computeRoutes 호출.
+// Google Places API (New) Place Details, Routes API computeRoutes, Geocoding API v4 역지오코딩 호출.
 // 서버 키는 머리글로만 보내고, 로그에는 태그·동작·HTTP 상태·Google 의 error.status 만 남긴다.
 
 const PLACES_URL = "https://places.googleapis.com/v1/places";
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const GEOCODE_URL = "https://geocode.googleapis.com/v4/geocode/location";
 const TIMEOUT_MS = 5000;
 
 const TRANSIT_FIELD_MASK = [
@@ -43,7 +50,7 @@ function errorStatus(body: unknown): string | null {
 }
 
 async function call(
-  tag: "places" | "routes",
+  tag: "places" | "routes" | "geocoding",
   operation: string,
   key: string,
   url: string,
@@ -164,6 +171,35 @@ export async function fetchPlaceRegion(
   const timeZone =
     isRecord(tz) && typeof tz.id === "string" && tz.id !== "" ? tz.id : null;
   return { countryCode, timeZone };
+}
+
+// 좌표가 속한 나라·도·시군의 Google 지역 Place ID(#133). 이름·주소는 받지 않는다(필드 마스크 placeId·types).
+// 어떤 실패든 checked=false(일시적 실패)로 돌려 장소 저장은 계속하고, 지도 칸 로더가 나중에 다시 묻는다.
+export async function fetchRegionIds(coords: LatLng): Promise<FetchedRegion> {
+  const failed: FetchedRegion = { ids: EMPTY_REGION_IDS, checked: false };
+  const key = serverKey();
+  if (!key) return failed;
+  const url = `${GEOCODE_URL}?${new URLSearchParams({
+    "location.latitude": String(coords.lat),
+    "location.longitude": String(coords.lng),
+  })}`;
+  const ask = () =>
+    call("geocoding", "region", key, url, "results.placeId,results.types", {
+      method: "GET",
+    });
+  let res = await ask();
+  // 분당 한도에 순간적으로 걸리면(429) 잠깐 쉬고 한 번만 다시 묻는다.
+  if (res && !res.ok && res.status === 429) {
+    await new Promise((r) => setTimeout(r, 800));
+    res = await ask();
+  }
+  if (!res?.ok) return failed;
+  const picked = pickRegionIds(res.body, regionIsMetroCounty);
+  if (!picked.ok) {
+    console.error("[geocoding] region: 응답 형식 오류");
+    return failed;
+  }
+  return { ids: picked.ids, checked: true };
 }
 
 function waypoint(p: LatLng) {

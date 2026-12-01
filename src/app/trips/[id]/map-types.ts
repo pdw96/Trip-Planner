@@ -14,6 +14,7 @@ import {
   PLACE_CATEGORIES,
   type PlaceCategory,
 } from "@/lib/place-input";
+import type { RegionIds } from "@/lib/region-ids";
 
 export type PanelPlace = {
   id: string;
@@ -26,6 +27,9 @@ export type PanelPlace = {
   lng: number | null;
   // 이 장소가 이어진 일정의 N일차 번호들(오름차순, 중복 없음).
   scheduleDays: number[];
+  // 지역(#133): 우리 표에서 만든 한 줄 이름과, 장소 고치기의 처음 값인 지역 Place ID.
+  regionLabel: string;
+  region: RegionIds;
 };
 
 // 서버가 미리 만든 하루 동선의 뼈대. 구간 이동 정보(Google)는 담지 않는다.

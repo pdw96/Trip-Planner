@@ -1,8 +1,14 @@
-import { listPlaces, setPlaceCoords } from "@/db/queries/places";
+import { after } from "next/server";
+import {
+  listPlaces,
+  setPlaceCoords,
+  setPlaceRegion,
+} from "@/db/queries/places";
 import { listScheduleItems } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import type { TripRow as Trip } from "@/db/queries/trips";
 import type { Place } from "@/db/schema";
+import { mapWithLimit } from "@/lib/concurrency";
 import {
   baseForDate,
   basesForDay,
@@ -13,8 +19,10 @@ import {
   routesByDate,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
-import { fetchPlaceCoords } from "@/lib/google-maps-server";
+import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { usesNaverMap } from "@/lib/leg-display";
+import { needsRegionCheck } from "@/lib/region-ids";
+import { placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { TripMapPanel } from "./trip-map-panel";
@@ -36,6 +44,12 @@ export async function MapSection({
     listScheduleItems(userId, trip.id),
   ]);
   const placesNow = await refreshStaleCoords(userId, placeRows);
+  // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
+  const now = new Date();
+  const missing = placesNow.filter((p) => needsRegionCheck(p, now));
+  if (missing.length > 0) {
+    after(() => fillMissingRegions(userId, missing, now));
+  }
 
   const days = tripDays(trip.startDate, trip.endDate);
   const dayNumberOf = new Map(days.map((d) => [d.date, d.dayNumber]));
@@ -59,6 +73,7 @@ export async function MapSection({
     lat: p.lat,
     lng: p.lng,
     scheduleDays: [...(scheduleDays.get(p.id) ?? [])].sort((a, b) => a - b),
+    ...placeRegion(p),
   }));
 
   const routePlaces = new Map<string, RoutePlace>(
@@ -205,5 +220,39 @@ async function refreshStaleCoords(
         coordsFetchedAt: fetchedAt,
       };
     }),
+  );
+}
+
+function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
+  const region = {
+    countryPlaceId: p.countryPlaceId,
+    regionPlaceId: p.regionPlaceId,
+    cityPlaceId: p.cityPlaceId,
+  };
+  return { regionLabel: placeRegionLabel(region).label, region };
+}
+
+// 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). after() 에서 부른다.
+// 한 장소는 한 번 묻고, 일시적 실패만 하루 뒤 다시 묻는다(needsRegionCheck). 사용자가 고른 지역은 쓰지 않는다(setPlaceRegion 조건).
+// 한 번 방문에 최대 20곳, 동시에 3곳까지만 묻는다(Geocoding 분당 한도에 한꺼번에 몰리면 일부를 429 로 거절한다).
+const REGION_FILLS_PER_VISIT = 20;
+
+async function fillMissingRegions(
+  userId: string,
+  rows: Place[],
+  now: Date,
+): Promise<void> {
+  await mapWithLimit(
+    rows.slice(0, REGION_FILLS_PER_VISIT),
+    3,
+    async (place) => {
+      if (place.lat === null || place.lng === null) return;
+      const region = await fetchRegionIds({ lat: place.lat, lng: place.lng });
+      try {
+        await setPlaceRegion(userId, place.tripId, place.id, region, now);
+      } catch {
+        console.error("[places] region: 지역 저장 실패");
+      }
+    },
   );
 }
