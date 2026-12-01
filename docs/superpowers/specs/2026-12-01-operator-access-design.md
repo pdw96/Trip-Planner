@@ -1,262 +1,232 @@
 # 운영자 접근 줄이기: 앱 개선에 필요한 통계만 보게 (#139)
 
-2026-12-01. 사용자와 대화로 정함. 1차 설계(규칙 + 세션 DB 분리)를 사용자가 승인한 뒤, "규칙만으로는 이탈할 수 있다, 구조적으로 통제하라"는 요청으로 **2차 설계(이 문서)로 다시 썼다**. 2차 설계는 사용자 승인 전이다. 구현 계획: `docs/superpowers/plans/2026-12-01-operator-access.md`(2차에 맞춰 다시 씀).
+2026-12-01. 사용자와 대화로 정함. **3차 설계(이 문서), 사용자 승인 전.** 1차(규칙 + 세션 DB 분리)는 승인됐다. 그 뒤 사용자가 "규칙만으로는 이탈할 수 있다, 구조적으로 통제하라"고 했고, 2차(역할 함수 + 훅)는 검토에서 의도적 우회를 막지 못한다고 나왔다. 사용자가 "의도적 우회·프롬프트 주입까지 막는다"를 골라 3차로 다시 썼다. 구현 계획: `docs/superpowers/plans/2026-12-01-operator-access.md`(3차에 맞춰 다시 씀).
 
 ## 1. 왜
 
-운영자(앱 주인)와 Claude 세션이 회원이 넣은 내용을 그대로 볼 수 있다. 그동안 클라우드 세션의 `DATABASE_URL` 은 프로덕션(Neon `main`)을 소유자 역할 `neondb_owner` 로 가리켰다. Neon MCP(읽기 전용)도 `main` 에 아무 `SELECT` 나 할 수 있다. 사용 현황을 세려다 조회한 내용은 대화 기록에 남는다. 이렇게 넘어가는 것은 작성지침이 말하는 국외 이전의 "조회"에 해당할 수 있다(「2026 개인정보 처리방침 작성지침」 45쪽을 보수적으로 읽음).
+운영자(앱 주인)와 Claude 세션이 회원이 넣은 내용을 그대로 볼 수 있다. 그동안 클라우드 세션의 `DATABASE_URL` 은 프로덕션(Neon `main`)을 소유자 역할로 가리켰고, Neon MCP(읽기 전용)도 `main` 에 아무 `SELECT` 나 할 수 있었다. 조회한 내용은 대화 기록(Anthropic)에 남는다. 이는 작성지침이 말하는 국외 이전의 "조회"에 해당할 수 있다(「2026 개인정보 처리방침 작성지침」 45쪽을 보수적으로 읽음).
 
-회원 정보를 막아 버리려는 것은 아니다. **처리방침(#142)에 "앱 개선"으로 적을 수 있는 정보만 운영자가 평소에 보게** 한다. 앱을 키우려면 사용 현황은 계속 봐야 한다. 무엇을 봐도 되는지는 #139 댓글에 정리했다(통계만 보기 / 필요할 때만 보기 / 보지 않기).
+회원 정보를 막아 버리려는 것은 아니다. **처리방침(#142)에 "앱 개선"으로 적을 수 있는 정보만 평소에 보게** 한다. 사용 현황은 계속 봐야 한다. 무엇을 봐도 되는지는 #139 댓글에 정리했다.
 
-처리방침의 안전성 확보조치에는 실제로 하는 조치만 적을 수 있다. 그래서 이 이슈가 #142 보다 먼저다. 순서: #139 → #141 탈퇴 → #144 문의 기능 → #142 처리방침.
+처리방침의 안전성 확보조치에는 실제로 하는 조치만 적을 수 있어 이 이슈가 #142 보다 먼저다. 순서: #139 → #141 탈퇴 → #144 문의 기능 → #142 처리방침.
 
 ### 사용자가 정한 것 (2026-12-01 대화)
 
-- **가명 분석은 하지 않는다.** 가입 → 여행 → 장소 → 초대 단계별 이탈과 코호트는 뷰 안에서 사람별로 계산하고 사람 수만 내보낸다. 처리방침에는 "가명정보를 처리하지 않는다"고 적는다.
-- **원본은 예외일 때 Claude 도 본다.** 회원 문의와 장애 대응 때만이다. 운영자가 문의를 세션에 넘기는 것이 승인이고, 조회할 때마다 다시 묻지 않는다. 해결한 뒤 무엇을 조회했고 어떻게 조치했는지 기록한다. 사용자의 말: "사용자는 문의를 남기면 바로 해결해주거나 답변해주는걸 원한다", "해결 후에 어떤 정보를 조회했는지, 그리고 조치를 어떻게 취했는지를 남기면".
-- **프로덕션 데이터를 고칠 때는 고치기 직전에 쉬운 말로 운영자 확인을 받는다**("그 여행의 지출 1줄 금액을 바꿉니다"). SQL 이 아니라 어느 건의 무엇을 어떻게 바꾸는지를 알린다.
-- 처리방침(#142)에 Anthropic 을 국외 이전(조회) 받는 자로 적는다. 문구는 #142 에서 쓴다.
-- **앱 안 문의 기능은 #144 로 나눴다.** 문의를 보낼 때 데이터 조회 동의를 받는다.
-- **세션의 기본 DB 는 데이터 없이 구조만 복사한 개발 브랜치다.** 사용자가 `dev` 를 만들고 클라우드 환경 `DATABASE_URL` 을 바꿨다(§6 진행 상황).
-- **구조적으로 통제한다**(2차 설계의 이유). 규칙은 남기되, 규칙을 잊거나 넘어가도 기술이 막거나 기록하게 한다. 한계를 검토한 결과 아래 구조를 고르기로 했다(§4).
+- **가명 분석은 하지 않는다.** 단계별 이탈과 코호트는 사람 수로만 낸다. 처리방침에는 "가명정보를 처리하지 않는다".
+- **원본은 문의·장애 때 Claude 도 본다.** 운영자가 문의를 넘기는 것이 승인이고, 조회할 때마다 묻지 않는다. 해결한 뒤 무엇을 조회했고 어떻게 조치했는지 남는다. 사용자의 말: "사용자는 문의를 남기면 바로 해결해주거나 답변해주는걸 원한다".
+- **앱 안 문의 기능은 #144.** 문의를 보낼 때 데이터 조회 동의를 받는다.
+- **데이터 수정은 고치기 직전에 쉬운 말로 운영자 확인**을 받는다.
+- 처리방침(#142)에 Anthropic 을 국외 이전(조회) 받는 자로 적는다.
+- **세션 기본 DB 는 개발 브랜치**다. 사용자가 `dev`(구조만 복사)를 만들고, `dev` 의 비밀번호를 재설정하고, 클라우드 환경 `DATABASE_URL` 을 바꿨다(§6).
+- **막는 범위: 의도적 우회·프롬프트 주입까지**(2026-12-01). 그래서 막는 장치는 세션이 고칠 수 없는 곳(커넥터 설정, Vercel·GitHub 설정, 앱 코드 리뷰)에 둔다. 세션 안의 훅·규칙은 막는 장치로 치지 않는다.
 
-### 1차 설계에서 버린 것과 이유
+### 이전 설계에서 버린 것과 이유
 
-- `PROD_DATABASE_URL`(세션이 프로덕션에 마이그레이션): 세션에 프로덕션 접속 정보가 있으면 스크립트가 환경 변수를 읽어 훅을 피해 갈 수 있다. → 세션에서 없앤다. 마이그레이션은 Vercel 프로덕션 빌드가 한다(§5.2).
-- `STATS_DATABASE_URL`·`npm run stats`·사용자가 정하는 통계 역할 비밀번호: 조회를 Neon MCP 와 역할 함수로만 하면 필요 없다(§5.4).
-- 훅의 SQL 패턴 판정(테이블 이름을 찾아 막기): 빠뜨리기 쉽다. → DB 역할 권한이 판정하고, 훅은 호출 모양만 본다(§5.5).
+| 버린 것 | 이유 |
+|---|---|
+| 세션의 `PROD_DATABASE_URL`(1차) | 세션에 프로덕션 접속 정보가 있으면 무엇으로든 읽을 수 있다 |
+| `STATS_DATABASE_URL` + SQL 역할(1차) | 위와 같고, 비밀번호 관리가 필요하다 |
+| 훅 + 역할 함수(2차) | 훅은 세션 작업 폴더의 파일이라 세션이 고칠 수 있다. 훅 판정에 빈틈(`compute_id`, 쿼리 문장을 돌려주는 도구, 다른 환경의 도구 이름)도 있었다 |
+| 통계 DB 뷰(1·2차) | 앱 코드의 집계 쿼리로 충분하다. 마이그레이션과 뷰 의존성 함정이 없어진다 |
 
 ## 2. 목표 · 비목표 · 반목표
 
 - 목표
-  - **클라우드 세션에는 프로덕션 DB 접속 정보가 없다.** 세션의 `DATABASE_URL` 은 개발 브랜치이고, 개발 브랜치 비밀번호로는 프로덕션에 붙지 못한다.
-  - **Claude 의 프로덕션 조회는 Neon MCP 로만 하고, 역할 함수를 거친다.** 통계는 `access.stats(…)`(`stats_reader` 권한), 예외 조회는 `access.support(…)`(`support_reader` 권한). 그 밖의 프로덕션 조회는 훅이 거절한다.
-  - **예외 조회는 저절로 기록된다.** `access.support` 를 부르면 훅이 공개 이슈에 내용 없는 기록을 남긴다.
-  - **토큰·인증 비밀·IP·User-Agent 는 예외 조회로도 나오지 않는다.** `support_reader` 의 칸 단위 권한이 막는다.
-  - **Claude 에게 프로덕션 쓰기 경로가 없다.** 마이그레이션은 머지 뒤 Vercel 빌드가, 데이터 수정은 운영자가 Neon 콘솔에서 한다.
-  - 접근 규칙을 `CLAUDE.md` 에 적는다(구조가 막지 못하는 부분과 이유 포함).
+  - **세션이 닿는 모든 길에서 프로덕션 DB 의 원본이 나오지 않는다.** 세션 환경 변수, Neon 커넥터, Vercel 커넥터, GitHub 모두.
+  - Claude 와 운영자는 **앱의 통계 주소**로 집계 숫자를 본다.
+  - 프로덕션 마이그레이션은 **머지 뒤 Vercel 프로덕션 빌드**가 적용한다. 사람 통제는 머지 전 `human-approved`.
+  - 막는 장치와 그 한계를 `CLAUDE.md` 에 적는다. 처리방침(#142)에 그대로 옮길 수 있게 한다.
 - 비목표
-  - Neon 콘솔의 소유자 접근(운영자 본인). 기술로 막을 수 없다. 운영자는 개인정보처리자 본인이므로 처리방침의 자체 기준(23번)으로 다룬다.
-  - Claude 가 쓴 앱 코드가 데이터를 읽는 것. 앱이 데이터를 쓰는 이상 막을 수 없다. PR 리뷰(Codex, `/security-review`)와 위험 경로 사람 승인으로 다룬다.
-  - **Vercel 프리뷰가 DB 접속 정보를 받는 문제**(§7.1). 별도 이슈로 나눈다.
-  - 자유 입력 칸 암호화, 앱 안 문의 기능(#144), 처리방침(#142), 탈퇴(#141), 방문 통계(#137).
+  - Neon 콘솔의 소유자 접근(운영자 본인). 운영자는 개인정보처리자 본인이라 처리방침 자체 기준(23번)으로 다룬다.
+  - **예외 원본 조회 경로.** #144 문의 기능에서 만든다(§7.2). 그 전까지 원본은 운영자가 콘솔에서 본다.
+  - 자유 입력 칸 암호화, 탈퇴(#141), 처리방침(#142), 방문 통계(#137).
 - 반목표 (이렇게 되면 실패)
-  - 세션 환경에 프로덕션 접속 정보가 남는다(`PROD_DATABASE_URL` 등).
-  - 훅이 막아야 할 프로덕션 조회를 통과시킨다. 특히 `access.*` 호출 모양을 흉내 내 바깥 문장을 덧붙이는 것(`…), public."user"`)이 통과된다.
-  - `stats_reader`·`support_reader` 가 `neon_superuser`·`pg_read_all_data` 에 들어간다.
-  - 통계 뷰에 자유 입력 칸, 이메일·이름, IP·User-Agent, 토큰, 좌표, 사람 id, 사람별 행이 나온다.
+  - 세션 환경에 프로덕션 접속 정보가 남는다.
+  - 커넥터에 데이터나 쿼리 문장을 돌려주는 도구, 배포·설정을 바꾸는 도구가 허용으로 남는다.
+  - 통계 주소가 사람 id, 여행 id, 자유 입력 칸, 좌표, 이메일·이름, IP·User-Agent, 토큰, 금액, 사람별 행을 돌려준다.
   - 프리뷰 빌드나 사용자 컴퓨터에서 마이그레이션 스크립트가 프로덕션에 적용된다.
-  - 예외 조회 기록(공개 저장소)에 회원 내용, SQL 문장, id 가 들어간다.
+  - 두 프로덕션 빌드가 동시에 마이그레이션을 적용한다.
 
 ## 3. 제약과 확인한 사실
 
-- **저장소가 공개(public)다.** 이슈·PR·커밋에 회원 내용을 쓰면 그대로 유출이다.
-- Neon 콘솔·API 로 만든 역할은 `neon_superuser` 멤버가 되어 모든 테이블을 읽는다(DB 에서 확인). 이 설계의 역할은 SQL 로 만든다. 로그인이 없는(NOLOGIN) 역할이라 비밀번호가 없다.
-- **브랜치를 만들면 역할 비밀번호도 복사된다.** 사용자가 `dev` 의 `neondb_owner` 비밀번호를 재설정했고, 옛 비밀번호는 `dev` 에서 거절되고 프로덕션에서는 그대로 통한다(2026-12-01 확인). 개발 브랜치를 다시 만들면 재설정도 다시 해야 한다.
-- Neon MCP(사용자 커넥터)는 읽기 전용이고 `neondb_owner` 로 붙는다. `run_sql` 은 문장 하나만 받는다(트랜잭션 도구가 없음). 그래서 `SET LOCAL ROLE` 을 앞에 붙이는 방식은 쓸 수 없고, 역할이 소유한 SECURITY DEFINER 함수로 권한을 바꾼다(§5.4). MCP 는 Claude Code 도구 호출로만 닿으니 훅(§5.5)을 우회할 수 없다.
-- Vercel 의 DB 관련 환경 변수(`DATABASE_URL` 등, Neon 통합이 관리)는 모두 **Sensitive** 라 값을 다시 읽을 수 없다(Vercel MCP 로 확인). 대상은 Production 과 Preview 다.
-- `main` 은 GitHub ruleset 으로 PR·필수 검사가 강제되고 우회할 수 있는 사람이 없다(확인).
-- Vercel 프로젝트에 빌드 명령 덮어쓰기가 없다. `package.json` 의 `vercel-build` 스크립트가 있으면 Vercel 이 그것을 쓴다(구현에서 빌드 로그로 확인).
-- Drizzle 은 뷰는 마이그레이션에 넣어 주지만 역할·권한·함수는 만들지 않는다. `drizzle/**` 는 손으로 고치지 않는다. 그래서 역할·권한·함수는 마이그레이션 뒤에 도는 멱등 SQL 파일로 둔다(§5.3).
-- Postgres 18(`dev` 확인). `GRANT … WITH INHERIT FALSE, SET TRUE` 를 쓸 수 있다. SECURITY DEFINER 함수 안에서는 `SET ROLE` 이 거절된다.
-- 위험 경로(`human-approved` 필요): `src/db/schema.ts`, `drizzle/**`, `drizzle.config.ts`, `package.json`, `.env.example`, `.claude/**`, `.github/**`, `CLAUDE.md`. 이 설계로 더할 것: `scripts/migrate.mjs`, `scripts/db-access.sql`, `src/lib/db-target.ts`(§5.7).
+- 저장소가 **공개**다. 이슈·PR·커밋에 회원 내용, 접속 정보, **프로덕션 호스트 이름**을 쓰지 않는다. (1차 계획 문서에 프로덕션 호스트 이름을 적어 push 했다. 호스트만으로는 접속할 수 없지만 3차 계획에서 지웠다.)
+- 브랜치를 만들면 역할 비밀번호도 복사된다. `dev` 의 `neondb_owner` 비밀번호를 재설정했고, 옛 비밀번호는 `dev` 에서 거절되고 프로덕션에서는 통한다(확인). 개발 브랜치를 다시 만들면 재설정도 다시 해야 한다.
+- 커넥터 도구는 사용자가 claude.ai 커넥터 설정(`claude.ai/customize/connectors`)에서 도구마다 허용·차단할 수 있다. 세션은 이 설정을 바꿀 수 없다.
+- Vercel 의 DB 관련 환경 변수(Neon 통합)는 **Sensitive** 라 값을 다시 읽을 수 없다(확인). 대상은 Production 과 Preview.
+- Vercel MCP 의 `create_deployment` 는 프로덕션 대상, 임의 파일, 빌드 명령을 받는다(검토에서 확인). 그대로 두면 머지 없이 프로덕션 환경 변수를 받은 빌드를 돌릴 수 있다. → 차단(§5.3).
+- `main` 은 GitHub ruleset 으로 PR·필수 검사가 강제되고, 우회할 수 있는 사람이 없다(확인).
+- Vercel 프로젝트에 빌드 명령 덮어쓰기가 없다. `package.json` 의 `vercel-build` 가 있으면 Vercel 이 그것을 쓴다(구현에서 빌드 로그로 확인).
+- Vercel 프로젝트의 배포 보호 설정(`ssoProtection: all_except_custom_domains`)이 프로덕션 `vercel.app` 주소까지 막는지는 확인하지 못했다. 이 세션의 네트워크 정책도 앱 주소를 막는다. 통계 주소를 부르는 방법은 구현 첫 단계에서 확인한다(§5.2).
+- `@neondatabase/serverless` 에는 WebSocket `Pool` 이 있어 세션 잠금(advisory lock)을 쓸 수 있다. 새 의존성이 필요 없다(Node 22+ 전역 `WebSocket`).
+- 위험 경로(`human-approved`)에 더할 것: `scripts/migrate.mjs`, `src/lib/db-target.ts`, `src/app/api/internal/**`, `src/db/queries/stats.ts`(§5.6).
 
-## 4. 고른 방법과 버린 방법
+## 4. 고른 방법
 
-### 4.1 한계 검토 (2026-12-01, 사용자 요청)
+### 4.1 한계 검토 결과
 
-| 한계 | 해법 | 남는 것 |
-|---|---|---|
-| 스크립트가 환경 변수의 프로덕션 접속 정보를 읽음 | 세션에 프로덕션 접속 정보를 두지 않는다. 마이그레이션은 Vercel 프로덕션 빌드 | 없음 |
-| 개발 브랜치 비밀번호 = 프로덕션 비밀번호 | `dev` 의 비밀번호 재설정(완료) | 없음 |
-| 훅의 SQL 패턴 판정 | 역할 함수 + 칸 단위 권한. 훅은 호출 모양만 정확히 맞춤 | 없음 |
-| 기록을 잊음 | 훅이 `access.support` 호출 뒤 자동 기록 | 기록 실패(네트워크) 때는 Claude 에게 알리고 수동 기록 |
-| 프로덕션 데이터 수정 | Claude 에게 쓰기 경로 없음. 운영자가 콘솔에서 실행 | 없음 |
-| Vercel 프리뷰가 DB 접속 정보를 받음 | 별도 이슈(§7.1) | 이 이슈에서는 남음 |
-| Neon 콘솔(운영자) | 처리방침 자체 기준 | 남음 |
-| Claude 가 쓴 앱 코드 | PR 리뷰·사람 승인 | 남음 |
-
-### 4.2 프로덕션 마이그레이션 경로
-
-| 안 | 결과 |
+| 세션이 닿는 길 | 막는 장치 (세션 밖) |
 |---|---|
-| 세션의 `PROD_DATABASE_URL`(1차) | 버림. 접속 정보가 세션에 있다 |
-| GitHub Actions + Environment 승인 | 버림. secret 을 GitHub 에 하나 더 두고, Environment 를 `main` 으로 묶으면 "DB 먼저" 순서가 깨진다(머지 뒤 적용이라 새 코드가 먼저 배포될 수 있음) |
-| **Vercel 프로덕션 빌드(`vercel-build`)** | **고름.** 새 secret 이 없다(Vercel 의 Sensitive `DATABASE_URL`). 빌드 첫 단계에서 적용하므로 새 코드가 나가기 전에 DB 가 바뀐다("DB 먼저"가 저절로). 실패하면 빌드가 실패하고 옛 배포가 그대로 돈다. 사람 통제는 머지 전 `human-approved` 라벨 |
+| 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음(사용자가 `PROD_DATABASE_URL` 삭제). `dev` 비밀번호는 따로 |
+| Neon 커넥터 | 사용자가 데이터·쿼리 문장을 돌려주는 도구를 차단(허용 목록 방식) |
+| Vercel 커넥터 | 사용자가 배포·설정·환경 변수·샌드박스 도구를 차단(허용 목록 방식) |
+| GitHub(코드) | `main` ruleset(PR 필수). 위험 경로는 `human-approved`. 앱 코드는 PR 리뷰 |
+| push 로 일어나는 Vercel 프리뷰 빌드 | 사용자가 Neon 통합의 연결 환경에서 Preview 를 빼서 프리뷰 빌드가 프로덕션 접속 정보를 받지 않게 함(§5.7) |
+| 앱 통계 주소 | 집계만 돌려주는 코드(위험 경로, 사람 승인) |
 
-### 4.3 프로덕션 조회 경로
+남는 것: Neon 콘솔(운영자), 리뷰를 통과한 앱 코드가 데이터를 내보내는 것, 런타임 로그에 우연히 섞이는 값(§7.3).
 
-| 안 | 결과 |
-|---|---|
-| `STATS_DATABASE_URL` 로 통계 역할 접속(1차) | 버림. 세션에 프로덕션 접속 정보가 하나 더 생기고 비밀번호 관리가 필요하다 |
-| MCP `role_name` 으로 역할 지정 | 버림. Neon 이 비밀번호를 아는 역할로만 되는데, 콘솔·API 로 만든 역할은 `neon_superuser` 다 |
-| 훅이 SQL 의 테이블 이름을 판정 | 버림. 빠뜨리기 쉽다 |
-| **역할 소유 SECURITY DEFINER 함수 + 훅이 호출 모양만 확인** | **고름.** 권한은 DB 가 강제하고, 훅 판정은 고정된 모양 하나라 단단하다 |
+### 4.2 버린 방법
+
+- 세션 안 훅으로 막기: 세션이 고칠 수 있다(2차 검토).
+- 프로덕션 마이그레이션을 GitHub Actions + Environment 승인으로: secret 을 GitHub 에 하나 더 두고, `main` 으로 묶으면 새 코드가 DB 보다 먼저 배포될 수 있다. Vercel 빌드는 빌드 첫 단계에서 적용해 순서가 저절로 맞는다.
+- 통계를 공개 이슈·Actions 결과물로 내기: 공개 저장소라 사업 정보가 공개된다.
+- 통계를 Vercel 런타임 로그로 내기: 로그 보관이 짧다.
 
 ## 5. 설계
 
 ### 5.1 DB 연결
 
-| 어디 | `DATABASE_URL` | 하는 일 |
-|---|---|---|
-| 클라우드 세션 | 개발 브랜치 `dev`(구조만 복사, 비밀번호 재설정) | 개발 서버, 테스트 계정, 마이그레이션 시험, 개발 브랜치 되돌리기 |
-| Vercel Production | 프로덕션 `main`(Sensitive) | 앱, 빌드 때 마이그레이션 |
-| Vercel Preview | Neon 통합이 정함 | 앱(마이그레이션 안 함) |
-| 사용자 컴퓨터 `.env.local` | 사용자가 정함(아마 프로덕션) | 이 설계의 명령은 돌지 않음(§5.2 안전장치) |
+| 어디 | `DATABASE_URL` |
+|---|---|
+| 클라우드 세션 | 개발 브랜치 `dev`(구조만 복사, 비밀번호 따로) |
+| Vercel Production | 프로덕션 `main`(Sensitive) |
+| Vercel Preview | 없음, 또는 개발 브랜치(§5.7) |
+| 사용자 컴퓨터 | 사용자가 정함. 이 설계의 명령은 개발 브랜치가 아니면 돌지 않음 |
 
-- 사용자는 클라우드 환경에서 `PROD_DATABASE_URL` 을 **지운다**(1차 설계 때 넣은 것). `STATS_DATABASE_URL` 은 만들지 않는다.
-- `.env.example` 에는 `DATABASE_URL` 하나만 두고 "클라우드 세션은 개발 브랜치, 프로덕션 값은 Vercel 에만"이라고 주석을 단다.
+- 사용자는 클라우드 환경에서 `PROD_DATABASE_URL` 을 지운다(1차 때 넣은 것).
+- `.env.example`: `DATABASE_URL`(주석: 클라우드 세션은 개발 브랜치, 프로덕션 값은 Vercel 에만), `STATS_API_KEY`(§5.2).
 
-### 5.2 마이그레이션 (`scripts/migrate.mjs`)
+### 5.2 통계 주소 `GET /api/internal/stats`
 
-모든 마이그레이션 적용은 이 스크립트 하나로 한다. 순서: `drizzle-kit migrate`(드리즐 마이그레이션) → `scripts/db-access.sql`(역할·권한·함수, 멱등).
+- Route Handler `src/app/api/internal/stats/route.ts`. 쿼리는 `src/db/queries/stats.ts`(`import "server-only"`).
+- **인증**: 요청 머리글 `x-stats-key` 가 Vercel 환경 변수 `STATS_API_KEY`(Production, Sensitive)와 같을 때만(상수 시간 비교). 아니면 404(있는지도 알리지 않음). `STATS_API_KEY` 가 비어 있으면 늘 404.
+  - 이 주소는 집계 숫자만 돌려주므로 열쇠가 새도 원본은 나오지 않는다. 열쇠는 외부인이 사업 숫자를 긁어 가지 못하게 하는 용도다. Claude 가 열쇠를 알아도 된다.
+  - `getCurrentUser()` 를 쓰지 않는 기계용 주소다. `CLAUDE.md` 의 "Route Handler 는 `getCurrentUser()` 확인" 규칙에 이 예외를 적는다.
+- **Claude 가 부르는 방법**(구현 첫 단계에서 정함): 사용자가 클라우드 환경에 프로덕션 앱 호스트를 위한 네트워크 시크릿(`x-stats-key`)을 넣는다. 그러면 그 호스트로 가는 HTTPS 도 허용된다. Vercel 배포 보호가 프로덕션 주소를 막으면, Vercel 의 "Protection Bypass for Automation" 값을 같은 호스트의 두 번째 머리글로 넣을 수 있는지 본다. 안 되면 사용자에게 알리고 방법을 다시 정한다. 운영자는 같은 열쇠로 브라우저 확장 등 없이 `curl` 로도 볼 수 있다.
+- **응답**: JSON. 아래 묶음과 `generatedAt`. 원칙:
+  - 개수·비율·분포뿐이다. 사람 id, 여행 id, 자유 입력 칸(`title`·`notes`·`destination`·`label`·`memo`·`place`), 좌표, 이름·이메일, IP·User-Agent, 토큰, 금액은 응답에 없다.
+  - 날짜로 나누는 표는 주 단위 이상, 퍼널 코호트는 월 단위(제 판단: 사용자가 적어 주 단위 코호트는 한 사람의 진행이 그대로 보인다). 작은 숫자는 가리지 않는다.
+  - 떼어 낸 기록(`trips.detached_at IS NOT NULL`)은 여행 수에서 따로 센다. 0 으로 나누면 null.
+  - 지역은 Place ID 대신 우리 지역 표 이름으로 바꿔 돌려준다(`src/lib/region-lookup.ts`). 표에 없으면 "(표에 없음)", 비어 있으면 "지역 비어 있음".
+- 응답 묶음(이름은 빌더가 다듬어도 된다):
 
-- **배포 모드** `node scripts/migrate.mjs --deploy`(`vercel-build` 가 부름): `VERCEL_ENV === "production"` 일 때만 적용한다. 그 밖(`preview`, 없음)은 "프리뷰라 건너뜀" 한 줄을 내고 성공으로 끝낸다(빌드는 계속). 적용 대상은 그 빌드의 `DATABASE_URL`.
-- **개발 모드** `npm run db:migrate`(세션): `DATABASE_URL` 의 호스트가 **개발 브랜치 엔드포인트 허용 목록**(`ep-floral-tooth-a1iadxpy`, 풀러 포함)에 있을 때만 적용한다. 아니면 멈춘다. 그래서 사용자 컴퓨터(`DATABASE_URL` 이 프로덕션)에서는 돌지 않는다. 개발 브랜치 호스트는 회원 데이터가 없어 공개 저장소에 적어도 된다. 프로덕션 호스트는 저장소에 적지 않는다.
+| 키 | 내용 |
+|---|---|
+| `totals` | 가입자, 여행(기록 제외), 기록, 장소, 일정, 지출 항목, 함께하는 사람(멤버 행), 1인당 여행·여행당 장소 평균 |
+| `weeklySignups` | 주(월요일)별 가입 수 |
+| `activeUsers` | 최근 7일·30일 활동한 사람 수(`session.updated_at`, 만료돼 지워진 세션은 빠지는 근삿값) |
+| `featureUsage` | 기능을 쓴 여행 수·비율(분모 = 기록 아닌 여행): 함께하는 사람, 초대 링크, 예산, 내 돈 예산, 나만 일정, 지출 기록, 숙소 |
+| `tripLength` | 여행 기간 분포(1, 2–3, 4–7, 8–14, 15+ 일) |
+| `tripCountries` | 여행 나라 분포(없음 포함) |
+| `placeRegions` | 장소 지역 분포(지역 이름) + 지역 비어 있는 장소 수 |
+| `placeCategories` | 장소 분류 분포 |
+| `budgetSetup` | 예산 방식·통화 분포 |
+| `funnel` | 월별 가입 코호트의 단계별 사람 수: 가입 → 여행을 만듦(주인) → 그 여행에 장소 → 그 여행에 함께하는 사람 |
+
+- 집계는 SQL 안에서 끝낸다. 사람별 행을 앱 메모리로 가져와 세지 않는다. 그래야 코드 리뷰에서 "원본이 응답에 섞일 길이 없다"를 SQL 만 보고 판단할 수 있다.
+- 캐시하지 않는다(`dynamic`). 부를 때마다 계산한다.
+
+### 5.3 커넥터 도구 차단 (사용자, claude.ai 커넥터 설정)
+
+**허용 목록 방식**: 아래만 허용하고 나머지는 모두 차단한다. 새 도구가 생기면 기본으로 차단 상태인지 사용자가 확인한다.
+
+- Neon: `list_projects`, `describe_project`, `list_branches`, `get_branch`, `describe_branch`, `get_default_branch`, `get_database_tables`, `describe_table_schema`, `compare_database_schema`, `list_postgres_databases`, `list_postgres_roles`, `list_postgres_endpoints`, `list_branch_computes`, `list_operations`, `get_operation`, `list_incidents`, `search_docs`, `get_doc`, `list_organizations`. **차단 예**: `run_sql`, `explain_sql_statement`, `list_slow_queries`, `inspect_database`, `query_logs`, `query_loki_logs`, `list_log_fields`, `list_log_field_values`, `search_api`, `call_api`(일반 API), `fetch`, `search`.
+- Vercel: `list_teams`, `get_team`, `list_projects`, `get_project`, `list_deployments`, `get_deployment`, `list_deployment_events`(빌드 로그), `get_runtime_errors`, `get_runtime_logs`, `search_vercel_documentation`. **차단 예**: `create_deployment`, `update_project`, 환경 변수 도구 전부, `request_promote`, `request_rollback`, `assign_alias`, `run_session_command`, 샌드박스 도구, `web_fetch_vercel_url`, `get_access_to_vercel_url`, 방화벽·도메인·플래그 도구.
+- 정확한 도구 이름과 화면은 구현 세션이 커넥터 설정 화면 기준으로 확인해 사용자에게 목록으로 준다. 사용자가 바꾼 뒤 세션이 차단된 도구를 하나씩 불러 차단을 확인한다.
+- 개발 브랜치는 세션의 `DATABASE_URL`(개발 브랜치 소유자)로 직접 다룬다. Neon 의 `run_sql` 이 막혀도 개발에는 지장이 없다.
+
+### 5.4 프로덕션 마이그레이션 (`scripts/migrate.mjs`)
+
 - `package.json`: `"vercel-build": "node scripts/migrate.mjs --deploy && next build"`, `"db:migrate": "node scripts/migrate.mjs"`, `"db:reset:dev": "node scripts/db-reset-dev.mjs"`. `build` 는 `next build` 그대로(CI 는 DB 없이 빌드).
-- `drizzle.config.ts` 는 `DATABASE_URL` 을 그대로 읽는다. 대상 판정은 `migrate.mjs` 가 drizzle-kit 을 부르기 전에 한다. 직접 `npx drizzle-kit migrate` 를 부르는 길은 `.claude/settings.json` 의 기존 `ask` 규칙과 `CLAUDE.md` 가 막는다. 세션에서 그 길로 가도 대상은 개발 브랜치다.
-- 시작할 때 대상 호스트를 한 줄 출력한다(비밀번호 빼고). Vercel 빌드 로그에서 적용 여부를 확인할 수 있게, 적용한 마이그레이션 이름도 출력한다.
-- **개발 브랜치 되돌리기** `npm run db:reset:dev`: 같은 허용 목록 검사 → `stats`·`access`·`drizzle`·`public` 스키마를 지우고 `public` 을 다시 만든다(`AUTHORIZATION pg_database_owner`, `GRANT USAGE … TO PUBLIC`) → `npm run db:migrate`. 마이그레이션을 다시 만들거나 PR 을 버리거나 세션끼리 꼬였을 때 Claude 가 쓴다. `neon_auth` 는 건드리지 않는다.
-- 첫 적용 시험: 같은 마이그레이션을 개발 브랜치에 먼저 적용하고(`db:migrate`), 그다음 `db:reset:dev` 로 처음부터 다시 적용해 빈 DB 에서도 되는지 본다.
+- **배포 모드**(`--deploy`): `VERCEL_ENV === "production"` 일 때만 적용하고, 그 밖은 "건너뜀" 한 줄을 내고 성공으로 끝낸다. 적용 대상은 그 빌드의 `DATABASE_URL`.
+- **개발 모드**(기본, 세션): `DATABASE_URL` 호스트가 개발 브랜치 엔드포인트 허용 목록(`ep-floral-tooth-a1iadxpy`, 풀러 포함)일 때만 적용한다. 아니면 멈춘다. 대상 판정은 순수 함수 `src/lib/db-target.ts` 로 두고 테스트한다. 개발 브랜치 호스트는 회원 데이터가 없어 저장소에 적어도 된다.
+- **적용 방식**: `@neondatabase/serverless` 의 `Pool`(WebSocket)로 한 연결을 잡고 `pg_advisory_lock(<고정 키>)` → `drizzle-orm/neon-serverless` 의 `migrate()`(폴더 `drizzle`) → 잠금 해제. 두 빌드가 동시에 돌아도 차례로 적용되고, 뒤의 것은 적용할 게 없어 지나간다.
+- 시작할 때 대상 호스트(비밀번호 빼고)를, 끝날 때 새로 적용한 마이그레이션 이름(`drizzle/meta/_journal.json` 과 DB 의 적용 기록 비교)을 출력한다. 빌드 로그로 적용 여부를 확인한다.
+- **개발 브랜치 되돌리기**(`db:reset:dev`): 같은 허용 목록 검사 → `drizzle`·`public` 스키마를 지우고 `public` 을 다시 만든다(`AUTHORIZATION pg_database_owner`, `GRANT USAGE … TO PUBLIC`) → `db:migrate`. `neon_auth` 는 건드리지 않는다.
+- 이 이슈에는 마이그레이션이 없다. 그래서 첫 프로덕션 빌드는 "적용할 것 없음"으로 연결과 잠금만 확인한다. 실제 첫 적용은 다음 마이그레이션 PR(#141 예상)이다.
 
-**마이그레이션 PR 절차가 바뀐다**(`CLAUDE.md` '작업 흐름'):
-- 지금: `human-approved` → 세션이 `db:migrate`(프로덕션) → 자동 머지.
-- 바뀜: PR 전에 세션이 개발 브랜치에 적용해 본다 → `human-approved` → 머지 → Vercel 프로덕션 빌드가 적용 → 세션이 빌드 로그(적용한 마이그레이션 이름)와 READY 를 확인한다. 실패하면 빌드가 실패하고 옛 배포가 그대로 돈다. 고친 PR 을 다시 낸다.
-- **칸·테이블 삭제는 PR 두 개로 나눈다.** 빌드가 마이그레이션을 먼저 적용하므로 "코드 먼저"는 1) 코드에서 그 칸을 쓰지 않게 하고 `schema.ts` 에는 남긴 PR, 2) READY 를 본 뒤 `schema.ts` 에서 지워 삭제 마이그레이션을 만든 PR 이다. 기본값 없는 NOT NULL 칸을 지울 때는 1) 에 NOT NULL 을 푸는 마이그레이션을 함께 넣는다. 이 규칙은 `CLAUDE.md` 의 "칸·테이블 삭제는 코드 먼저" 절을 고쳐 적는다.
-- '적용 안 된 마이그레이션' 절(`docs/status.md`)은 필요 없어진다. 머지가 곧 적용이기 때문이다.
-- 롤백(Instant Rollback)은 마이그레이션을 돌리지 않는다(지금과 같음). "옛 코드와 새 DB" 판정은 그대로 한다.
-- 두 프로덕션 빌드가 동시에 마이그레이션을 돌리는 경우는 드물다(머지가 몰릴 때). Drizzle 은 잠금을 걸지 않으니, 마이그레이션 PR 은 하나씩 머지한다는 지금 규칙을 유지한다.
+**마이그레이션 PR 절차가 바뀐다**(`CLAUDE.md`):
+- PR 전에 세션이 개발 브랜치에 적용해 본다 → `human-approved` → 머지 → Vercel 프로덕션 빌드가 적용 → 세션이 빌드 로그(적용 이름)와 READY 를 확인한다.
+- 빌드가 실패하면 옛 배포가 그대로 돈다. 마이그레이션은 적용됐는데 `next build` 가 실패한 경우는 옛 코드 + 새 DB 가 고칠 때까지 이어진다. 그래서 마이그레이션 PR 의 "옛 코드와 새 DB" 1번 판정은 "READY 까지 몇 분"이 아니라 "고친 배포가 나갈 때까지"로 본다.
+- **칸·테이블 삭제는 PR 두 개**: 1) 코드에서 안 쓰게 하고 `schema.ts` 에는 남김(기본값 없는 NOT NULL 이면 NOT NULL 푸는 마이그레이션 포함) → READY → 2) `schema.ts` 에서 지워 삭제 마이그레이션.
+- '적용 안 된 마이그레이션' 절은 필요 없어진다(머지 = 적용).
+- 롤백(Instant Rollback)은 마이그레이션을 돌리지 않는다(지금과 같음).
+- 사람의 "실행 직전 확인"은 머지 전 `human-approved` 로 바뀐다.
 
-### 5.3 역할·권한·함수 (`scripts/db-access.sql`)
+### 5.5 예외 원본 조회와 데이터 수정 (#144 전까지)
 
-멱등(여러 번 돌려도 같은 결과)인 SQL 하나. 마이그레이션 뒤 매번 돈다. 프로덕션은 빌드가, 개발 브랜치는 `db:migrate` 가 적용한다. 사용자가 SQL 을 실행할 일은 없다.
+- 세션은 프로덕션 원본에 닿는 길이 없다. 문의·장애로 원본이 필요하면 **운영자가 Neon 콘솔에서 보고**, 내용을 뺀 모양(어느 칸이 비었는지, 개수, 날짜)이나 필요한 만큼을 세션에 알려 준다. 운영자가 알려 준 원본은 국외 이전(조회)이다. #142 에 적는다.
+- 데이터 수정은 Claude 가 SQL 과 쉬운 말 설명을 준비하고 **운영자가 콘솔에서 실행**한다. 바꾸기 전 값을 함께 남긴다.
+- #144 에서 문의에 묶인 조회 경로(회원이 동의한 여행만, 조회 기록은 앱이 DB 에 남김)를 만든다(§7.2).
 
-- 스키마: `access`(함수만 둔다). `stats` 는 드리즐 마이그레이션이 만든다(§5.6).
-- 역할(없으면 만든다, `NOLOGIN`):
-  - `stats_reader`: `USAGE ON SCHEMA stats`, `SELECT ON ALL TABLES IN SCHEMA stats`, `ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA stats GRANT SELECT ON TABLES`. `drizzle.__drizzle_migrations` 의 `SELECT`(적용 기록 확인용, 회원 정보 아님).
-  - `support_reader`: `USAGE ON SCHEMA public`. 칸 단위 `SELECT` — **허용**: `user`(전부), `session`(`id`·`user_id`·`expires_at`·`created_at`·`updated_at`), `trips`(`invite_token_hash` 빼고 전부), `trip_members`·`trip_record_companions`·`places`·`schedule_items`·`trip_bases`·`trip_budgets`·`trip_personal_budgets`·`budget_items`(전부), 그리고 `stats` 의 통계 뷰. **권한 없음**: `account`, `verification`, `session` 의 `token`·`ip_address`·`user_agent`, `trips.invite_token_hash`, `neon_auth` 전부. 새 테이블은 기본으로 권한이 없다(필요하면 이 파일에 더하는 PR).
-  - 두 역할 모두 `GRANT <역할> TO neondb_owner WITH INHERIT FALSE, SET TRUE`. 함수 소유자를 넘기려면 필요하다. 소유자가 두 역할의 권한을 저절로 물려받지는 않는다.
-  - 함수 소유자가 되려면 `access` 에 `CREATE` 가 필요하므로 두 역할에 준다.
-- 함수:
-  - `access.stats(q text) RETURNS SETOF json` — `SECURITY DEFINER`, 소유자 `stats_reader`, `SET search_path = stats, pg_catalog`. 본문: `RETURN QUERY EXECUTE format('select row_to_json(t) from (%s) t', q)`.
-  - `access.support(q text) RETURNS SETOF json` — 같은 모양, 소유자 `support_reader`, `SET search_path = public, pg_catalog`.
-  - 두 함수 모두 `REVOKE EXECUTE … FROM PUBLIC`, `GRANT EXECUTE … TO neondb_owner`.
-  - `CREATE OR REPLACE` 로 멱등. 소유자 넘기기(`ALTER FUNCTION … OWNER TO`)도 매번 한다.
-- 이 함수는 넘겨받은 SQL 을 실행하지만, **소유 역할의 권한으로만** 돈다. 그래서 무엇을 넣든 그 역할이 읽을 수 있는 것만 나온다. 바깥에서 `SET ROLE` 로 빠져나갈 수 없다(SECURITY DEFINER 안에서 거절).
-
-### 5.4 Claude 의 프로덕션 조회 (Neon MCP)
-
-- 통계: `run_sql`(프로젝트 `round-haze-44237754`, `branch_id` 없음 = `main`)에 `select * from access.stats($q$select * from stats.totals$q$)`. 지역 이름은 Claude 가 `src/lib/region-table.ts` 로 붙인다.
-- 예외 조회(문의·장애): `select * from access.support($q$…$q$)`. 넘겨받은 문의가 승인이고 따로 묻지 않는다. 해결에 필요한 줄·칸만 쓴다. 자유 입력 칸은 문제를 푸는 데 꼭 필요할 때만 본다.
-- 구조 확인: `describe_table_schema`, `get_database_tables`, `compare_database_schema` 같은 구조 도구는 그대로 쓴다(데이터 없음).
-- 데이터 수정: Claude 가 SQL 과 쉬운 말 설명("그 여행의 지출 1줄 금액을 바꿉니다")을 대화에 준비하고, **운영자가 Neon 콘솔 SQL 편집기에서 실행한다.** 바꾸기 전 값을 함께 남겨 되돌릴 수 있게 한다.
-
-### 5.5 훅 (`.claude/hooks/neon-guard.mjs`, `.claude/settings.json`)
-
-Claude Code 기본 기능인 훅을 쓴다(정리 원칙: 공식 도구). 파일 맨 위에 왜 필요한지 한 줄을 적는다.
-
-**PreToolUse, matcher `mcp__Neon__.*`** — 판정을 순수 함수 `decideNeonCall(toolName, toolInput)` 로 두고 테스트한다.
-- 대상 브랜치: `tool_input.branch_id` 가 **개발 브랜치 id(`br-wispy-wind-a1ctnjmj`)** 면 모두 허용한다. 없거나 그 밖이면(`main`, 프리뷰 복사본, 미래의 브랜치) 보호 대상이다.
-- 보호 대상에서:
-  - `tool_input` 에 SQL 을 담는 칸(`sql`, `query` 등 문자열)이 있으면, 그 값이 **정확히** `select * from access.stats($tag$…$tag$)` 또는 `access.support(…)` 모양이어야 한다. 앞뒤 공백과 끝의 `;` 만 허용한다. 안쪽 본문에 같은 `$tag$` 가 다시 나오면 거절한다. 아니면 거절하고, 사유를 한국어로 돌려준다("프로덕션은 access.stats / access.support 로만 조회합니다").
-  - 로그·쿼리 문장을 돌려주는 도구는 거절한다: `list_slow_queries`, `explain_sql_statement`, `query_logs`, `query_loki_logs`, `list_log_field_values`, 그리고 `run_sql_transaction` 류.
-  - `role_name` 이 있으면 거절한다.
-  - 그 밖의 도구(구조·브랜치·프로젝트 정보)는 허용한다.
-- 판정할 수 없는 입력(JSON 파싱 실패 등)은 거절한다.
-
-**PostToolUse, matcher `mcp__Neon__run_sql`** — 보호 대상에서 `access.support` 를 불렀으면 '원본 조회 기록' 이슈에 댓글을 단다(`gh api`).
-- 적는 것: 시각(UTC), "지원 조회", 안쪽 SQL 에서 찾은 테이블 이름(가장 잘 찾는 만큼), 돌려받은 줄 수, 세션 링크(있으면).
-- **적지 않는 것: SQL 문장, 값, id.**
-- 이슈 번호는 훅 파일의 상수. 실패하면(네트워크, `gh` 없음) Claude 에게 "자동 기록 실패, 직접 기록하라"는 메시지를 돌려준다(exit 2 피드백).
-- Claude 는 해결한 뒤 같은 이슈에 사유(문의 / 장애)와 조치(PR 링크 / 운영자 데이터 수정 / 답변만)를 한 줄 더 단다(`CLAUDE.md` 규칙).
-
-훅은 사용자 컴퓨터의 Claude Code 에서도 돈다(저장소 설정). `gh` 가 없으면 위처럼 수동 기록으로 넘어간다. 판정(PreToolUse)은 `node` 만 쓴다.
-
-### 5.6 통계 뷰 (`stats` 스키마)
-
-`src/db/schema.ts` 에 `pgSchema("stats")` 와 뷰들을 정의하고 `npm run db:generate` 로 마이그레이션을 만든다. 원칙:
-
-- 출력은 개수·비율·분포뿐이다. 사람 id, 여행 id, 자유 입력 칸, 좌표, 이메일·이름, IP·User-Agent, 토큰, 금액은 출력 칸에 없다. 계산 안에서 id 로 묶는 것은 괜찮다.
-- 날짜로 나누는 표는 **주 단위 이상**, 이탈(퍼널) 코호트는 **월 단위**로 묶는다(제 판단: 사용자가 적어 주 단위 코호트는 한 사람의 진행이 그대로 보인다). 작은 숫자를 가리는 처리는 하지 않는다(지금 규모에서는 통계가 거의 다 가려진다).
-- 떼어 낸 기록(`trips.detached_at IS NOT NULL`)은 여행 수에서 따로 센다.
-- `security_invoker` 를 켜지 않는다(뷰 소유자 권한으로 실행되어야 `stats_reader` 가 바탕 테이블 권한 없이 집계만 본다).
-- 0 으로 나누면 null.
-
-| 뷰 | 칸 | 내용 |
-|---|---|---|
-| `stats.totals` | `metric`, `value` | 가입자, 여행(기록 제외), 기록, 장소, 일정, 지출 항목, 함께하는 사람(멤버 행) 수, 1인당 여행·장소 평균 |
-| `stats.weekly_signups` | `week`, `signups` | 주별 가입 수 |
-| `stats.active_users` | `window_days`, `users` | 최근 7일·30일 활동한 사람 수(`session.updated_at`, 만료돼 지워진 세션은 빠지니 근삿값) |
-| `stats.feature_usage` | `feature`, `trips`, `share` | 기능을 쓴 여행 수·비율: 함께하는 사람, 초대 링크, 예산, 내 돈 예산, 나만 일정, 지출 기록, 숙소 |
-| `stats.trip_length` | `days_bucket`, `trips` | 여행 기간 분포(1, 2–3, 4–7, 8–14, 15+ 일) |
-| `stats.trip_countries` | `country_code`, `trips` | 여행 나라 분포(없음 포함) |
-| `stats.place_regions` | `country_place_id`, `region_place_id`, `places` | 장소 지역 분포(Place ID 기준) + 지역이 비어 있는 장소 수(#134 시작 전 확인용) |
-| `stats.place_categories` | `category`, `places` | 장소 분류 분포 |
-| `stats.budget_setup` | `mode`, `currency`, `trips` | 예산 방식·통화 분포 |
-| `stats.funnel` | `cohort_month`, `signed_up`, `made_trip`, `added_place`, `invited` | 월별 가입 코호트의 단계별 사람 수(여행을 만듦 → 장소를 넣음 → 함께하는 사람이 생김) |
-
-- 뷰가 참조하는 칸을 지우거나 타입을 바꾸는 뒤의 마이그레이션은 실패한다(Postgres 의존성). 같은 마이그레이션에서 뷰를 고쳐야 한다. drizzle-kit 이 뷰를 바꿀 때 무엇을 만드는지 구현에서 확인해 `docs/status.md` 에 적는다.
-- 통계 뷰만 다시 만드는 `DROP VIEW` 는 데이터가 사라지지 않으므로 '파괴적 마이그레이션'에 넣지 않는다(`CLAUDE.md` 에 적음). `human-approved` 는 그대로 필요하다.
-
-### 5.7 규칙과 문서
+### 5.6 규칙과 문서
 
 `CLAUDE.md`:
-- 환경: 세션의 `DATABASE_URL` 은 개발 브랜치(회원 데이터 없음, 비밀번호 따로)이고, 프로덕션 접속 정보는 Vercel 에만 있다. 개발 브랜치를 다시 만들면 `neondb_owner` 비밀번호를 재설정하고 `scripts/migrate.mjs` 의 허용 목록을 고친다. Vercel 프리뷰 브랜치(`preview/*`)는 회원 데이터 복사본이다.
-- 명령: `db:migrate`(개발 브랜치 전용), `db:reset:dev`, `vercel-build`(배포 전용).
-- 프로덕션 조회 규칙: §5.4 그대로. 구조가 막는 것(훅·역할)과 규칙으로만 지키는 것(자유 입력 칸은 꼭 필요할 때만, 대화에 원본을 통째로 옮기지 않기, 해결 뒤 사유·조치 기록)을 나눠 적는다.
-- 데이터 수정: 운영자가 콘솔에서 실행.
-- 작업 흐름의 마이그레이션 PR(§5.2)과 "칸·테이블 삭제는 PR 두 개".
-- 위험 경로 목록에 `scripts/migrate.mjs`, `scripts/db-access.sql`, `src/lib/db-target.ts` 를 더한다. 기준인 `.github/scripts/human-gate.mjs` 도 고친다(테스트 `.github/scripts/*.test.mjs` 포함).
+- 환경: 세션 `DATABASE_URL` = 개발 브랜치(비밀번호 따로). 프로덕션 접속 정보는 Vercel 에만. 개발 브랜치를 다시 만들면 비밀번호 재설정 + `db-target.ts` 허용 목록 수정. `preview/*` 는 회원 데이터 복사본.
+- 명령: `db:migrate`(개발 브랜치 전용), `db:reset:dev`, `vercel-build`(배포 전용), 통계 보기(`curl` 한 줄).
+- 프로덕션 접근: 막는 장치(§4.1 표)와 남는 것(§7.3). 커넥터 허용 목록을 바꾸지 말라고 사용자에게 권하는 문장. 세션은 차단된 도구를 다시 허용해 달라고 하지 않는다(필요하면 이유와 함께 사용자에게 묻는다).
+- 기계용 Route Handler 예외(통계 주소).
+- 마이그레이션 PR 절차(§5.4), 칸·테이블 삭제 PR 두 개.
+- 위험 경로에 `scripts/migrate.mjs`, `src/lib/db-target.ts`, `src/app/api/internal/**`, `src/db/queries/stats.ts` 를 더한다. 기준 `.github/scripts/human-gate.mjs` 와 그 테스트도 고친다.
 
 `docs/status.md`:
 - '다음 할 일' 의 "#139 가 끝나기 전에도…" 줄을 지운다.
-- '로그인한 화면의 브라우저 확인'·'소유권 브라우저 확인'을 개발 브랜치 기준으로 고친다. 프로덕션이 아니니 넣기·지우기 SQL 확인 절차가 필요 없다.
-- '알아 둘 것': 개발 브랜치(schema-only 에는 적용 기록이 없음 → `db:reset:dev`, 비밀번호 재설정), 뷰 의존성, 역할 함수 쓰는 법, 훅이 거절했을 때 할 일.
-- '적용 안 된 마이그레이션' 절 규칙은 없앤다.
+- 브라우저 확인 절차를 개발 브랜치 기준으로 고친다(넣기·지우기 SQL 확인 절차 삭제).
+- '알아 둘 것': 개발 브랜치(schema-only 에는 적용 기록이 없음 → `db:reset:dev`, 비밀번호 재설정), 통계 보는 법, 커넥터 허용 목록, '적용 안 된 마이그레이션' 절 폐지.
 
-이슈:
-- '원본 조회 기록'(새로 만든다): 기록 형식, "저장소가 공개라 회원 내용·SQL·id 를 쓰지 않는다".
-- 프리뷰 이슈(§7.1).
+### 5.7 Vercel 프리뷰가 받는 DB (사용자, Vercel 대시보드)
+
+지금 Vercel 의 `DATABASE_URL` 등은 Neon 통합이 Production 과 Preview 에 함께 건다. 프리뷰 빌드는 프로덕션 접속 정보나 `preview/*`(프로덕션 데이터 복사본)를 받는다. 세션은 브랜치를 push 해 프리뷰 빌드를 일으킬 수 있다. `vercel.json` 이 세션 브랜치의 프리뷰를 막지만 그 파일은 push 하는 커밋 안에 있어 세션이 고칠 수 있다. 그리고 빌드 로그는 세션이 읽는다(§5.3 허용). 그래서 이 길을 **세션 밖 설정으로** 닫는다.
+
+- 사용자가 Vercel 대시보드의 Storage → Neon 저장소 → 연결된 프로젝트에서 **환경을 Production 만 남긴다**(Preview 해제). Neon 통합의 "프리뷰마다 DB 브랜치 만들기"도 끈다. 정확한 화면은 구현 세션이 확인해 안내한다.
+- 그러면 프리뷰 빌드는 DB 접속 정보를 받지 않는다. 프리뷰가 DB 를 써야 하면 Preview 에 `DATABASE_URL` = 개발 브랜치 주소를 따로 넣을 수 있다(회원 데이터 없음). 지금은 넣지 않는다(프리뷰를 거의 안 씀).
+- 확인: 커넥터를 막기 전에 세션이 Vercel MCP 로 환경 변수 목록(값 없이, Sensitive 라 값은 안 보임)을 불러 `DATABASE_URL` 류의 대상이 `production` 뿐인지 본다. 그 뒤 §5.3 대로 그 도구도 차단한다. 남아 있는 `preview/*` Neon 브랜치가 있으면 지운다(지금 0개).
+- 바뀌는 것: Vercel 프리뷰 배포는 로그인한 화면이 동작하지 않는다. `vercel.json` 이 세션·Dependabot 브랜치 프리뷰를 이미 막고 있어 지금 흐름에는 영향이 없다.
 
 ## 6. 진행 순서와 사람이 할 일
 
 ### 진행 상황 (설계 세션, 2026-12-01)
 
-- 사용자가 `dev`(`br-wispy-wind-a1ctnjmj`, 호스트 `ep-floral-tooth-a1iadxpy-pooler.ap-southeast-1.aws.neon.tech`, schema-only, 자동 삭제 없음)를 만들었다. `public` 구조는 `main` 과 같고 회원 데이터는 0줄이다.
-- 프로덕션의 적용 기록 13줄(0000–0012)을 `dev` 에 넣었다. `drizzle-kit migrate` 가 아무것도 다시 적용하지 않는 것을 확인했다.
-- 사용자가 `dev` 의 `neondb_owner` 비밀번호를 재설정하고 클라우드 환경 `DATABASE_URL` 을 새 `dev` 주소로 바꿨다. 옛 비밀번호는 `dev` 에서 거절되고 프로덕션에서는 통한다.
-- 사용자가 클라우드 환경에 `PROD_DATABASE_URL` 을 넣었다(1차 설계). **2차 설계에서는 지운다**(아래 1).
+- 사용자가 `dev`(`br-wispy-wind-a1ctnjmj`, 호스트 `ep-floral-tooth-a1iadxpy-pooler.ap-southeast-1.aws.neon.tech`, schema-only, 자동 삭제 없음)를 만들었다. 구조는 `main` 과 같고 회원 데이터는 0줄이다.
+- 프로덕션의 적용 기록 13줄을 `dev` 에 넣었다(해시·시각, 회원 정보 아님).
+- 사용자가 `dev` 비밀번호를 재설정하고 클라우드 환경 `DATABASE_URL` 을 새 `dev` 주소로 바꿨다. 옛 비밀번호는 `dev` 에서 거절된다.
+- 사용자가 클라우드 환경에 `PROD_DATABASE_URL` 을 넣었다(1차). 3차에서 지운다.
 
 ### 순서
 
-1. **사용자: 클라우드 환경에서 `PROD_DATABASE_URL` 을 지운다.** 새 세션부터 반영된다.
-2. 새 세션(구현): 시작할 때 `DATABASE_URL` 이 `ep-floral-tooth-…`(dev)이고 `PROD_DATABASE_URL` 이 없는지 확인한다.
-3. 구현 PR: `db-target`·`migrate.mjs`·`db-reset-dev.mjs`·`db-access.sql`, 통계 뷰 마이그레이션, 훅, `human-gate.mjs`, `CLAUDE.md`·`docs/status.md`. 개발 브랜치에서 모두 시험한다(훅은 dev id 를 일부러 보호 대상으로 바꾼 테스트 입력으로 시험).
-4. 리뷰(`/code-review`, `/security-review`, Codex) → **사용자: `human-approved`** → 머지.
-5. Vercel 프로덕션 빌드가 마이그레이션 0013 과 `db-access.sql` 을 적용한다. 세션이 빌드 로그와 READY 를 확인한다. 그다음 MCP 로 `select * from access.stats($q$select * from stats.totals$q$)` 가 되는지, `select * from access.support($q$select token from session limit 1$q$)` 가 권한 오류인지, 훅이 `select count(*) from "user"` 를 거절하는지 본다. 결과는 PR 댓글로 남긴다.
-6. `docs/status.md` 정리, #139 닫기.
+1. **사용자**: 클라우드 환경에서 `PROD_DATABASE_URL` 삭제.
+2. **새 세션(구현) 시작**: `DATABASE_URL` 이 `ep-floral-tooth-…` 이고 `PROD_DATABASE_URL` 이 없는지 확인한다.
+3. **사용자(구현 세션이 목록과 화면을 안내)**: Neon 통합의 Preview 해제(§5.7) → 세션이 환경 변수 대상 확인 → 커넥터 허용 목록 설정(§5.3) → 세션이 차단 확인. 이 단계부터 세션은 프로덕션 원본에 닿지 않는다.
+4. 구현 PR: `db-target`·`migrate.mjs`·`db-reset-dev.mjs`, 통계 쿼리와 주소, `human-gate.mjs`, `CLAUDE.md`·`docs/status.md`, `.env.example`. 개발 브랜치에 가짜 데이터를 넣어 통계 숫자를 맞춰 본다.
+5. 리뷰(`/code-review`, `/security-review`, Codex) → **사용자: `human-approved`** → 머지.
+6. **사용자**: Vercel Production 에 `STATS_API_KEY`(Sensitive) 추가, 클라우드 환경에 앱 호스트용 네트워크 시크릿 추가(값은 사용자가 정한 같은 열쇠). 순서상 머지 전에 넣어 두면 첫 배포부터 통계 주소가 열린다.
+7. 배포 확인: 빌드 로그에 "migrate: 적용할 것 없음"(잠금·연결 확인), READY, 런타임 오류. 세션이 통계 주소를 불러 숫자가 나오는지, 열쇠 없이 404 인지 본다. 결과는 PR 댓글로.
+8. `docs/status.md` 정리, #139 닫기, 런타임 로그 이슈 만들기(§7.1).
 
-### 옛 코드와 새 DB (PR 본문에 옮긴다)
+### 옛 코드와 새 DB
 
-1. 적용부터 새 배포 READY 까지: **안전.** 새 스키마 `stats`·`access`, 뷰, 역할, 함수만 더한다. 옛 코드는 이것들을 모른다.
-2. 옛 배포로 되돌릴 때: **안전.** 옛 코드는 이것들을 읽지 않는다. 다만 옛 배포의 `package.json` 에는 `vercel-build` 가 없으므로, 롤백 뒤의 새 프로덕션 빌드(옛 커밋을 다시 배포하는 경우)는 마이그레이션을 돌리지 않는다. 이건 지금과 같다. 롤백 금지선이 아니다.
-- 파괴적 여부: 아님.
+이 이슈에는 마이그레이션이 없다. 되돌리기(롤백)에도 영향이 없다. 옛 배포에는 통계 주소가 없을 뿐이다.
 
 ## 7. 남는 것과 나눈 것
 
-### 7.1 Vercel 프리뷰 (별도 이슈)
+### 7.1 런타임 로그 (별도 이슈)
 
-Vercel 의 `DATABASE_URL` 은 Preview 에도 걸려 있다. 프리뷰 빌드는 Neon 통합이 만든 `preview/*` 브랜치(프로덕션 데이터 복사본)나 프로덕션 접속 정보를 받는다. `vercel.json` 이 세션·Dependabot 브랜치의 프리뷰를 막지만, Vercel 은 push 된 커밋의 `vercel.json` 을 읽으므로 브랜치에서 그 줄을 고치면 프리뷰가 돈다. Vercel MCP 의 배포 만들기 도구도 같은 길이다. 할 일 후보: Preview 의 DB 를 개발 브랜치로 바꾸기(통합이 관리하는 변수라 바꿀 수 있는지 사용자 화면 확인), Neon 통합의 프리뷰 브랜치 끄기, 훅으로 Vercel MCP 의 배포·환경 변수 도구 막기. #141·#142(파기·보관)와도 이어진다.
+세션은 배포 확인을 위해 Vercel 런타임 로그·오류를 읽는다(§5.3 허용). 그런데 DB 쿼리가 실패하면 Drizzle 오류 메시지에 쿼리 매개변수(여행 제목, 메모 같은 값)가 들어갈 수 있고, Next 는 그 오류를 런타임 로그에 남긴다. 그러면 회원 내용이 우연히 세션에 들어온다. 할 일 후보: 서버 오류를 로그에 남기기 전에 매개변수를 지우는 처리(`instrumentation.ts` 등), 또는 로그 도구를 차단하고 운영자가 보는 방식. 이 이슈가 남는 동안 처리방침에는 "오류 기록에 회원 내용이 섞일 수 있다"를 고려해 적는다(#142).
 
-### 7.2 구조가 막지 못하는 것
+### 7.2 #144 에 넘기는 것
+
+- 문의에 묶인 원본 조회: 회원이 문의하며 동의한 여행만, 앱이 정한 모양으로 Claude 에게 보여 준다. 조회 기록은 앱이 DB 에 남겨 세션이 지우거나 끌 수 없다. 기계용 주소이면 통계 주소처럼 열쇠를 쓰되, 이 열쇠는 원본을 여니 Claude 가 몰라야 한다(네트워크 시크릿).
+- 그 전까지는 §5.5.
+
+### 7.3 구조가 막지 못하는 것
 
 - Neon 콘솔의 소유자 접근(운영자 본인).
-- 앱 코드(빌드 때 도는 코드 포함)가 `DATABASE_URL` 로 데이터를 읽거나 내보내는 것. PR 리뷰와 위험 경로 사람 승인으로 다룬다. `scripts/migrate.mjs`·`db-access.sql`·`db-target.ts` 는 위험 경로로 넣는다.
-- 규칙으로만 지키는 것: 자유 입력 칸 최소 조회, 대화에 원본을 통째로 옮기지 않기, 해결 뒤 사유·조치 기록.
+- 리뷰를 통과한 앱 코드가 데이터를 내보내는 것. 앱은 데이터를 읽어야 하니 막을 수 없다. 위험 경로 사람 승인, Codex, `/security-review` 로 다룬다. 일반 앱 코드 PR 은 사람 승인 없이 자동 머지되므로 이 위험은 리뷰 품질에 달려 있다.
+- 커넥터 허용 목록이나 Vercel 연결 환경을 사용자가 나중에 넓히는 것.
+- 런타임 로그에 우연히 섞이는 값(§7.1).
 
 ## 8. 빌더에게 맡긴 것
 
-- 뷰의 정확한 SQL, 이름 다듬기, 퍼널 단계의 세부 정의(§5.6 원칙 안에서).
-- `migrate.mjs` 가 drizzle-kit 을 부르는 방법(자식 프로세스 / drizzle-orm migrator 직접). 조건: 적용한 마이그레이션 이름을 출력할 것.
-- 훅의 테이블 이름 추출 방법(기록용, 판정에는 쓰지 않음).
+- 통계 SQL, 응답 키 이름 다듬기, 퍼널 단계의 세부 정의(§5.2 원칙 안에서).
+- 잠금 키 값, `migrate.mjs` 의 출력 모양.
 - `CLAUDE.md`·`docs/status.md` 의 문구.
