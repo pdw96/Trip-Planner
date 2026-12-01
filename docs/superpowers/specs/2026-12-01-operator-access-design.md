@@ -1,6 +1,6 @@
 # 운영자 접근 줄이기: 앱 개선에 필요한 통계만 보게 (#139)
 
-2026-12-01. 사용자와 대화로 정함(2026-12-01). 빌더 확인(서브에이전트) 반영. 승인 전 초안.
+2026-12-01. 사용자와 대화로 정함(2026-12-01). 빌더 확인(서브에이전트) 반영. 사용자 승인(2026-12-01). 구현 계획: `docs/superpowers/plans/2026-12-01-operator-access.md`.
 
 ## 1. 왜
 
@@ -176,7 +176,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA stats GRANT SELECT ON T
 1. 구현 PR(뷰 마이그레이션, `drizzle.config.ts`, `stats` 스크립트, `.env.example`, `CLAUDE.md`, `docs/status.md`). 마이그레이션 PR 이라 자동 머지를 켜지 않는다.
 2. **사용자: Neon 콘솔에서 schema-only 브랜치 `dev` 를 만든다.** 사용자가 클라우드 환경에 `PROD_DATABASE_URL`(지금 `DATABASE_URL` 값)을 더하고, `DATABASE_URL` 을 `dev` 접속 문자열로 바꾼다. 세션을 다시 열어야 환경 변수가 들어온다. 그 전까지 이 세션은 `DATABASE_URL` 이 프로덕션이니, 단계 3 의 개발 브랜치 작업은 새 변수가 들어온 뒤에 한다.
    - **이 단계를 구현보다 먼저 한다(2026-12-01 정함).** 설계 세션에서 브랜치를 만들고 환경 변수를 바꾼 뒤, 새 세션에서 구현한다. 처음부터 개발 브랜치로 시험할 수 있다.
-3. Claude: 개발 브랜치에 적용 기록을 복사하고(§5.2) `db:migrate:dev` 로 뷰를 적용한다. **사용자: 개발 브랜치에서 §5.3 SQL 을 실행한다.** Claude: `npm run stats` 와 권한 검증을 개발 브랜치로 먼저 해 본다(이때는 `STATS_DATABASE_URL` 을 개발 브랜치 쪽으로 임시로 두거나 스크립트에 대상 인자를 둔다. 빌더가 정한다).
+3. Claude: 개발 브랜치에 뷰를 적용하고, 개발 브랜치에서는 Claude 가 `stats_reader` 를 비밀번호 없는 NOLOGIN 역할로 만들어 권한을 준다(계획 Task 2). 소유자가 `SET ROLE stats_reader` 로 시험한다(`npm run stats -- --dev`). 그래서 개발 브랜치에서는 사용자가 SQL 을 실행하지 않는다(§5.3 의 "각각 한 번씩"을 이렇게 바꿈).
 4. 리뷰 → **사용자: `human-approved`** → Claude: `npm run db:migrate`(프로덕션, 실행 직전 확인).
 5. **사용자: 프로덕션에서 §5.3 SQL 을 실행하고 `STATS_DATABASE_URL` 을 넣는다.** Claude: 권한 검증(§5.3) → 자동 머지.
 6. 배포 확인 뒤 `docs/status.md` 정리, 이슈 닫기.
