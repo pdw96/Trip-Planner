@@ -34,6 +34,7 @@ async function DeleteAccountContent() {
     getCurrentUser(),
     getCurrentAccount(),
   ]);
+  // 비로그인은 홈이 아니라 /account(로그인 버튼이 있는 내 정보)로 보낸다 — /account 와 같은 Play 웹 주소 탈퇴 예외.
   if (!user || !account) redirect("/account");
 
   // 화면 검사는 편의다. 실제 판정은 Server Action 이 다시 한다.

@@ -84,6 +84,7 @@ export async function getDeletionPreview(
 //             기록에 들어온 사람의 행을 cascade 로 지우지 않기 위해, 설계 §5.1-1).
 //  heir_rows  넘겨받는 사람의 멤버 행을 지운다(주인은 멤버 행이 없다).
 //  handed     여행 주인을 넘겨받는 사람으로 바꾼다. 초대 링크·모두의 것은 그대로.
+//  heir_companions  넘긴 것이 기록이면(옛 배포 잔여) 넘겨받는 사람을 그 기록의 동행에서 뺀다(자기 자신과 함께로 보이지 않게).
 //  item_info  지워지지 않는 모든 여행(남의 여행, 넘기는 여행)에 있는 U 의 나만 일정. U 가 이미 나간 여행에 남은 것도
 //             포함한다(설계 §5.1-3).
 //  kept       그 일정에 붙은 U 의 것이 아닌 금액(모임 행, 남의 내 돈)을 일정 밖 지출로 바꾼다. 제목·날짜 규칙은
@@ -98,8 +99,8 @@ export async function getDeletionPreview(
 // 그래서 trips 의 cascade(`WHERE user_id = U`)는 handed 가 주인을 바꾼 여행을 보지 않고, schedule_items 의 cascade
 // (`WHERE for_user_id = U` → budget_items `WHERE schedule_item_id = …`)는 kept 가 연결을 끊은 행을 보지 않는다.
 // PGlite 하네스로 바깥 SELECT 를 바꿔 CTE 실행 순서를 달리해도 같은 결과인 것을 확인했다(#141 구현).
-// 한 행을 두 CTE 가 쓰지 않는다: trip_members 는 heir_rows(넘겨받는 사람 행)만, trips 는 handed 만, budget_items 는
-// kept(U 의 것이 아닌 행)만 쓰고, cascade 는 U 의 행과 지워지는 여행의 행만 지운다.
+// 한 행을 두 CTE 가 쓰지 않는다: trip_members 는 heir_rows(넘겨받는 사람 행)만, trips 는 handed 만,
+// trip_record_companions 는 heir_companions(넘겨받는 사람 행)만, budget_items 는 kept(U 의 것이 아닌 행)만 쓰고, cascade 는 U 의 행과 지워지는 여행의 행만 지운다.
 //
 // 동시성: 읽기는 문 시작 스냅숏이다.
 // - 이 문과 동시에 누가 U 의 혼자 여행에 참여하면 스냅숏에 없어 "함께하는 사람 없는 여행"으로 보고 지운다. 참여한 사람의
@@ -132,6 +133,12 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
       FROM heirs h
       WHERE trips.id = h.trip_id
       RETURNING trips.id
+    ),
+    heir_companions AS (
+      DELETE FROM trip_record_companions c
+      USING heirs h
+      WHERE c.trip_id = h.trip_id AND c.user_id = h.heir_id
+      RETURNING c.trip_id
     ),
     item_info AS (
       SELECT s.id, s.date,

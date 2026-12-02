@@ -1,6 +1,6 @@
 // 내 정보·회원 탈퇴(#141) 화면 문구. ("use server" 파일은 상수를 내보낼 수 없어 따로 둔다.)
 
-export const ACCOUNT_CONFIRM_REQUIRED = "확인했어요에 체크해 주세요.";
+export const ACCOUNT_CONFIRM_REQUIRED = "위 내용을 확인했어요에 체크해 주세요.";
 
 export const ACCOUNT_REAUTH_REQUIRED =
   "본인 확인을 위해 Google 로 다시 로그인해 주세요.";
