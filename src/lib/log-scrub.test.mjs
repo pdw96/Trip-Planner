@@ -45,6 +45,48 @@ test("neon cause: 정한 칸만 남긴다", () => {
   assert.ok(!out.includes("SECRET"));
 });
 
+function pgError() {
+  // pg(pg-protocol) 의 DatabaseError 모양: name 이 "error", severity 와 SQLSTATE code 가 있다.
+  return Object.assign(
+    new Error("duplicate key value violates unique constraint a@b.c"),
+    {
+      name: "error",
+      severity: "ERROR",
+      code: "23505",
+      detail: "Key (email)=(a@b.c) already exists.",
+      where: "SQL function a@b.c",
+      hint: "a@b.c",
+      schema: "public",
+      table: "user",
+      constraint: "user_email_unique",
+    },
+  );
+}
+
+test("pg DatabaseError keeps only allowed fields", () => {
+  for (const err of [
+    pgError(),
+    Object.assign(new Error('Failed query: insert into "user" values ($1)'), {
+      query: 'insert into "user" values ($1)',
+      params: ["a@b.c"],
+      cause: pgError(),
+    }),
+  ]) {
+    const out = scrubError(err);
+    for (const kept of [
+      "code=23505",
+      "table=user",
+      "constraint=user_email_unique",
+      "schema=public",
+    ]) {
+      assert.ok(out.includes(kept), `${kept}\n${out}`);
+    }
+    assert.ok(!out.includes("a@b.c"), out);
+    assert.ok(!out.includes("detail"), out);
+    assert.ok(!out.includes("already exists"), out);
+  }
+});
+
 test("url input: 입력값이 새지 않는다", () => {
   let caught;
   try {

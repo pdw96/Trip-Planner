@@ -4,7 +4,7 @@
 
 ## 스택
 - Next.js 16 (App Router, `src/`), React 19, Tailwind CSS 4, TypeScript
-- DB: Neon Postgres + Drizzle ORM (`@neondatabase/serverless`, neon-http 드라이버)
+- DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션은 Neon 에서 GCP 서울 Cloud SQL 로 옮기는 중(#146)
 - 인증: Better Auth + Google 로그인 (`src/lib/auth.ts`, Drizzle 어댑터)
 - 배포: Vercel (`main` → 프로덕션, PR → 프리뷰)
 - 포맷/린트: Biome (`npm run lint`, `npm run format`)
