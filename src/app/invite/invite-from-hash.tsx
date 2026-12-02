@@ -40,9 +40,11 @@ export function InviteFromHash({ signedIn }: { signedIn: boolean }) {
   const router = useRouter();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [, startTransition] = useTransition();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!signedIn || !token) return;
+    void attempt; // 다시 시도하면 같은 비밀값으로 한 번 더 부른다.
     // # 가 그 사이 바뀌었으면 늦게 온 결과는 버린다.
     let current = true;
     startTransition(async () => {
@@ -63,7 +65,7 @@ export function InviteFromHash({ signedIn }: { signedIn: boolean }) {
     return () => {
       current = false;
     };
-  }, [signedIn, token, router]);
+  }, [signedIn, token, router, attempt]);
 
   if (hash === null) return <Loading />;
   if (!token) return <InvalidInvite signedIn={signedIn} />;
@@ -87,6 +89,16 @@ export function InviteFromHash({ signedIn }: { signedIn: boolean }) {
         <p role="alert" className="max-w-md text-sub">
           {INVITE_LOAD_FAILED}
         </p>
+        <button
+          type="button"
+          className={secondaryButtonClass}
+          onClick={() => {
+            setLoaded(null);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          다시 시도
+        </button>
         <Link href="/" className={secondaryButtonClass}>
           홈으로
         </Link>

@@ -204,3 +204,53 @@ test("digest: 값 같은 것은 버리고 표지는 남긴다", () => {
   );
   assert.ok(!c.includes("digest="));
 });
+
+test("메시지가 스택을 만든 뒤 바뀌어도 옛 메시지 줄이 프레임으로 새지 않는다", () => {
+  const e = new Error("orig\n  at 회원메모");
+  void e.stack;
+  e.message = "short";
+  const out = scrubError(e);
+  assert.ok(!out.includes("회원메모"));
+  assert.ok(/\n {4}at /.test(out));
+});
+
+test("console.assert: 조건은 그대로, 나머지는 거른다", () => {
+  const calls = [];
+  const target = {
+    error() {},
+    warn() {},
+    log() {},
+    info() {},
+    debug() {},
+    assert: (...a) => calls.push(a),
+  };
+  installLogScrub(target);
+  target.assert(false, new Error("SECRET"));
+  assert.equal(calls[0][0], false);
+  assert.equal(typeof calls[0][1], "string");
+  assert.ok(!calls[0][1].includes("SECRET"));
+});
+
+test("scrubError: 오류가 아닌 입력도 던지지 않는다", () => {
+  assert.doesNotThrow(() => scrubError("SECRET"));
+  assert.ok(!scrubError("SECRET").includes("SECRET"));
+  assert.equal(scrubError(null), "<null>");
+});
+
+test("Better Auth 줄의 뒷 인자 글자는 지운다", () => {
+  const calls = [];
+  const target = {
+    error: (...a) => calls.push(a),
+    warn() {},
+    log() {},
+    info() {},
+    debug() {},
+    assert() {},
+  };
+  installLogScrub(target);
+  target.error(
+    "… [Better Auth]: [Adapter Factory] Failed to convert string to date",
+    { value: "SECRET", field: "startDate" },
+  );
+  assert.ok(!inspect(calls).includes("SECRET"));
+});

@@ -18,7 +18,7 @@ const OBJECT_DEPTH = 3;
 const REMOVED = "…(지움)";
 const SCRUB_FAILED = "[log-scrub] 거르기 실패";
 const INSTALLED = Symbol.for("trip-planner.log-scrub.installed");
-const METHODS = ["error", "warn", "log", "info", "debug"] as const;
+const METHODS = ["error", "warn", "log", "info", "debug", "assert"] as const;
 
 /** 메시지가 로그에 남는 유일한 오류. 코드에 적힌 고정 문구만 넣는다(값을 끼우지 않는다). */
 export class LoggableError extends Error {
@@ -79,15 +79,16 @@ function errorLines(
     }
     const stack = e.stack;
     if (typeof stack === "string") {
-      // 첫 덩어리(`이름: 메시지`)를 먼저 떼어 낸다. 메시지 속 `\n  at …` 이 프레임으로 읽히면 안 된다.
-      const message = String(e.message ?? "");
-      const header = `${String(e.name)}: ${message}`;
-      const rest = stack.startsWith(header)
-        ? stack.slice(header.length).split("\n")
-        : stack.split("\n").slice(message.split("\n").length);
-      for (const line of rest) {
-        if (/^\s+at /.test(line)) lines.push(`    ${line.trim()}`);
+      // 프레임 줄은 위치(`파일:줄:칸`, `<anonymous>`, `native`)로 끝나는 `  at …` 줄이다. 메시지의 `  at 값` 줄이 프레임으로 읽히면 안 된다.
+      // 메시지가 스택을 만든 뒤 바뀌었으면(Next 의 formatServerError) 옛 메시지 줄이 프레임 앞에 이어 붙어 있어 머리글로는 자를 수 없으므로,
+      // 끝에서부터 이어진 줄 중 위치 모양인 것만 남긴다.
+      const frameShape = /^\s+at .*(?::\d+:\d+\)?|<anonymous>\)|\(native\))$/;
+      const all = stack.split("\n");
+      const frames: string[] = [];
+      for (let i = all.length - 1; i >= 0 && /^\s+at /.test(all[i]); i--) {
+        if (frameShape.test(all[i])) frames.unshift(`    ${all[i].trim()}`);
       }
+      lines.push(...frames);
     }
 
     const nest = (label: string, value: unknown) => {
@@ -111,7 +112,8 @@ function errorLines(
 
 /** 오류 하나를 정한 칸만 남긴 여러 줄 글자로 바꾼다. */
 export function scrubError(error: unknown): string {
-  return errorLines(error as Error, 0, new WeakSet()).join("\n");
+  if (!isError(error)) return error === null ? "<null>" : `<${typeof error}>`;
+  return errorLines(error, 0, new WeakSet()).join("\n");
 }
 
 function isPlainObject(value: object): boolean {
@@ -129,8 +131,10 @@ function scrubValue(
   value: unknown,
   depth: number,
   ancestors: WeakSet<object>,
+  redactStrings = false,
 ): unknown {
   if (isError(value)) return scrubError(value);
+  if (typeof value === "string") return redactStrings ? REMOVED : value;
   if (typeof value !== "object" || value === null) return value;
   const isArray = Array.isArray(value);
   const isMap = value instanceof Map;
@@ -143,7 +147,8 @@ function scrubValue(
   if (depth >= OBJECT_DEPTH) return "…(깊이 초과)";
   ancestors.add(value);
   try {
-    const next = (v: unknown) => scrubValue(v, depth + 1, ancestors);
+    const next = (v: unknown) =>
+      scrubValue(v, depth + 1, ancestors, redactStrings);
     if (isArray) return value.map(next);
     if (isMap) {
       return new Map([...value].map(([k, v]) => [next(k), next(v)]));
@@ -179,28 +184,40 @@ export function scrubBetterAuthText(text: string): string {
 }
 
 /** console 인자 하나를 바꾼다. */
-export function scrubArg(arg: unknown): unknown {
+export function scrubArg(arg: unknown, redactStrings = false): unknown {
   if (typeof arg === "string") {
-    return arg.includes("[Better Auth]:") ? scrubBetterAuthText(arg) : arg;
+    if (arg.includes("[Better Auth]:")) return scrubBetterAuthText(arg);
+    return redactStrings ? REMOVED : arg;
   }
-  return scrubValue(arg, 0, new WeakSet());
+  return scrubValue(arg, 0, new WeakSet(), redactStrings);
 }
 
-/** console 의 다섯 메서드를 감싼다. 같은 대상에 두 번 불러도 한 번만 감싼다. */
+// Better Auth 는 `{ value: "<입력>", field }` 같은 값을 뒷 인자로 넘긴다. 태그 줄의 뒷 인자는 글자를 모두 지운다.
+function scrubArgs(args: unknown[], skip: number): unknown[] {
+  const tagged =
+    typeof args[skip] === "string" && args[skip].includes("[Better Auth]:");
+  return args.map((arg, i) =>
+    i < skip ? arg : scrubArg(arg, tagged && i > skip),
+  );
+}
+
+/** console 의 여섯 메서드(assert 는 첫 인자 조건을 그대로 둔다)를 감싼다. 같은 대상에 두 번 불러도 한 번만 감싼다. */
 export function installLogScrub(
-  target: Pick<Console, "error" | "warn" | "log" | "info" | "debug">,
+  target: Pick<Console, "error" | "warn" | "log" | "info" | "debug" | "assert">,
 ): void {
   const marked = target as unknown as Record<symbol, unknown>;
   if (marked[INSTALLED]) return;
   marked[INSTALLED] = true;
   for (const method of METHODS) {
     const original = target[method] as (...args: unknown[]) => void;
+    if (typeof original !== "function") continue;
+    const skip = method === "assert" ? 1 : 0;
     target[method] = (...args: unknown[]) => {
       let safe: unknown[];
       try {
-        safe = args.map(scrubArg);
+        safe = scrubArgs(args, skip);
       } catch {
-        safe = [SCRUB_FAILED];
+        safe = skip ? [args[0], SCRUB_FAILED] : [SCRUB_FAILED];
       }
       original.apply(target, safe);
     };
