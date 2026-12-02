@@ -1,6 +1,6 @@
 # 운영자 DB 접속기록 1년 보관 + DB 서울 이전 (#146, #147 의 DB 부분)
 
-2026-12-02. 사용자와 대화로 정함. **사용자 승인 대기.** 빌더 검토(질문 3개)를 거쳐 사용자 답을 반영했다(§2).
+2026-12-02. 사용자와 대화로 정함. **사용자 승인 대기.** 빌더 검토(질문 3개)를 거쳐 사용자 답을 반영했고, 이어서 Terraform·읽기 전용 신원을 더했다(§2, §5.10, §5.11).
 
 ## 1. 왜
 
@@ -27,6 +27,8 @@
 - 비용은 사용자의 Google AI Pro 구독에 딸린 **매달 $10 Google Cloud 크레딧**으로 대부분 덮는다(§3 '비용'). **크레딧을 넘는 비용은 매달 $15 까지.** 넘을 것 같으면 멈추고 다시 묻는다. 구독이 끝나도 카드 결제로 계속 간다(§5.9).
 - **운영자(소유자)가 pgAudit 를 거치지 않는 길은 '기록 + 점검'으로 다룬다.** 내보내기·복제·백업 복원·기본 사용자 비밀번호 재설정·서비스 계정 빌리기·로그 설정 변경은 Admin Activity 감사 로그(누가·언제·어디서·무엇을)로 남고, 점검 기준에 넣어 본다. 구조로 막지는 않는다(1인 운영이라 비상 계정도 결국 본인). 처리방침에는 "막는다"가 아니라 "기록하고 점검한다"로 적는다(§5.6, §6 '남는 것').
 - **이전 작업은 복원 쪽만 기록한다.** Cloud SQL 복원을 기록되는 운영자 계정으로, 덤프는 COPY 형식으로 해서 문장·시각·계정은 남고 회원 값은 남지 않게 한다. Neon 덤프 쪽은 기록 수단이 없어 PR·권한 기록에 적는다(§5.7).
+- **GCP 자원은 Terraform 으로 만든다.** 코드는 저장소(`infra/`)에 두고 PR 로 리뷰하며, 적용(`plan`·`apply`)은 **운영자가 Cloud Shell 에서** 한다. CI 에는 GCP 권한을 주지 않는다. 프로덕션을 가리키는 값은 커밋하지 않는 변수 파일에 둔다. 저장소는 공개로 둔다(§5.10). 사용자: "추후에 어차피 terraform 작성할 거".
+- **세션용 읽기 전용 신원을 둔다.** 운영자가 만든 별도 Google 계정에 데이터에 닿지 않는 보기 권한만 주고, 그 계정으로 Google 관리형 원격 MCP(Cloud SQL·Cloud Logging)를 claude.ai 사용자 지정 커넥터로 연결한다. 세션에는 키를 두지 않는다(§5.11).
 - §8 의 다섯 가지는 제안대로: 가장 작은 공유 코어로 시작, 전환 뒤 24시간 되돌리기 창·Neon 프로젝트는 1주 뒤 삭제, 점검은 매월 1회 + 운영자가 DB 에 들어간 직후, SQL 값(파라미터)은 기록하지 않고 운영자 조회는 값을 문장에 직접 쓰도록 안내, 쓰기 멈춤은 평일 새벽 몇 분.
 
 ## 3. 확인한 사실
@@ -40,6 +42,13 @@
   - Google AI Pro 크레딧: "$10 USD per month in GenAI and Google Cloud developer credits". "Cloud credits may be spent on any eligible Google Cloud or Google Maps Platform product." Google Developer Program 에서 혜택을 활성화해야 하고, 크레딧은 활성화한 날 기준 매달 나오며 1년 뒤 사라진다. 결제 계정 하나에만 넣는다(Google Developer Program Benefits FAQ, 2026-12-02 읽음). 할인 제외 목록 현재 판은 열어 보지 못했다(예전 판에 Cloud SQL 일반 사용은 없었다).
   - Cloud SQL 가장 작은 공유 코어는 **매달 $10~15 로 추정**(서울 가격표는 세션에서 열리지 않아 확인 못 함 — 구현 첫 단계에서 확인).
   - 앱이 이미 Google 지도 API 를 쓴다. 같은 결제 계정이면 $10 를 지도와 나눠 쓴다. 사용자가 GCP 콘솔 결제 → 크레딧에서 확인한다.
+- **로그 버킷 잠금**(Cloud Logging 문서 "Lock a bucket", 2026-12-02 확인): 잠금은 되돌릴 수 없다. 잠그면 보관 기간을 바꿀 수 없고, 모든 항목이 보관 기간을 채울 때까지 버킷을 지울 수 없다. **콘솔에서는 잠글 수 없고** gcloud·API·Terraform(`google_logging_project_bucket_config.locked`)으로 잠근다. **잠근 버킷이 있어도 프로젝트는 지울 수 있다** — 문서는 실수로 지우지 않게 프로젝트에 lien 을 걸라고 권한다.
+- **로그 보관 위치와 요금**(Cloud Logging 문서): Admin Activity·System Event 감사 로그는 `_Required` 버킷에 400일, 바꿀 수 없음. Data Access 감사 로그는 기본으로 `_Default`(30일)에 간다. 30일을 넘겨 보관하는 로그에는 보관 요금이 붙는다.
+- **Terraform**(hashicorp/terraform-provider-google 문서): `google_sql_database_instance`(`database_version` 에 `POSTGRES_18` 이 있음 — Cloud SQL 버전 문서는 따로 확인), `google_sql_user`(`CLOUD_IAM_USER`·`CLOUD_IAM_SERVICE_ACCOUNT` 는 비밀번호를 두지 않음), `google_project_iam_audit_config`(`DATA_READ`·`DATA_WRITE`), `google_logging_project_bucket_config`(`retention_days`, `locked`), `google_iam_deny_policy`, `google_billing_budget` 이 있다. Terraform 문서: 상태 파일에 민감한 값이 들어갈 수 있고, GCS 백엔드는 잠금을 지원하며 버킷 버전 관리를 강하게 권한다.
+- **Vercel OIDC**(Vercel 문서 "Connect to GCP"): GCP Workload Identity 공급자로 공식 안내가 있다. 토큰은 빌드 때 `VERCEL_OIDC_TOKEN`, 함수 실행 때 `x-vercel-oidc-token` 머리글로 나온다. `sub` 가 `owner:<팀>:project:<프로젝트>:environment:production` 꼴이라 프로덕션만 받게 조건을 걸 수 있다.
+- **Cloud SQL Node 커넥터**(README): `pg` 와 IAM 자동 인증(비밀번호 없음)을 지원하고, 자격은 Application Default Credentials 로 찾는다. Vercel OIDC 외부 계정 자격을 넘기는 방법은 확인하지 못했다(§10).
+- **Google 관리형 원격 MCP**(Google Cloud MCP 문서): 서비스마다 주소가 있다(Cloud SQL `sqladmin.googleapis.com/mcp`, Cloud Logging `logging.googleapis.com/mcp`). OAuth + IAM 으로 인증하고, claude.ai 사용자 지정 커넥터로 넣을 수 있다(Pro 이상). IAM 거부 정책으로 읽기 전용이 아닌 MCP 도구(`tool.isReadOnly` 가 아닌 것) 호출을 막을 수 있다 — 속성 이름이 문서 판마다 달라 적용 때 확인. Cloud SQL MCP 에는 SQL 실행 도구가 있다.
+- **GitHub**: 무료 요금제에서는 비공개 저장소에 ruleset 이 걸리지 않는다(Pro·Team 부터). 비공개로 바꾸면 `main` 보호와 `human-gate` 필수 검사가 풀리므로 저장소는 공개로 둔다.
 
 ## 4. 고른 방법과 버린 방법
 
@@ -50,6 +59,24 @@
 | 앱 안 "운영자 조회 화면"이 기록을 남김 | 콘솔 대신 앱 경로로만 조회 | 버림. 기록 저장소도 운영자 소유라 제8조③(임의 삭제 불가)을 채우기 어렵고, 콘솔 접근이 그대로 남는다 |
 | 수기 기록 | 접속할 때마다 운영자가 적음 | 버림. 안내서가 접속기록으로 인정하지 않는다 |
 | 앱까지 GCP(Cloud Run) | 서버 코드도 서울 GCP 로 | 이번 범위 밖(사용자 결정). 프리뷰 배포·배포 흐름·주소(`*.vercel.app`)·CDN 을 다시 만들어야 한다. 함수 지역을 서울로 바꾸면 "처리 위치가 한국"이라는 큰 효과는 얻는다 |
+
+GCP 자원을 만드는 방법:
+
+| 방법 | 판단 |
+|---|---|
+| **Terraform 코드는 저장소, 적용은 운영자(Cloud Shell)** | **고름.** 설정이 코드·리뷰로 남아 안전성 확보조치의 근거가 되고, 나중에 import 할 일이 없다. CI 에 GCP 권한이 없어 세션이 워크플로를 고쳐 권한을 쓰는 길이 생기지 않는다 |
+| 콘솔에서 손으로 | 버림. 나중에 Terraform 으로 갈 때 다시 가져와야 하고, 버킷 잠금은 콘솔에서 되지도 않는다 |
+| Terraform 을 CI(GitHub OIDC)가 적용 | 지금은 버림. 세션이 GitHub 에서 사용자 계정으로 움직여(#139) 워크플로를 고친 PR 이 CI 의 GCP 권한을 쓸 수 있다. 함께 일하는 사람이 생기면 `main`·Environment 승인으로 묶어 다시 본다 |
+| 저장소를 비공개로 | 버림. 무료 요금제에서 ruleset·CodeQL·비밀 값 검사가 꺼진다. 프로덕션 값은 커밋하지 않는 변수 파일로 해결한다 |
+
+세션이 GCP 를 읽는 방법:
+
+| 방법 | 판단 |
+|---|---|
+| **별도 저권한 Google 계정 + Google 관리형 원격 MCP(사용자 지정 커넥터)** | **고름.** 세션에 키가 없고(토큰은 claude.ai 가 보관), 권한은 그 계정의 IAM 보기 권한으로 끝난다 |
+| 운영자 본인 계정으로 원격 MCP 연결 | 버림. 소유자 권한 그대로라 SQL 실행·내보내기까지 닿는다 |
+| 로컬 gcloud MCP + 서비스 계정 키 | 버림. 키가 세션 환경(평문 변수)에 남고, MCP 의 차단 목록은 권한 경계가 아니다 |
+| 읽기 권한 없이 운영자가 결과를 붙여 줌 | 대안. 원격 MCP 가 이 세션에서 안 뜨면 이 방법으로 간다 |
 
 ## 5. 설계
 
@@ -116,18 +143,20 @@
 
 **보관과 위·변조 방지**:
 - Cloud SQL 의 pgAudit 기록은 Data Access 감사 로그로 Cloud Logging 에 간다. 프로젝트에서 Cloud SQL Data Access 감사 로그를 켠다.
-- 로그 라우터 싱크로 이 인스턴스의 Data Access 로그(pgAudit)와 관련 Admin Activity 로그를 **전용 로그 버킷**(서울 지역)에 보낸다. 보관 기간 **400일**(1년 + 여유), **버킷 잠금(locked)**. 잠그면 보관 기간을 줄이거나 기간 전에 지울 수 없고(프로젝트 소유자 포함), Cloud Logging 의 로그 항목은 고칠 수 없다. 잠금은 되돌릴 수 없으니 보관 기간을 정한 뒤 잠근다.
+- 로그 라우터 싱크로 이 인스턴스의 Data Access 로그(pgAudit)와 관련 Admin Activity 로그를 **전용 로그 버킷**(서울 지역)에 보낸다. 보관 기간 **400일**(1년 + 여유), **버킷 잠금(locked)**. 잠그면 보관 기간을 줄이거나 기간 전에 버킷을 지울 수 없고(프로젝트 소유자 포함), Cloud Logging 의 로그 항목은 고칠 수 없다. 잠금은 되돌릴 수 없고 콘솔에서는 안 되므로 Terraform 으로 보관 기간을 정한 뒤 잠근다.
+- 프로젝트째 지우는 것을 막으려고 프로젝트에 **lien** 을 건다(`google_resource_manager_lien`). 소유자는 lien 을 풀 수 있으므로 lien 해제·프로젝트 삭제 요청도 점검 기준에 넣는다.
+- `_Default` 로 가는 Data Access 로그는 제외 필터로 중복 보관을 피할지 빌더가 정한다(사람 사용자만 기록해 양이 적다).
 - Admin Activity 로그는 기본 `_Required` 버킷에 400일 보관된다(바꿀 수 없음). 그래도 전용 버킷에 같이 모아 점검을 한곳에서 한다.
 - 비용: 사람 사용자만 기록하므로 양이 매우 적다. Cloud Logging 무료 범위 안으로 본다(빌더 확인).
 
 **점검**(제8조②): 기준을 `docs/access-log-review.md`(새 문서)에 적는다 — 주기(매월 1회 + 운영자가 DB 에 들어간 직후), 방법(로그 탐색기 저장 쿼리로 수동 점검), 점검 기준(안내서 비정상 행위 예시: 운영자 외 계정, 업무시간 밖, 낯선 IP, 대량 조회·다운로드·삭제), 사후조치(사유 기록, 필요하면 비밀번호·권한 교체, 유출이면 신고).
-- **pgAudit 를 거치지 않는 소유자 조작도 점검 기준에 넣는다**(사용자 결정): Cloud SQL 내보내기·가져오기·복제·백업 복원, 사용자 생성·비밀번호 재설정, 플래그 변경(pgAudit·로그), 서비스 계정 키 생성·가장(impersonation), IAM 정책 변경, 로그 싱크·제외 필터·버킷 변경. 모두 Admin Activity 감사 로그(`_Required` 400일, 끌 수 없음)에 남는다. 서비스 계정 가장처럼 Data Access 에만 남는 것은 빌더가 확인해 필요한 Data Access 로그(IAM)를 켠다. 점검 결과는 같은 문서에 날짜·결과 한 줄씩(내용 없이). 1인 운영이라 "별도 부서 점검"은 할 수 없음을 적는다.
+- **pgAudit 를 거치지 않는 소유자 조작도 점검 기준에 넣는다**(사용자 결정): Cloud SQL 내보내기·가져오기·복제·백업 복원, 사용자 생성·비밀번호 재설정, 플래그 변경(pgAudit·로그), 서비스 계정 키 생성·가장(impersonation), IAM 정책 변경, 로그 싱크·제외 필터·버킷 변경. lien 해제·프로젝트 삭제 요청도 넣는다. 모두 Admin Activity 감사 로그(`_Required` 400일, 끌 수 없음)에 남는다. 서비스 계정 가장처럼 Data Access 에만 남는 것은 빌더가 확인해 필요한 Data Access 로그(IAM)를 켠다. 점검 결과는 같은 문서에 날짜·결과 한 줄씩(내용 없이). 1인 운영이라 "별도 부서 점검"은 할 수 없음을 적는다.
 
 ### 5.7 이전 절차 (운영자 콘솔 작업 위주)
 
 세션은 프로덕션 접속 정보를 다루지 않는다. 세션이 단계별 안내와 명령(접속 정보 자리는 비워 둠)을 준비하고 운영자가 실행한다. 데이터가 약 10MB 수준이라 복사는 몇 분이다.
 
-1. **준비(운영자)**: GCP 프로젝트·결제 계정·크레딧 연결 확인 → Cloud SQL 인스턴스 → 운영자 IAM 사용자 → pgAudit·Data Access 로그·로그 버킷(잠금은 확인 뒤)·싱크 → 서비스 계정·Workload Identity 풀(Vercel OIDC).
+1. **준비(운영자)**: GCP 프로젝트·결제 계정·크레딧 연결 확인, Terraform 상태 버킷 → `infra/` 를 `terraform apply`(Cloud SQL 인스턴스, 운영자 IAM 사용자, pgAudit·Data Access 로그, 로그 버킷·싱크, lien, 서비스 계정·Workload Identity 풀, 예산 알림, 읽기 전용 신원) → 로그가 버킷에 들어오는 것을 확인한 뒤 `locked = true` 로 다시 적용(§5.10).
 2. **구조 확인(세션)**: 코드 PR(드라이버·커넥터·마이그레이션 스크립트·대상 판정)은 로컬 Postgres 로 시험. 이 PR 은 머지해도 Vercel 접속 설정이 Neon 이면 Neon 으로 돌아야 한다 — 두 DB 를 모두 지원하거나, 아니면 PR 머지와 전환을 같은 시점에 묶는다(빌더가 정하되 "옛 코드와 새 DB" 판정을 PR 에 적는다).
 3. **쓰기 멈춤(운영자)**: 회원이 적은 시간에 Neon DB 를 읽기 전용으로(`ALTER DATABASE … SET default_transaction_read_only = on` 후 연결 재시작). 그동안 앱의 쓰기는 오류가 난다(한국어 오류 문구로 보이는지 확인). 몇 분 예상.
 4. **복사(운영자, Cloud Shell)**: `pg_dump` 로 Neon 의 `public`·`drizzle` 스키마만 덤프(`neon_auth` 제외) → Cloud SQL 로 복원. 행 수 대조(테이블별 개수만 세션에 알려 줌).
@@ -140,8 +169,8 @@
 
 ### 5.8 권한과 기록
 
-- `docs/access-rights.md` '지금 권한' 표를 Cloud SQL 기준으로 고친다: 운영자(GCP 프로젝트 소유자, IAM DB 사용자), 앱(서비스 계정), 프로덕션 빌드(같은 서비스 계정 또는 마이그레이션용), Claude 세션(GCP 권한 없음, 로컬 DB).
-- 변경 내역에 각 단계(인스턴스 생성, IAM 사용자, 서비스 계정·WIF, Vercel 환경 변수, 통합 해제, Neon 삭제, 클라우드 환경 변경)를 한 줄씩. 이 설계 대화에서 잠시 연 호스트(아래)도 적는다.
+- `docs/access-rights.md` '지금 권한' 표를 Cloud SQL 기준으로 고친다: 운영자(GCP 프로젝트 소유자, IAM DB 사용자), 앱(서비스 계정), 프로덕션 빌드(같은 서비스 계정 또는 마이그레이션용), Claude 세션(로컬 DB, GCP 는 읽기 전용 신원의 커넥터로 설정·관리 기록·비용만 — Data Access·DB 접속 없음).
+- 변경 내역에 각 단계(인스턴스 생성, IAM 사용자, 서비스 계정·WIF, 읽기 전용 신원·커넥터·거부 정책, Vercel 환경 변수, 통합 해제, Neon 삭제, 클라우드 환경 변경·허용 호스트)를 한 줄씩. 이 설계 대화에서 잠시 연 호스트(아래)도 적는다.
 - 설계 대화 중 세션 환경 허용 호스트를 두 번 잠시 바꿨다: `www.pipc.go.kr`·`pipc.go.kr`·`www.law.go.kr`·`business.cch.com` 추가 후 제거, `pipc.go.kr` 추가 후 제거(안내서 원문 확인, 사용자 요청). 이 설계 PR 에서 기록한다.
 
 ### 5.9 비용 관문
@@ -149,7 +178,30 @@
 - 구현 첫 단계에서 서울 Cloud SQL(가장 작은 공유 코어)·백업·Cloud Logging 가격을 공식 가격표로 확인하고, 지도 API 와 같은 결제 계정인지 본다. 크레딧 $10 를 빼고 매달 $15 를 넘을 것 같으면 **멈추고 사용자에게 다시 묻는다.**
 - 결제 계정에 예산 알림을 건다(크레딧 적용 전 금액 기준 $25 = 크레딧 $10 + 상한 $15, 50%·90%·100%).
 - 구독이 끝나 크레딧이 끊겨도 카드 결제로 계속 간다.
-- 버킷 잠금: 로그가 버킷에 들어오는 것을 확인한 직후 잠근다(제8조③을 처음부터 지키려고). 잠근 뒤에는 마지막 기록부터 400일 동안 GCP 프로젝트를 지울 수 없다. 나중에 GCP 를 떠나도 DB 를 지운 뒤 기록만 남은 프로젝트의 요금은 거의 0 이다.
+- 버킷 잠금: 로그가 버킷에 들어오는 것을 확인한 직후 잠근다(제8조③을 처음부터 지키려고). 잠근 버킷은 보관 기간이 찰 때까지 지울 수 없지만 **프로젝트째 지우면 기록도 사라질 수 있어** 프로젝트에 lien 을 건다(§3 '로그 버킷 잠금'). 나중에 GCP 를 떠나도 마지막 기록부터 400일 동안은 DB 를 지운 뒤 기록만 남은 프로젝트로 둔다(요금은 거의 0).
+
+### 5.10 Terraform
+
+- 위치: `infra/`(새 폴더). **위험 경로에 `infra/**` 를 더한다** — `.github/scripts/human-gate.mjs` 를 고치는 일이라 그 PR 자체도 `human-approved` 가 필요하다.
+- 범위: GCP 프로젝트 안의 자원 — Cloud SQL 인스턴스(플래그·백업·IAM 인증), IAM DB 사용자(운영자·앱 서비스 계정), 서비스 계정과 Workload Identity 풀·공급자(Vercel 프로덕션만), Data Access 감사 로그 설정, 로그 버킷(400일·잠금)·싱크, 프로젝트 lien, 예산 알림, MCP 쓰기 도구 거부 정책, 읽기 전용 신원의 IAM 바인딩(§5.11). 프로젝트·결제 계정 연결과 상태 버킷은 처음 한 번 운영자가 만든다(Terraform 이 자기 상태 버킷을 만들 수는 없음).
+- 범위 밖: 데이터 이전(§5.7)과 DB 안의 권한·`ALTER ROLE … SET pgaudit.log`(SQL. 운영자가 Studio 에서 실행하고 그 실행도 기록된다 — Terraform 으로 할지는 빌더가 정함), 기본 사용자 비밀번호(콘솔에서 무작위로).
+- **적용은 운영자**: Cloud Shell 에서 `terraform plan` → 출력을 세션에 붙여 줌(회원 데이터 없음) → 세션이 검토 → `terraform apply`. 세션과 CI 는 GCP 자격이 없어 적용하지 못한다.
+- **공개 저장소**: 프로젝트 ID·번호, 인스턴스 이름, 운영자·읽기 전용 계정 이메일, Vercel 팀 이름처럼 프로덕션을 가리키는 값은 변수로 두고, 값 파일(`*.tfvars`)과 백엔드 설정 값은 커밋하지 않는다(`.gitignore`). 저장소에는 `*.tfvars.example`(자리표시만).
+- **상태 파일**: 운영자 프로젝트 안의 GCS 버킷(버전 관리 켬, 공개 접근 막음). Terraform 이 비밀 값을 만들지 않게 한다 — `root_password` 와 비밀번호 사용자를 Terraform 에 두지 않고, 서비스 계정 키도 만들지 않는다. 그래서 상태 파일에 비밀이 없다.
+- 실수 방지: 로그 버킷·인스턴스에 `deletion_policy = "PREVENT"`·`deletion_protection = true`.
+- 세션의 검사: 클라우드 환경 설정 스크립트로 Terraform CLI 를 깔고 `terraform fmt -check`·`validate` 를 돌린다. `registry.terraform.io`·`releases.hashicorp.com` 허용이 필요하다(승인 카드, `docs/access-rights.md` 기록). 허용되면 HashiCorp 의 Terraform MCP 플러그인(레지스트리 문서 검색, GCP 자격 없음)도 쓸 수 있다 — 선택.
+- 나중에 함께 일하는 사람이 생기면 CI 적용(GitHub OIDC + `main`·Environment 승인)으로 넘어간다(§9).
+
+### 5.11 세션용 읽기 전용 신원
+
+- 운영자가 **별도 Google 계정**을 만든다(운영자 본인 계정을 쓰지 않음). 2단계 인증을 켠다.
+- 그 계정에 주는 권한(Terraform): Cloud SQL Viewer(인스턴스 설정·플래그·사용자 이름·백업 목록. 접속·내보내기 없음), Logs Viewer(Admin Activity·싱크·버킷 설정), 결제 계정의 Billing Viewer. **주지 않는 것**: Private Logs Viewer(Data Access = pgAudit 문장), DB 로그인(IAM DB 사용자로 만들지 않음, `cloudsql.instances.connect` 없음), 프로젝트 기본 역할(뷰어 포함).
+- Logs Viewer 가 전용 버킷의 Data Access 기록까지 읽게 되는지 확인한다. 읽히면 그 버킷 접근을 로그 뷰 단위로 빼거나 Logs Viewer 대신 더 좁은 권한을 쓴다(빌더).
+- 프로젝트에 **읽기 전용이 아닌 MCP 도구 호출 거부 정책**(이 계정 대상)을 건다. 이중 장치다.
+- 연결: Google 관리형 원격 MCP 중 Cloud SQL(`sqladmin.googleapis.com/mcp`)·Cloud Logging(`logging.googleapis.com/mcp`)을 claude.ai 사용자 지정 커넥터로, 운영자가 만든 OAuth 클라이언트로 이 계정이 로그인한다. 토큰은 claude.ai 가 보관하고 세션 환경에는 키가 없다.
+- `.claude/settings.json` 에서 이 커넥터의 쓰기·SQL 실행 도구를 deny 로 막는 것도 검토한다(세션 안 장치, 위험 경로).
+- 쓰임: 이전 중 설정 확인(플래그, 버킷 잠금, 싱크, lien, 예산), 이후 설정 변경 검토. 접속기록 점검 자체는 운영자가 콘솔에서 한다(Data Access 를 세션이 읽지 않음).
+- 원격 MCP 커넥터가 클라우드 세션에 뜨지 않으면 이 신원은 만들지 않고 "운영자가 결과를 붙여 줌"으로 간다.
 
 ## 6. 목표 · 비목표 · 반목표
 
@@ -169,10 +221,14 @@
   - 세션이나 프리뷰 빌드가 Cloud SQL 접속 정보·권한을 얻는다.
   - 공개 저장소에 프로덕션 인스턴스 이름·IP·접속 정보·서비스 계정 키가 들어간다.
   - 이전 중 회원 데이터가 사라지거나 두 DB 에 갈라져 쓰인다.
+  - Terraform 상태 파일이나 저장소에 비밀 값(비밀번호, 서비스 계정 키)이 들어간다. `*.tfvars` 가 커밋된다.
+  - CI 나 세션이 GCP 에 쓰기 권한을 얻는다.
+  - 읽기 전용 신원이 Data Access 로그(pgAudit 문장)나 DB 데이터를 읽을 수 있다.
 
 - 남는 것 (받아들임, 처리방침에 "막는다"고 적지 않음)
   - 소유자 조작(내보내기·복제·복원·비밀번호 재설정·서비스 계정 가장·로그 설정 변경)으로 데이터에 닿는 것. "누구의 정보를"은 남지 않고 Admin Activity 와 점검으로 다룬다.
   - 이전 때 Neon 쪽 덤프(기록 수단 없음, 한 번).
+  - 소유자가 lien 을 풀고 프로젝트째 지워 기록을 없애는 것. Admin Activity 와 점검으로 다룬다(지운 뒤에는 그 기록도 함께 사라질 수 있어, 점검 주기 사이의 일은 남지 않을 수 있다).
   - 세션이 쓴 앱 코드를 통한 의도적 우회(#139 와 같음, 리뷰로 다룬다).
 
 ## 7. 처리방침(#142)에 넘길 것
@@ -194,6 +250,7 @@
 - 회원(이용자) 접속기록 3개월 보관(통신비밀보호법, 안내서 Q&A 7-2). Vercel 로그 보관 기간으로 되는지 확인. 새 이슈.
 - 앱(서버 코드) GCP 이전과 자기 도메인. 새 이슈.
 - 앱 DB 역할 분리(런타임 역할은 DML 만, 마이그레이션 역할 따로).
+- Terraform CI 적용(GitHub OIDC + `main`·Environment 승인) — 함께 일하는 사람이 생기거나 앱을 GCP 로 옮길 때.
 - #147 의 나머지(위탁·국외 이전 판정, Claude 조회 처리)는 #142 와 함께.
 
 ## 10. 빌더에게 맡기는 것
@@ -204,3 +261,6 @@
 - 풀 크기와 공유 코어 최대 연결 수.
 - 코드 PR 과 전환의 순서("옛 코드와 새 DB" 판정 포함).
 - 세션 로컬 Postgres 설치 방법(설정 스크립트)과 `db-target.ts` 판정 방식.
+- Cloud SQL 커넥터에 Vercel OIDC 외부 계정 자격을 넘기는 방법(`google-auth-library` 의 `ExternalAccountClient` 등).
+- Terraform 모듈 구성, provider 버전 고정, `_Default` 의 Data Access 제외 필터 여부.
+- 원격 MCP 의 실제 도구 목록과 읽기 전용 표시, 거부 정책 속성 이름, 사용자 지정 커넥터가 클라우드 세션에 뜨는지.
