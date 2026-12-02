@@ -106,7 +106,7 @@ test("resolveDbConnection rejects unknown DB_CONNECTION", () => {
 });
 
 function fakeDeps() {
-  const calls = { token: 0, connector: 0, getOptions: 0 };
+  const calls = { token: 0, connector: 0, getOptions: 0, close: 0 };
   const deps = {
     getToken: async () => {
       calls.token += 1;
@@ -120,7 +120,9 @@ function fakeDeps() {
           calls.lastOptions = opts;
           throw new Error("fake connector: no network in tests");
         },
-        close: () => {},
+        close: () => {
+          calls.close += 1;
+        },
       };
     },
   };
@@ -155,5 +157,23 @@ test("createPool url mode sets pool size and idle timeout", async () => {
   assert.equal(pool.options.max, 2);
   assert.equal(pool.options.idleTimeoutMillis, 5000);
   assert.equal(pool.options.connectionString, URL_POOLED);
+  await pool.end();
+});
+
+test("createPool cloudsql end closes the connector", async () => {
+  const { calls, deps } = fakeDeps();
+  const conn = resolveDbConnection(CLOUDSQL_ENV, "runtime");
+  const pool = createPool(conn, { max: 1, idleTimeoutMillis: 1000 }, deps);
+  await assert.rejects(pool.connect(), /fake connector/);
+  await pool.end();
+  assert.equal(calls.close, 1);
+});
+
+test("createPool callback connect reports a load error to the callback", async () => {
+  const { deps } = fakeDeps();
+  const conn = resolveDbConnection(CLOUDSQL_ENV, "runtime");
+  const pool = createPool(conn, { max: 1, idleTimeoutMillis: 1000 }, deps);
+  const error = await new Promise((resolve) => pool.connect(resolve));
+  assert.match(String(error), /fake connector/);
   await pool.end();
 });

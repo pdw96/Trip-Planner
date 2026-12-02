@@ -22,8 +22,14 @@ if (target.kind !== "apply") {
 console.log(`db:reset:dev: 대상 ${target.label}`);
 
 const pool = createPool(target.connection, { max: 1, idleTimeoutMillis: 1000 });
+const onConnectionError = (error) => {
+  console.error(`db:reset:dev: 실패 — ${error.message}`);
+  process.exit(1);
+};
+pool.on("error", onConnectionError);
 try {
   const client = await pool.connect();
+  client.on("error", onConnectionError);
   try {
     await client.query("BEGIN");
     await client.query("DROP SCHEMA IF EXISTS drizzle CASCADE");

@@ -40,6 +40,10 @@ test("dev mode refuses non-local host", () => {
     "postgres://postgres:pw@[::ffff:7f00:1]:5432/db",
     "https://postgres:pw@127.0.0.1/db",
     "not a url",
+    // pg 는 ?host= 쿼리 값을 실제 접속 호스트로 쓴다(code-review #167).
+    "postgres://postgres:pw@127.0.0.1:5432/db?host=ep-prod-0000.x.neon.tech",
+    "postgres://postgres:pw@localhost/db?sslmode=require&host=10.0.0.5",
+    "postgres://postgres:pw@localhost/db?hostaddr=10.0.0.5",
   ]) {
     assert.equal(isLocalDatabase(url), false, url);
     assert.throws(
@@ -209,6 +213,19 @@ test("migrationErrorMessage ignores a code that is not a SQLSTATE", () => {
   const error = Object.assign(new Error("x"), { code: "pw ep-prod" });
   const message = migrationErrorMessage(error, "deploy");
   assert.ok(!message.includes("pw"), message);
+});
+
+test("migrationErrorMessage names a connection error code in deploy mode", () => {
+  const error = Object.assign(
+    new Error(`인스턴스 proj-x:asia-northeast3:inst-x 를 찾지 못함`),
+    {
+      code: "ENOSQLADMIN",
+    },
+  );
+  const message = migrationErrorMessage(error, "deploy");
+  assert.ok(message.includes("ENOSQLADMIN"), message);
+  assert.ok(!message.includes("inst-x"), message);
+  assert.ok(message.includes("연결"), message);
 });
 
 test("migrationErrorMessage keeps the message in dev mode", () => {

@@ -101,16 +101,20 @@ function cloudSqlAuth(
 }
 
 // 첫 연결 때 한 번 연결 옵션(커넥터의 stream 등)을 구해 pool 설정에 더한다. 실패하면 다음 연결 때 다시 구한다.
+// end() 때 커넥터도 닫는다(커넥터의 인증서 갱신 타이머가 남으면 마이그레이션 스크립트가 끝나지 않는다).
 class DeferredPool extends pg.Pool {
   #load: () => Promise<Partial<pg.PoolConfig>>;
+  #close: () => void;
   #ready: Promise<void> | null = null;
 
   constructor(
     config: pg.PoolConfig,
     load: () => Promise<Partial<pg.PoolConfig>>,
+    close: () => void,
   ) {
     super(config);
     this.#load = load;
+    this.#close = close;
   }
 
   #prepare(): Promise<void> {
@@ -130,10 +134,24 @@ class DeferredPool extends pg.Pool {
   connect(callback?: any): any {
     const ready = this.#prepare();
     if (typeof callback === "function") {
-      ready.then(() => super.connect(callback), callback);
+      // 콜백이 던져도 처리되지 않은 Promise 거부가 되지 않게 Promise 체인 밖에서 부른다.
+      ready.then(
+        () => super.connect(callback),
+        (error: unknown) => queueMicrotask(() => callback(error)),
+      );
       return undefined;
     }
     return ready.then(() => super.connect());
+  }
+
+  // biome-ignore lint/suspicious/noExplicitAny: pg.Pool.end 의 두 오버로드(콜백·Promise)를 함께 받는다.
+  end(callback?: any): any {
+    try {
+      this.#close();
+    } catch {
+      // 커넥터 닫기 실패는 pool 닫기를 막지 않는다.
+    }
+    return typeof callback === "function" ? super.end(callback) : super.end();
   }
 }
 
@@ -156,5 +174,6 @@ export function createPool(
         ipType: "PUBLIC",
       });
     },
+    () => connector?.close(),
   );
 }

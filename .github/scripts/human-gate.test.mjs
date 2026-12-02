@@ -101,6 +101,11 @@ test("isRisky: 로그 거르개는 위험, 그 시험은 아니다 (#159)", () =
   assert.equal(isRisky("src/lib/log-scrub.test.mjs"), false);
 });
 
+test("isRisky: DB 연결 모듈은 위험, 그 시험은 아니다 (#146)", () => {
+  assert.equal(isRisky("src/lib/db-connect.ts"), true);
+  assert.equal(isRisky("src/lib/db-connect.test.mjs"), false);
+});
+
 test("isRisky: 통계 가공과 권한 기록은 위험이 아니다 (#139)", () => {
   for (const f of [
     "src/lib/stats-shape.ts",

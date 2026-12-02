@@ -15,12 +15,18 @@ function isPostgresProtocol(protocol: string): boolean {
   return protocol === "postgres:" || protocol === "postgresql:";
 }
 
+// pg(pg-connection-string)는 ?host=·?hostaddr= 쿼리 값을 실제 접속 대상으로 쓰므로, 있으면 로컬로 보지 않는다.
+const TARGET_PARAMS: readonly string[] = Object.freeze(["host", "hostaddr"]);
+
 export function isLocalDatabase(url: string): boolean {
   try {
     const parsed = new URL(url);
     return (
       isPostgresProtocol(parsed.protocol) &&
-      LOCAL_HOSTS.includes(parsed.hostname)
+      LOCAL_HOSTS.includes(parsed.hostname) &&
+      ![...parsed.searchParams.keys()].some((key) =>
+        TARGET_PARAMS.includes(key.toLowerCase()),
+      )
     );
   } catch {
     return false;
@@ -105,8 +111,14 @@ export function migrationErrorMessage(
     typeof error === "object" && error !== null && "code" in error
       ? String(error.code)
       : "";
-  const sqlstate = /^[0-9A-Z]{5}$/.test(code) ? code : "알 수 없음";
-  return `마이그레이션 실패(SQLSTATE ${sqlstate}). 내용은 로컬 개발 DB 에서 같은 마이그레이션을 돌려 확인합니다.`;
+  if (/^[0-9A-Z]{5}$/.test(code)) {
+    return `마이그레이션 실패(SQLSTATE ${code}). 내용은 로컬 개발 DB 에서 같은 마이그레이션을 돌려 확인합니다.`;
+  }
+  // 연결 단계 오류(커넥터·OIDC·네트워크)의 code 는 E 로 시작하는 고정 이름이라 값이 섞이지 않는다.
+  if (/^E[A-Z0-9_]{2,40}$/.test(code)) {
+    return `DB 연결 실패(code ${code}). Cloud SQL·Workload Identity·Vercel 환경 변수 설정을 확인합니다.`;
+  }
+  return "마이그레이션 실패(SQLSTATE 알 수 없음). 내용은 로컬 개발 DB 에서 같은 마이그레이션을 돌려 확인합니다.";
 }
 
 // 적용할 마이그레이션. 규칙은 drizzle migrator 와 같다(마지막 적용 기록보다 journal 날짜가 늦은 것).
