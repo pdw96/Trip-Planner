@@ -6,7 +6,7 @@ import { isUuid } from "@/lib/ids";
 import { accessibleTrips, editableTrips } from "./trips";
 
 // 기준 숙소 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(schedule-items.ts 와 같은 방식).
-// neon-http 는 대화형 트랜잭션이 없으므로, 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다.
+// 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
 
 function validIds(...ids: string[]): boolean {
   return ids.every(isUuid);

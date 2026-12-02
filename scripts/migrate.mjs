@@ -108,7 +108,11 @@ async function applyPending() {
 }
 
 try {
-  pool = createPool(target.connection, { max: 1, idleTimeoutMillis: 1000 });
+  pool = createPool(target.connection, {
+    max: 1,
+    idleTimeoutMillis: 1000,
+    connectionTimeoutMillis: 30000,
+  });
   // 쿼리 사이에 연결이 끊기면 pg 가 'error' 를 낸다. 받는 곳이 없으면 원문 오류가 빌드 로그에 찍히므로 같은 문구로 보낸다.
   const onConnectionError = (error) => {
     console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}`);

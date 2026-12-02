@@ -155,16 +155,31 @@ class DeferredPool extends pg.Pool {
   }
 }
 
+export type PoolOptions = {
+  max: number;
+  idleTimeoutMillis: number;
+  // pg 기본값 0 은 끝없이 기다린다. DB 에 닿지 못하면 함수 최대 시간까지 매달리지 않고 실패하게 한다.
+  connectionTimeoutMillis: number;
+};
+
+// 쉬는 연결이 서버 쪽에서 끊기면 pg 는 pool 에 'error' 를 낸다. 받는 곳이 없으면 프로세스가 죽는다.
+// 앱에서는 console 거르개(src/lib/log-scrub.ts)를 거쳐 정한 칸만 남는다. 스크립트는 자기 리스너를 더 단다.
+function onIdleError(error: unknown): void {
+  console.error("[db] 쉬는 연결 오류", error);
+}
+
 export function createPool(
   conn: DbConnection,
-  options: { max: number; idleTimeoutMillis: number },
+  options: PoolOptions,
   deps: PoolDeps = defaultDeps,
 ): pg.Pool {
   if (conn.kind === "url") {
-    return new pg.Pool({ connectionString: conn.url, ...options });
+    const pool = new pg.Pool({ connectionString: conn.url, ...options });
+    pool.on("error", onIdleError);
+    return pool;
   }
   let connector: ConnectorLike | null = null;
-  return new DeferredPool(
+  const pool = new DeferredPool(
     { user: conn.user, database: conn.database, ...options },
     async () => {
       connector ??= deps.createConnector(cloudSqlAuth(conn, deps));
@@ -176,4 +191,6 @@ export function createPool(
     },
     () => connector?.close(),
   );
+  pool.on("error", onIdleError);
+  return pool;
 }

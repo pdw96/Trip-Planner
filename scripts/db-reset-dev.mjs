@@ -21,7 +21,11 @@ if (target.kind !== "apply") {
 
 console.log(`db:reset:dev: 대상 ${target.label}`);
 
-const pool = createPool(target.connection, { max: 1, idleTimeoutMillis: 1000 });
+const pool = createPool(target.connection, {
+  max: 1,
+  idleTimeoutMillis: 1000,
+  connectionTimeoutMillis: 30000,
+});
 const onConnectionError = (error) => {
   console.error(`db:reset:dev: 실패 — ${error.message}`);
   process.exit(1);

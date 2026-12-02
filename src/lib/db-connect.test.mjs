@@ -177,3 +177,25 @@ test("createPool callback connect reports a load error to the callback", async (
   assert.match(String(error), /fake connector/);
   await pool.end();
 });
+
+test("createPool attaches an idle error listener and a connect timeout", async () => {
+  const { deps } = fakeDeps();
+  const opts = {
+    max: 2,
+    idleTimeoutMillis: 5000,
+    connectionTimeoutMillis: 10000,
+  };
+  for (const pool of [
+    createPool({ kind: "url", url: URL_POOLED }, opts),
+    createPool(resolveDbConnection(CLOUDSQL_ENV, "runtime"), opts, deps),
+  ]) {
+    assert.ok(pool.listenerCount("error") >= 1);
+    assert.equal(pool.options.connectionTimeoutMillis, 10000);
+    // 쉬는 연결 오류가 와도 프로세스가 죽지 않는다(리스너가 받는다).
+    pool.emit(
+      "error",
+      Object.assign(new Error("idle reset"), { code: "ECONNRESET" }),
+    );
+    await pool.end();
+  }
+});

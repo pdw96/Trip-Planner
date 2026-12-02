@@ -58,7 +58,8 @@ function errorLines(
     // Neon 드라이버 오류, 또는 pg(pg-protocol) DatabaseError(severity 문자열 + SQLSTATE code, #146).
     const isNeon =
       e.name === "NeonDbError" ||
-      (typeof e.severity === "string" &&
+      (e.name === "error" &&
+        typeof e.severity === "string" &&
         typeof e.code === "string" &&
         /^[0-9A-Z]{5}$/.test(e.code));
     if (isNeon) {

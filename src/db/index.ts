@@ -11,7 +11,11 @@ if (process.env.VERCEL_ENV === "production") {
 }
 
 // 서버리스라 함수 인스턴스당 연결을 작게 두고 쉬는 연결은 닫는다.
-const POOL = { max: 2, idleTimeoutMillis: 5000 };
+const POOL = {
+  max: 2,
+  idleTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
+};
 
 function createDb() {
   const pool = createPool(resolveDbConnection(process.env, "runtime"), POOL);

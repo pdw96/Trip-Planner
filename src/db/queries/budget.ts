@@ -32,7 +32,7 @@ import { isUuid } from "@/lib/ids";
 import { accessibleTrips, editableTrips, isRecordTripSql } from "./trips";
 
 // 예산 쿼리(#14). 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단하고, 같은 SQL 문 안에 넣는다.
-// neon-http 는 대화형 트랜잭션이 없으므로 조건 확인과 쓰기를 한 문(조건부 insert/update, 데이터를 바꾸는 CTE)으로 한다.
+// 조건 확인과 쓰기를 한 문(조건부 insert/update, 데이터를 바꾸는 CTE)으로 해 그 사이에 다른 요청이 끼지 않게 한다.
 // 금액의 통화는 그 여행 설정의 예산·현지 통화여야 한다(쓰기 문이 trip_budgets 와 함께 확인).
 
 // 예산 행 상한(일정에 붙은 행 포함). 넣기 전에 센다(장소 상한과 같은 방식).
