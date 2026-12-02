@@ -34,6 +34,11 @@
 
   - 회원 탈퇴(#141): `src/db/queries/user-deletion.ts` 의 `deleteUserAccount` 한 문(넘기기 → 남의 금액 일정 밖으로 → `user` 삭제, 나머지는 FK cascade). `user` 를 참조하는 칸이나 `for_user_id`·`owner_user_id` 같은 "누구 것" 칸을 새로 더하면 탈퇴 때 cascade 로 무엇이 지워지는지(남의 데이터가 함께 지워지지 않는지) 이 문에서 다시 본다. 로그인 시각은 `session.ts` 의 `getCurrentAccount()`(세션 `createdAt`). `session.cookieCache` 를 켜면 지운 세션이 캐시 동안 살아 보이니 탈퇴 흐름을 다시 본다.
 
+- **로그 거르개(#149)**:
+  - 서버 `console.*` 출력은 `src/instrumentation.ts` 가 거는 `src/lib/log-scrub.ts` 를 지난다. 오류는 메시지가 지워지고 이름·`code`·digest(숫자 또는 `NEXT_*`)·스택 `at` 줄·Drizzle `query` SQL 문·Neon `code`/`constraint`/`table`/`column`/`schema`/`dataType` 만 남는다. 스택 위치는 원본 줄이 아니라 빌드된 묶음 파일(`.next/server/chunks/…`) 기준이다. 로그에 남기려는 고정 문구는 `LoggableError` 로 던진다. Drizzle 0.45.4 오류의 `name` 은 `DrizzleQueryError` 가 아니라 `Error` 이고, Neon cause 메시지에는 값이 들어 있다. Better Auth 줄은 첫 `: ` 뒤와 큰따옴표 안이 지워진다. 평범한 객체가 아니면 `<클래스이름>` 으로 찍힌다.
+  - 빌드 로그는 거르지 않는다. 미리 그리기(prerender) 중에는 `register()` 가 돌지 않아, 그때 난 오류는 메시지와 props 가 Vercel 빌드 로그에 그대로 찍힌다. `next dev` 는 Server Function 인자를 로그에 찍는다(개발 서버만).
+  - 비밀값은 URL 경로·쿼리에 두지 않는다. 초대 링크는 `/invite#<토큰>` 이라 `#` 뒤가 서버에 가지 않고(Vercel CDN 요청 로그는 경로를 모두 적는다), 토큰은 Server Action 본문으로만 서버에 간다. 옛 `/invite/<토큰>` 링크는 리다이렉트로 열리지만 그 경로는 기록된다.
+
 - **Dependabot(#65)**:
   - 걸어 둔 ignore: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
   - 묶음: `auth-db`(better-auth·drizzle-orm·drizzle-kit·`@neondatabase/serverless`, 모든 업데이트), 짝 묶음 `react`·`tailwind`·`dnd-kit`(major 만), `npm-minor-and-patch`(그 밖 minor·patch, Biome 제외), `actions`(minor·patch). 묶음에 안 맞는 업데이트(그 밖 npm major, Actions major, Biome)는 패키지마다 PR. 한 패키지가 여러 묶음 패턴에 맞아도 `update-types` 가 겹치지 않으면 함께 받는다(dependabot-core `dependency_group_engine.rb`).
