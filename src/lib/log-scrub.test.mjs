@@ -61,7 +61,7 @@ test("url input: 입력값이 새지 않는다", () => {
 test("aggregate: 안쪽 오류도 거른다", () => {
   const out = scrubError(new AggregateError([new Error("SECRET")], "SECRET"));
   assert.ok(out.includes("AggregateError"));
-  assert.ok(out.includes("Error"));
+  assert.ok(out.includes("errors[0]: Error"));
   assert.ok(!out.includes("SECRET"));
 });
 
@@ -118,6 +118,11 @@ test("better auth: 값 자리를 지운다", () => {
     '2026-12-02T00:00:00Z ERROR [Better Auth]: Provider "SECRET" skipped',
   );
   assert.ok(!b.includes("SECRET"));
+  const q = scrubBetterAuthText(
+    '2026-12-02T00:00:00Z ERROR [Better Auth]: Provider "a"SECRET" skipped',
+  );
+  assert.ok(!q.includes("SECRET"));
+  assert.ok(q.includes("Provider"));
   const c = "2026-12-02T00:00:00Z ERROR [Better Auth]: Failed to create user";
   assert.equal(scrubBetterAuthText(c), c);
 });

@@ -15,9 +15,12 @@ export default function OldInvitePage({
   params,
 }: PageProps<"/invite/[token]">) {
   return (
-    <Suspense>
-      <MoveToHash params={params} />
-    </Suspense>
+    <main className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-24 text-center">
+      <h1 className="text-3xl font-bold">Trip Planner</h1>
+      <Suspense fallback={<p className="text-sub">불러오는 중…</p>}>
+        <MoveToHash params={params} />
+      </Suspense>
+    </main>
   );
 }
 

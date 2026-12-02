@@ -163,7 +163,14 @@ export function scrubBetterAuthText(text: string): string {
   const at = text.indexOf(tag);
   if (at < 0) return text;
   const cut = at + tag.length;
-  let tail = text.slice(cut).replace(/"[^"]*("|$)/g, `"${REMOVED}"`);
+  let tail = text.slice(cut);
+  // 첫 `"` 부터 마지막 `"` 까지(값 안의 `"` 포함)를 통째로 지운다. 닫는 따옴표가 없으면 끝까지.
+  const first = tail.indexOf('"');
+  if (first >= 0) {
+    const last = tail.lastIndexOf('"');
+    const end = last > first ? last + 1 : tail.length;
+    tail = `${tail.slice(0, first)}"${REMOVED}"${tail.slice(end)}`;
+  }
   const sep = tail.indexOf(": ");
   if (sep >= 0) tail = `${tail.slice(0, sep)}: ${REMOVED}`;
   return text.slice(0, cut) + tail;
