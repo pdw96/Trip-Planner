@@ -9,7 +9,7 @@ import type { FetchedRegion, RegionIds } from "@/lib/region-ids";
 import { accessibleTrips, editableTrips } from "./trips";
 
 // 장소 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(schedule-items.ts 와 같은 방식).
-// neon-http 는 대화형 트랜잭션이 없으므로, 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다.
+// 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
 
 type Coords = { lat: number; lng: number };
 
@@ -81,7 +81,7 @@ function validIds(...ids: string[]): boolean {
 }
 
 // Postgres 유니크 위반(23505) 중 "같은 여행에 같은 Google 장소" 제약만 중복으로 본다.
-// neon-http 오류가 그대로 오거나 Drizzle 이 감싸 cause 에 담아 온다.
+// pg 오류가 그대로 오거나 Drizzle 이 감싸 cause 에 담아 온다.
 function isDuplicatePlaceError(err: unknown): boolean {
   const candidates = [err, (err as { cause?: unknown } | null)?.cause];
   return candidates.some((e) => {

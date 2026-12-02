@@ -55,7 +55,13 @@ function errorLines(
     const name =
       typeof e.name === "string" && NAME_RE.test(e.name) ? e.name : "Error";
     const head = [name];
-    const isNeon = e.name === "NeonDbError";
+    // Neon 드라이버 오류, 또는 pg(pg-protocol) DatabaseError(severity 문자열 + SQLSTATE code, #146).
+    const isNeon =
+      e.name === "NeonDbError" ||
+      (e.name === "error" &&
+        typeof e.severity === "string" &&
+        typeof e.code === "string" &&
+        /^[0-9A-Z]{5}$/.test(e.code));
     if (isNeon) {
       for (const key of NEON_FIELDS) {
         const v = e[key];

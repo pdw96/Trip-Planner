@@ -18,7 +18,7 @@ import type { OrderItem } from "@/lib/schedule-order";
 import { accessibleTrips, editableTrips, isRecordTripSql } from "./trips";
 
 // 일정 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(공유 #15 가 그것만 바꾸도록).
-// neon-http 는 대화형 트랜잭션이 없으므로, 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다.
+// 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
 
 // 이 사용자가 접근할 수 있는 여행 tripId 의 일정.
 function inAccessibleTrip(userId: string, tripId: string): SQL {
@@ -57,7 +57,7 @@ function validIds(...ids: string[]): boolean {
 }
 
 // "누구"(for_user_id, #90)로 쓸 수 있는 값인지. 쓰는 문의 where 에 넣어 사람 확인과 쓰기를 한 문으로 한다
-// (neon-http 는 트랜잭션이 없다). null(모두)이면 보통 여행에서는 참. 값이면 그 여행의 주인이거나 함께하는 사람이어야 하고,
+// (한 문에서 확인과 쓰기를 함께 한다). null(모두)이면 보통 여행에서는 참. 값이면 그 여행의 주인이거나 함께하는 사람이어야 하고,
 // 고치기(itemId 있음)에서는 그 일정의 지금 값과 같아도 된다(나간 사람 값을 그대로 저장, 설계 §5.6).
 // 기록 여행(#103)에서는 새 값이 언제나 쓰는 사람 본인이어야 한다(모두·남은 0행).
 // 하위 질의의 표 이름은 바깥 문과 같아도 안쪽 표를 가리킨다.

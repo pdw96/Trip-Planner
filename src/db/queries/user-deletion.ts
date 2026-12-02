@@ -92,7 +92,7 @@ export async function getDeletionPreview(
 //  gone       user 행을 지운다. 나머지(세션, Google 연결, U 혼자의 여행과 기록, U 의 나만 일정·내 돈·내 예산·멤버 행,
 //             남의 기록의 동행 행)는 FK cascade 가 지운다.
 //
-// 한 문이어야 하는 까닭: neon-http 에는 트랜잭션이 없다. 여행을 넘긴 뒤 계정 지우기가 실패하거나 그 반대인 반쯤 된 탈퇴를
+// 한 문이어야 하는 까닭(트랜잭션 대신 한 문으로 원자성을 지킨다): 여행을 넘긴 뒤 계정 지우기가 실패하거나 그 반대인 반쯤 된 탈퇴를
 // 막는다(설계 반목표).
 // cascade 와 같은 문의 UPDATE 가 얽히지 않는 까닭(deleteScheduleItem 주석과 같은 논리): CTE 들은 같은 스냅숏을 보지만,
 // ON DELETE CASCADE 는 RI 트리거(AFTER ROW)로 모든 CTE 가 끝난 뒤 문 끝에서 명령 카운터를 올린 새 스냅숏으로 돈다.

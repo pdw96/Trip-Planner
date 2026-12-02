@@ -1,16 +1,16 @@
 // 마이그레이션 적용(#139, 설계 §5.4). `--deploy` 는 Vercel 프로덕션 빌드(vercel-build)에서만 적용하고,
 // 인자가 없으면 개발 브랜치(dev)에서만 적용한다. 대상 판정은 src/lib/db-target.ts.
 //
-// Neon HTTP 트랜잭션 하나로 적용한다. 클라우드 세션의 프록시가 WebSocket 을 통과시키지 않아(HTTP 는 됨)
-// drizzle-kit·neon-serverless migrator 로는 세션이 개발 브랜치에 적용해 볼 수 없기 때문이다.
+// pg 연결 하나에서 트랜잭션 하나로 적용한다(src/lib/db-connect.ts — 프로덕션은 Neon 접속 문자열이나 Cloud SQL 커넥터,
+// 개발은 세션 안 로컬 Postgres, #146). drizzle migrator 대신 직접 적용하는 것은 아래 순서 검사·잠금 때문이다.
 // 트랜잭션 첫 문장에서 pg_advisory_xact_lock 을 잡아 두 빌드가 동시에 돌아도 차례로 들어가고, 잠금을 잡은 뒤
 // 적용 기록이 읽을 때와 달라졌으면(다른 빌드가 먼저 적용) 되돌린 뒤 다시 읽는다. 적용 규칙은 drizzle migrator 와 같다
 // (마지막 적용 기록의 created_at 보다 journal 의 when 이 큰 것을 한 트랜잭션에서 적용하고 기록한다). 다만 그보다 이른데
 // 적용 기록이 없는 마이그레이션이 있으면 drizzle 처럼 건너뛰지 않고 멈춘다(planMigrations).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { neon } from "@neondatabase/serverless";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { createPool } from "../src/lib/db-connect.ts";
 import {
   migrationErrorMessage,
   planMigrations,
@@ -41,19 +41,22 @@ if (target.kind === "skip") {
 
 console.log(`migrate: 대상 ${target.label}`);
 
-// 드라이버는 풀 수 없는 접속 문자열을 오류 메시지에 넣으므로 neon() 부터 아래 try 안에서 만든다.
-let sql;
+// 연결 오류에 접속 정보가 섞일 수 있어 pool 부터 아래 try 안에서 만든다.
+let pool;
+let client;
 let migrations;
 let journal;
 const tagOf = (millis) =>
   journal.entries.find((entry) => entry.when === millis)?.tag ?? String(millis);
 
 async function appliedRows() {
-  const [{ present }] = await sql.query(
+  const {
+    rows: [{ present }],
+  } = await client.query(
     "select to_regclass('drizzle.__drizzle_migrations') is not null as present",
   );
   if (!present) return [];
-  const rows = await sql.query(
+  const { rows } = await client.query(
     "select created_at::text as created, hash from drizzle.__drizzle_migrations",
   );
   return rows.map((row) => ({ millis: Number(row.created), hash: row.hash }));
@@ -77,33 +80,47 @@ async function applyPending() {
       ? "null"
       : `${Math.max(...applied.map((r) => r.millis))}`;
   // 확인 문장은 잠금을 기다리는 동안 다른 빌드가 커밋한 기록을 봐야 하므로 READ COMMITTED 를 못박는다.
-  await sql.transaction(
-    [
-      sql.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]),
-      sql.query("CREATE SCHEMA IF NOT EXISTS drizzle"),
-      sql.query(
-        "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)",
-      ),
-      sql.query(
-        `DO $$ BEGIN IF (SELECT max(created_at) FROM drizzle.__drizzle_migrations) IS DISTINCT FROM ${expected} THEN RAISE EXCEPTION '${STALE}'; END IF; END $$`,
-      ),
-      ...pending.flatMap((migration) => [
-        ...migration.sql
-          .filter((statement) => statement.trim() !== "")
-          .map((statement) => sql.query(statement)),
-        sql.query(
-          "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
-          [migration.hash, migration.folderMillis],
-        ),
-      ]),
-    ],
-    { isolationLevel: "ReadCommitted" },
-  );
+  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  try {
+    await client.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]);
+    await client.query("CREATE SCHEMA IF NOT EXISTS drizzle");
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)",
+    );
+    await client.query(
+      `DO $$ BEGIN IF (SELECT max(created_at) FROM drizzle.__drizzle_migrations) IS DISTINCT FROM ${expected} THEN RAISE EXCEPTION '${STALE}'; END IF; END $$`,
+    );
+    for (const migration of pending) {
+      for (const statement of migration.sql) {
+        if (statement.trim() !== "") await client.query(statement);
+      }
+      await client.query(
+        "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
+        [migration.hash, migration.folderMillis],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
   return pending;
 }
 
 try {
-  sql = neon(target.url);
+  pool = createPool(target.connection, {
+    max: 1,
+    idleTimeoutMillis: 1000,
+    connectionTimeoutMillis: 30000,
+  });
+  // 쿼리 사이에 연결이 끊기면 pg 가 'error' 를 낸다. 받는 곳이 없으면 원문 오류가 빌드 로그에 찍히므로 같은 문구로 보낸다.
+  const onConnectionError = (error) => {
+    console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}`);
+    process.exit(1);
+  };
+  pool.on("error", onConnectionError);
+  client = await pool.connect();
+  client.on("error", onConnectionError);
   migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
   journal = JSON.parse(
     readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),
@@ -134,6 +151,13 @@ try {
     process.exit(1);
   }
   // 드라이버·Postgres 메시지에는 접속 문자열이나 회원 칸의 값이 들어갈 수 있어 배포 모드는 SQLSTATE 만 낸다.
-  console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}`);
-  process.exit(1);
+  const hint =
+    mode === "dev" && error?.code === "ECONNREFUSED"
+      ? " 로컬 Postgres 가 꺼져 있습니다: pg_ctlcluster 16 main start"
+      : "";
+  console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}${hint}`);
+  process.exitCode = 1;
+} finally {
+  client?.release();
+  await pool?.end();
 }

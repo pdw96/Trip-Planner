@@ -16,7 +16,7 @@
 | 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
 | Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
-| Claude 세션 | Neon 개발 브랜치 `dev` | 소유자(세션 `DATABASE_URL`) | 회원 데이터 없음(구조만 복사) |
+| Claude 세션 | 세션 컨테이너 안 로컬 Postgres(개발 DB) | 소유자(세션 `DATABASE_URL`, 127.0.0.1) | 회원 데이터 없음. Neon `dev` 브랜치는 #146 이전 뒤 삭제 예정 |
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
 | 앱 서버(Vercel Production) | Neon `main` | 소유자 역할(`DATABASE_URL`) | 앱 동작 |
@@ -45,3 +45,4 @@
 - 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에 `www.rfc-editor.org`·`cheatsheetseries.owasp.org`·`www.law.go.kr` 를 잠시 추가했다가 같은 날 제거 · #149 설계 근거(RFC·OWASP·개인정보 보호법) 원문 확인 · 사용자 요청, 세션이 추가·제거(승인 카드). 제거 뒤 허용 목록이 추가 전과 같음 확인
 - 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에 `www.pipc.go.kr`·`pipc.go.kr`·`www.law.go.kr`·`business.cch.com` 를 잠시 추가했다가 같은 날 제거, 이어서 `pipc.go.kr` 를 다시 잠시 추가했다가 제거 · #146 설계 근거(안전성 확보조치 기준 안내서) 원문 확인. 개인정보보호위원회·법령 사이트는 세션 접속을 막아 2024.10 판은 `business.cch.com` 사본으로, 2026.11 판은 사용자가 받아 첨부 · 사용자 요청, 세션이 추가·제거(승인 카드). 제거 뒤 허용 목록이 추가 전과 같음 확인
 - 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에 `cloud.google.com`·`docs.cloud.google.com` 를 잠시 추가했다가 같은 날 제거 · #146 비용 관문(Cloud SQL 가격, PostgreSQL 18 지원, Cloud Logging 보관 요금) 공식 문서 확인 · 세션 제안, 사용자 승인(승인 카드). 제거 뒤 허용 목록이 추가 전과 같음 확인
+- 2026-12-02 · Trip-Planner 클라우드 환경: 설정 스크립트에 로컬 Postgres 16 준비(클러스터·`trip_planner` DB·로컬 비밀번호) 추가, `DATABASE_URL` 을 Neon `dev` 에서 `127.0.0.1` 로컬 DB 로 교체 · 세션 개발 DB 를 컨테이너 안으로(#146 Task 4). 세션이 Neon 개발 브랜치에도 붙지 않게 · 세션 제안, 사용자 승인(승인 카드)

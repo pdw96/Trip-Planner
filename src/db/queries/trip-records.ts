@@ -10,7 +10,7 @@ import { isUuid } from "@/lib/ids";
 //
 // 떼기(§5.3): 함께하는 사람 P 가 여행 T 에서 나가거나(leaveTrip), 내보내지거나(removeMember), 주인이 T 를 지우면
 // (deleteTrip, 그때의 멤버마다) P 몫을 옮기고 모두의 것을 복사해 P 가 주인인 기록 여행 R 을 만든다.
-// 멤버 행 지우기와 함께 데이터를 바꾸는 CTE 한 문이라 원자적이다(neon-http 에는 트랜잭션이 없다, §6).
+// 멤버 행 지우기와 함께 데이터를 바꾸는 CTE 한 문이라 원자적이다(§6).
 // 모든 CTE 는 removed(실제로 지운 멤버 행) → records(그 행마다 새 R) 에 이어져, 자격 조건(memberCondition)이
 // 맞지 않아 removed 가 비면 아무것도 바뀌지 않는다. 여행 지우기에서는 records 가 여러 행이라 모든 결합을 R(rec.id) 단위로 한다.
 // 원래 여행 T 는 tripId 로 받고 removed 가 trip_members.trip_id = T 를 스스로 건다(memberCondition 은 그 위에 더하는 자격 조건).

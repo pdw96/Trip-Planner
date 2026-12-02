@@ -38,6 +38,8 @@ export const RISKY_FILES = Object.freeze([
   "scripts/migrate.mjs",
   "scripts/db-reset-dev.mjs",
   "src/lib/db-target.ts",
+  // #146: 앱·마이그레이션의 DB 연결(Neon 접속 문자열 / Cloud SQL 커넥터 + OIDC)을 고른다. 프로덕션 접속 대상을 정한다.
+  "src/lib/db-connect.ts",
   "src/lib/stats-guard.ts",
   "src/db/queries/stats.ts",
   // #153: vercel.json 의 ignoreCommand 가 부르는 스크립트. 프로덕션 빌드에서 가장 먼저 돌고 배포 여부를 정한다.
