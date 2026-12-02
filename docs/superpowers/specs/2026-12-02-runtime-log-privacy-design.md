@@ -25,6 +25,16 @@ Claude 세션은 배포를 확인하려고 Vercel 런타임 로그·오류를 �
   - Drizzle: v1 `1.0.0-rc.5`(2026-10-21)부터 params 를 기본으로 뺀다(`paramsInErrors`, drizzle-orm#5939). 안정판(`latest`)은 아직 0.45.4.
   - Better Auth: `logger.log` 로 출력을 바꿀 수 있다.
 
+### 2.1 실행해서 확인한 것 (2026-12-02, 커밋하지 않은 실험)
+
+코드·문서를 읽은 것만으로는 틀릴 수 있어(버전 차이, 다른 실행 경로) 핵심 전제를 돌려 봤다.
+- 설치본 = lockfile: `next` 16.4.6, `drizzle-orm` 0.45.4, `@neondatabase/serverless` 1.2.1, `better-auth`·`@better-auth/core` 1.7.27. Vercel 은 lockfile 로 설치하므로 같은 버전이 돈다.
+- **Next 프로덕션 서버**(`next build` + `next start`, 임시 경로): Route Handler 오류, Suspense 안 Server Component 오류, 처리하지 못한 Promise 거부(`unhandledRejection`)가 모두 `console.error("⨯", 오류 객체)` 꼴로 넘어왔다. 출력에 메시지, `params` 칸, `cause` 메시지, digest 가 그대로 나왔다. 임시 `instrumentation.ts` 의 `console.error` 감싸기가 세 경우 모두 오류 객체를 받았다. → 거르개 방식이 동작한다.
+- **실제 `dev` DB 에서 틀린 쿼리**(`select $1::uuid`, 값 `SECRET-TEXT`): 바깥 오류 `name` 은 `Error`(DrizzleQueryError 아님), 메시지에 값이 있음, `cause` 는 `NeonDbError`(`code` `22P02`)이고 **그 메시지에도 값이 있음**.
+- Node 22 `util.inspect`: 오류에 붙은 칸, `cause` 메시지, `new URL` 의 `input` 이 모두 출력된다.
+- 코드 위치(stack)는 빌드된 파일 기준(`.next/server/chunks/…:1:6480`)이다. 원본 줄은 나오지 않으므로 위치는 "어느 묶음 파일"까지만 알려 준다.
+- **확인 못 한 것**: Vercel 은 Node 26(`runtime=nodejs26.x`)으로 돈다. Node 26 을 내려받아 돌리는 실험은 자동 권한 검사기가 막았다. 출력 방식이 22 와 같다고 보고, 배포 뒤 로그로 확인한다. 빌드 중 미리 그리기(prerender)에서 난 오류도 Next 가 `params` 째 빌드 로그에 찍는다(실험 중 확인). `register()` 가 빌드 단계에서도 도는지는 빌더가 확인하고, 돌지 않으면 §7 에 적는다.
+
 ## 3. 목표 · 하지 않을 것 · 실패 기준
 
 목표
@@ -81,7 +91,7 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
   - `code`: 문자열이고 `^[A-Z0-9_]{2,40}$`(Node `ECONNRESET`, SQLSTATE `23505` 등)이면 남긴다.
   - `digest`: React 해시(숫자만)이면 그대로. 그 밖(예: `NEXT_REDIRECT;replace;<경로>;307;`)은 첫 `;` 앞까지만.
   - stack: `^\s+at ` 줄만(코드 위치). 첫 줄(`이름: 메시지`)은 버린다.
-  - `DrizzleQueryError`(이름이나 `query`·`params` 칸으로 판별): `query`(SQL 문, 값 자리는 `$1`) 를 남긴다(길이 상한 1000자). `params` 는 버린다.
+  - `DrizzleQueryError`(**이름으로 판별하지 않는다**. 0.45.4 는 `name` 을 정하지 않아 `Error` 로 나온다(§2.1 실험). `instanceof DrizzleQueryError` 또는 문자열 `query` 와 배열 `params` 칸으로 판별): `query`(SQL 문, 값 자리는 `$1`) 를 남긴다(길이 상한 1000자). `params` 는 버린다.
   - Neon 오류(이름 `NeonDbError`): `code`·`constraint`·`table`·`column`·`schema`·`dataType` 만 남긴다(각각 `^[A-Za-z0-9_.$-]{1,100}$` 일 때). `message`·`detail`·`hint`·`where`·`internalQuery`·`position`·`sourceError` 는 버린다.
   - `cause`, `AggregateError.errors`: 같은 규칙으로 재귀(깊이 5).
 - 출력 모양(예):
@@ -139,6 +149,8 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
 - 앱 코드가 고정 문구가 아닌 값을 `console` 에 직접 넘기는 것. 리뷰로 다룬다.
 - 라이브러리가 값을 끼운 글자 줄. Better Auth 는 `: ` 뒤를 지우는 규칙으로 줄이지만 관례에 기대는 것이다. 다른 라이브러리는 지금 찾지 못했다.
 - Vercel 함수 런처가 Next 를 거치지 않고 직접 찍는 출력(배포 뒤 로그로만 확인할 수 있다).
+- Node 26 의 출력 방식 차이(§2.1, 배포 뒤 확인).
+- 빌드 중 미리 그리기 오류가 빌드 로그에 찍는 값(`register()` 가 빌드에서 돌지 않는 경우, §2.1).
 - 옛 모양 초대 링크의 경로 기록.
 - Vercel 이 남기는 요청 경로·시각·지역(접속 기록으로 처리방침에 적는다).
 
