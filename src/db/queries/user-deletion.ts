@@ -1,0 +1,100 @@
+// 회원 탈퇴(#141) 쿼리. 설계: docs/superpowers/specs/2026-12-02-account-deletion-design.md
+// trips·trip_members·schedule_items·budget_items·user 를 가로지르는 기능 한 곳에서만 쓰여 테이블별 파일로 나누지 않았다
+// (trip-records.ts 와 같은 까닭).
+import "server-only";
+import { type SQL, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
+
+// 넘겨받을 사람(설계 §5.1-1): 그 여행의 함께하는 사람 중 가장 먼저 들어온 사람, 같은 시각이면 user_id 순.
+// tripAlias 는 바깥 질의에서 trips 행의 별칭. 미리 보기와 실제 탈퇴가 같은 조각을 써서 어긋나지 않는다.
+export function heirSql(tripAlias: string): SQL {
+  if (!/^[a-z_][a-z0-9_]*$/.test(tripAlias)) {
+    throw new Error("heirSql: 별칭 형식이 틀렸어요.");
+  }
+  // #104(권한 나누기)를 만들면 여기에 "고칠 수 있는 사람" 조건을 더하고, 아무도 없을 때를 정한다
+  // (지금은 heir 가 NULL 이면 넘기지 않고 지운다 — 그런 여행은 아직 없다).
+  return sql`(
+    SELECT hm.user_id FROM trip_members hm
+    WHERE hm.trip_id = ${sql.raw(tripAlias)}.id
+    ORDER BY hm.joined_at, hm.user_id
+    LIMIT 1
+  )`;
+}
+
+// 탈퇴(설계 §5.1·§5.2). U(userId)의 user 행을 지우고, 그 전에 같은 문 안에서:
+//  heirs      U 가 주인이고 함께하는 사람이 있는 여행마다 넘겨받을 사람(기록인지 따지지 않는다 — 옛 배포로 되돌린 동안
+//             기록에 들어온 사람의 행을 cascade 로 지우지 않기 위해, 설계 §5.1-1).
+//  heir_rows  넘겨받는 사람의 멤버 행을 지운다(주인은 멤버 행이 없다).
+//  handed     여행 주인을 넘겨받는 사람으로 바꾼다. 초대 링크·모두의 것은 그대로.
+//  item_info  지워지지 않는 모든 여행(남의 여행, 넘기는 여행)에 있는 U 의 나만 일정. U 가 이미 나간 여행에 남은 것도
+//             포함한다(설계 §5.1-3).
+//  kept       그 일정에 붙은 U 의 것이 아닌 금액(모임 행, 남의 내 돈)을 일정 밖 지출로 바꾼다. 제목·날짜 규칙은
+//             deleteScheduleItem·detachMembersCtes 의 kept_on_mine 과 같다.
+//  gone       user 행을 지운다. 나머지(세션, Google 연결, U 혼자의 여행과 기록, U 의 나만 일정·내 돈·내 예산·멤버 행,
+//             남의 기록의 동행 행)는 FK cascade 가 지운다.
+//
+// 한 문이어야 하는 까닭: neon-http 에는 트랜잭션이 없다. 여행을 넘긴 뒤 계정 지우기가 실패하거나 그 반대인 반쯤 된 탈퇴를
+// 막는다(설계 반목표).
+// cascade 와 같은 문의 UPDATE 가 얽히지 않는 까닭(deleteScheduleItem 주석과 같은 논리): CTE 들은 같은 스냅숏을 보지만,
+// ON DELETE CASCADE 는 RI 트리거(AFTER ROW)로 모든 CTE 가 끝난 뒤 문 끝에서 명령 카운터를 올린 새 스냅숏으로 돈다.
+// 그래서 trips 의 cascade(`WHERE user_id = U`)는 handed 가 주인을 바꾼 여행을 보지 않고, schedule_items 의 cascade
+// (`WHERE for_user_id = U` → budget_items `WHERE schedule_item_id = …`)는 kept 가 연결을 끊은 행을 보지 않는다.
+// PGlite 하네스로 바깥 SELECT 를 바꿔 CTE 실행 순서를 달리해도 같은 결과인 것을 확인했다(#141 구현).
+// 한 행을 두 CTE 가 쓰지 않는다: trip_members 는 heir_rows(넘겨받는 사람 행)만, trips 는 handed 만, budget_items 는
+// kept(U 의 것이 아닌 행)만 쓰고, cascade 는 U 의 행과 지워지는 여행의 행만 지운다.
+//
+// 동시성: 읽기는 문 시작 스냅숏이다.
+// - 이 문과 동시에 누가 U 의 혼자 여행에 참여하면 스냅숏에 없어 "함께하는 사람 없는 여행"으로 보고 지운다. 참여한 사람의
+//   멤버 행도 cascade 로 지워진다. 여행 지우기(deleteTrip)와 같은 창이라 받아들인다.
+// - 넘겨받을 사람이 동시에 나가면(leaveTrip) heir_rows 는 이미 지워진 행을 건너뛰고 handed 는 그 사람에게 여행을 넘긴다.
+//   그 사람은 나갔는데 주인이 된다(떼어 낸 기록도 따로 생긴다). 두 문이 같은 순간에 겹쳐야 하는 드문 경우라 받아들인다.
+// - 동시에 누가 U 의 나만 일정에 금액을 새로 넣으면 그 행은 스냅숏에 없어 kept 에 걸리지 않고 cascade 로 지워진다.
+//   deleteScheduleItem 과 같은 창이라 받아들인다.
+// - 같은 탈퇴가 두 번 오면 두 번째는 gone 이 0행이고 heirs 도 비어 아무것도 바뀌지 않는다.
+// 돌려주는 값: user 행을 지웠으면 true, 이미 없으면 false.
+export async function deleteUserAccount(userId: string): Promise<boolean> {
+  const result = await db.execute<{ id: string }>(sql`
+    WITH heirs AS (
+      SELECT trip_id, heir_id FROM (
+        SELECT t.id AS trip_id, ${heirSql("t")} AS heir_id
+        FROM trips t
+        WHERE t.user_id = ${userId}
+          AND EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = t.id)
+      ) candidates
+      WHERE heir_id IS NOT NULL
+    ),
+    heir_rows AS (
+      DELETE FROM trip_members m
+      USING heirs h
+      WHERE m.trip_id = h.trip_id AND m.user_id = h.heir_id
+      RETURNING m.trip_id
+    ),
+    handed AS (
+      UPDATE trips SET user_id = h.heir_id, updated_at = now()
+      FROM heirs h
+      WHERE trips.id = h.trip_id
+      RETURNING trips.id
+    ),
+    item_info AS (
+      SELECT s.id, s.date,
+        LEFT(COALESCE(NULLIF(s.title, ''), p.label, NULLIF(s.place, ''), '지운 일정'), ${EXTRA_TITLE_MAX}::integer) AS title
+      FROM schedule_items s
+      JOIN trips t ON t.id = s.trip_id
+      LEFT JOIN places p ON p.id = s.place_id
+      WHERE s.for_user_id = ${userId}
+        AND (t.user_id <> ${userId} OR t.id IN (SELECT trip_id FROM heirs))
+    ),
+    kept AS (
+      UPDATE budget_items b
+      SET schedule_item_id = NULL, title = ii.title, date = ii.date, updated_at = now()
+      FROM item_info ii
+      WHERE b.schedule_item_id = ii.id AND b.owner_user_id IS DISTINCT FROM ${userId}
+      RETURNING b.id
+    ),
+    gone AS (
+      DELETE FROM "user" WHERE id = ${userId} RETURNING id
+    )
+    SELECT id FROM gone`);
+  return result.rows.length > 0;
+}
