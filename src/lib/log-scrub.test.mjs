@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inspect } from "node:util";
+import { format, inspect } from "node:util";
 import {
   installLogScrub,
   LoggableError,
@@ -158,4 +158,43 @@ test("scrub failure: 실패하면 한 줄만 찍는다", () => {
   target.error(bad);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], ["[log-scrub] 거르기 실패"]);
+});
+
+test("class instance, Map, Set 안의 오류도 새지 않는다", () => {
+  class Ctx {
+    constructor() {
+      this.error = new Error("SECRET");
+    }
+  }
+  const show = (v) => inspect(scrubArg(v), { depth: 10 });
+  assert.ok(!show(new Ctx()).includes("SECRET"));
+  assert.ok(!show(new Map([["e", new Error("SECRET")]])).includes("SECRET"));
+  assert.ok(!show(new Set([new Error("SECRET")])).includes("SECRET"));
+});
+
+test("깊이 상한 너머의 오류도 새지 않는다", () => {
+  const deep = { a: { b: { c: { d: new Error("SECRET") } } } };
+  assert.ok(!inspect(scrubArg(deep), { depth: 10 }).includes("SECRET"));
+  assert.ok(!format("%o", scrubArg(deep)).includes("SECRET"));
+});
+
+test("메시지 속 `\n  at` 줄은 프레임으로 남지 않는다", () => {
+  const err = new Error("Failed query: x\nparams: hello\n  at SECRET station");
+  assert.ok(!scrubError(err).includes("SECRET"));
+  assert.ok(scrubError(err).includes("    at "));
+});
+
+test("digest: 값 같은 것은 버리고 표지는 남긴다", () => {
+  const a = scrubError(
+    Object.assign(new Error("x"), { digest: "SECRET value" }),
+  );
+  assert.ok(!a.includes("SECRET"));
+  const b = scrubError(
+    Object.assign(new Error("x"), { digest: "NEXT_REDIRECT;replace;/x;307;" }),
+  );
+  assert.ok(b.includes("digest=NEXT_REDIRECT"));
+  const c = scrubError(
+    Object.assign(new Error("x"), { digest: "has space;a" }),
+  );
+  assert.ok(!c.includes("digest="));
 });

@@ -34,8 +34,12 @@ function isError(value: unknown): value is Error {
   return types.isNativeError(value) || value instanceof Error;
 }
 
-function digestOf(digest: string): string {
-  return /^\d+$/.test(digest) ? digest : digest.split(";")[0];
+const DIGEST_RE = /^(?:[0-9]+|[A-Z0-9_]{2,40})$/;
+
+// 첫 `;` 앞이 숫자나 대문자 표지일 때만 남긴다(그 밖은 값일 수 있어 버린다).
+function digestOf(digest: string): string | null {
+  const head = digest.split(";")[0];
+  return DIGEST_RE.test(head) ? head : null;
 }
 
 function errorLines(
@@ -62,7 +66,8 @@ function errorLines(
     } else if (typeof e.code === "string" && CODE_RE.test(e.code)) {
       head.push(`code=${e.code}`);
     }
-    if (typeof e.digest === "string") head.push(`digest=${digestOf(e.digest)}`);
+    const digest = typeof e.digest === "string" ? digestOf(e.digest) : null;
+    if (digest !== null) head.push(`digest=${digest}`);
     const lines = [head.join(" ")];
 
     // Drizzle 오류는 이름이 Error 라 문자열 query 와 배열 params 로 판별한다.
@@ -74,7 +79,13 @@ function errorLines(
     }
     const stack = e.stack;
     if (typeof stack === "string") {
-      for (const line of stack.split("\n")) {
+      // 첫 덩어리(`이름: 메시지`)를 먼저 떼어 낸다. 메시지 속 `\n  at …` 이 프레임으로 읽히면 안 된다.
+      const message = String(e.message ?? "");
+      const header = `${String(e.name)}: ${message}`;
+      const rest = stack.startsWith(header)
+        ? stack.slice(header.length).split("\n")
+        : stack.split("\n").slice(message.split("\n").length);
+      for (const line of rest) {
         if (/^\s+at /.test(line)) lines.push(`    ${line.trim()}`);
       }
     }
@@ -108,6 +119,12 @@ function isPlainObject(value: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+function placeholderOf(value: object): string {
+  const ctor = (value as { constructor?: { name?: unknown } }).constructor;
+  const name = typeof ctor?.name === "string" ? ctor.name : "";
+  return `<${NAME_RE.test(name) ? name : "Object"}>`;
+}
+
 function scrubValue(
   value: unknown,
   depth: number,
@@ -116,16 +133,24 @@ function scrubValue(
   if (isError(value)) return scrubError(value);
   if (typeof value !== "object" || value === null) return value;
   const isArray = Array.isArray(value);
-  if (!isArray && !isPlainObject(value)) return value;
+  const isMap = value instanceof Map;
+  const isSet = value instanceof Set;
+  // 일반 객체·배열·Map·Set 만 안을 들여다본다. 그 밖의 인스턴스는 안에 오류가 있어도 알 수 없으니 자리 표시로 바꾼다.
+  if (!isArray && !isMap && !isSet && !isPlainObject(value)) {
+    return placeholderOf(value);
+  }
   if (ancestors.has(value)) return "[순환]";
-  if (depth >= OBJECT_DEPTH) return value;
+  if (depth >= OBJECT_DEPTH) return "…(깊이 초과)";
   ancestors.add(value);
   try {
-    if (isArray) return value.map((v) => scrubValue(v, depth + 1, ancestors));
-    const copy: Fields = {};
-    for (const [k, v] of Object.entries(value)) {
-      copy[k] = scrubValue(v, depth + 1, ancestors);
+    const next = (v: unknown) => scrubValue(v, depth + 1, ancestors);
+    if (isArray) return value.map(next);
+    if (isMap) {
+      return new Map([...value].map(([k, v]) => [next(k), next(v)]));
     }
+    if (isSet) return new Set([...value].map(next));
+    const copy: Fields = {};
+    for (const [k, v] of Object.entries(value)) copy[k] = next(v);
     return copy;
   } finally {
     ancestors.delete(value);
