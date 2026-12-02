@@ -40,6 +40,8 @@ export const RISKY_FILES = Object.freeze([
   "src/lib/db-target.ts",
   "src/lib/stats-guard.ts",
   "src/db/queries/stats.ts",
+  // #153: vercel.json 의 ignoreCommand 가 부르는 스크립트. 프로덕션 빌드에서 가장 먼저 돌고 배포 여부를 정한다.
+  "scripts/ignore-build.sh",
 ]);
 
 export const RISKY_PREFIXES = Object.freeze([
