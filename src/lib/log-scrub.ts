@@ -34,9 +34,9 @@ function isError(value: unknown): value is Error {
   return types.isNativeError(value) || value instanceof Error;
 }
 
-const DIGEST_RE = /^(?:[0-9]+|[A-Z0-9_]{2,40})$/;
+const DIGEST_RE = /^(?:[0-9]+|NEXT_[A-Z_]{1,40})$/;
 
-// 첫 `;` 앞이 숫자나 대문자 표지일 때만 남긴다(그 밖은 값일 수 있어 버린다).
+// 첫 `;` 앞이 숫자나 `NEXT_` 표지일 때만 남긴다(그 밖은 값일 수 있어 버린다).
 function digestOf(digest: string): string | null {
   const head = digest.split(";")[0];
   return DIGEST_RE.test(head) ? head : null;

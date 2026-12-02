@@ -185,9 +185,7 @@ test("메시지 속 `\n  at` 줄은 프레임으로 남지 않는다", () => {
 });
 
 test("digest: 값 같은 것은 버리고 표지는 남긴다", () => {
-  const a = scrubError(
-    Object.assign(new Error("x"), { digest: "SECRET value" }),
-  );
+  const a = scrubError(Object.assign(new Error("x"), { digest: "SECRET" }));
   assert.ok(!a.includes("SECRET"));
   const b = scrubError(
     Object.assign(new Error("x"), { digest: "NEXT_REDIRECT;replace;/x;307;" }),
