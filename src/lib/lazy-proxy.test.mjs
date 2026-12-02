@@ -38,6 +38,17 @@ test("lazyProxy binds methods to the real target", () => {
   assert.equal(real.count, 2);
 });
 
+test("lazyProxy keeps constructor and prototype of the real target", () => {
+  class Db {
+    static kind = "PgDatabase";
+    ready = true;
+  }
+  const proxy = lazyProxy(() => new Db());
+  assert.equal(proxy.constructor, Db);
+  assert.equal(proxy.constructor.kind, "PgDatabase");
+  assert.equal(proxy instanceof Db, true);
+});
+
 test("lazyProxy supports the in operator", () => {
   const proxy = lazyProxy(() => ({ query: {} }));
   assert.equal("query" in proxy, true);

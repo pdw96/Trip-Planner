@@ -15,10 +15,17 @@ export function lazyProxy<T extends object>(create: () => T): T {
     get(_target, prop) {
       const target = real();
       const value = Reflect.get(target, prop, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      // constructor 는 정적 속성(예: drizzle 의 entityKind)을 지키려고 묶지 않는다.
+      return typeof value === "function" && prop !== "constructor"
+        ? value.bind(target)
+        : value;
     },
     has(_target, prop) {
       return Reflect.has(real(), prop);
     },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(real());
+    },
+    // 속성 쓰기·열거(Object.keys)는 실제 객체로 넘기지 않는다. 지금 쓰는 곳이 없다.
   });
 }
