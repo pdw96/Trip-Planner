@@ -11,8 +11,11 @@
 
 ## 환경
 - Neon 프로젝트: `Trip-Planner` (`round-haze-44237754`, ap-southeast-1). 개인 조직이 아니라 Vercel 이 관리하는 조직 "Vercel: pdw96's projects"(`org-calm-heart-03203548`)에 있다. Neon MCP 에서는 `project_id` 를 이 값으로 넘긴다.
-  - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. `preview/*` 브랜치는 Vercel 프리뷰 배포용이다.
-- 클라우드 세션에는 `.env.local` 이 없다. `DATABASE_URL` 등은 클라우드 환경 변수로 주입되므로 `process.env` 에서 바로 쓸 수 있다. 연결 대상을 확인할 때는 비밀번호를 빼고 호스트만 출력한다:
+  - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. 회원 데이터가 있다.
+  - `dev`(`br-wispy-wind-a1ctnjmj`, 엔드포인트 `ep-floral-tooth-a1iadxpy`)가 클라우드 세션의 DB 다. 구조만 복사한 개발 브랜치라 회원 데이터가 없고 비밀번호도 따로다. 시험 데이터는 여기에만 넣는다.
+  - `preview/*` 브랜치가 생기면 프로덕션 데이터 복사본이다(Neon 통합의 Preview 를 끄면 생기지 않는다, #139).
+  - `dev` 를 다시 만들면: `neondb_owner` 비밀번호 재설정(브랜치를 만들면 비밀번호가 복사된다) → 클라우드 환경 `DATABASE_URL` 교체 → `src/lib/db-target.ts` 의 `DEV_ENDPOINT_IDS` 수정 → `npm run db:reset:dev`(구조만 복사하면 적용 기록이 없다) → `docs/access-rights.md` 에 한 줄.
+- 클라우드 세션에는 `.env.local` 이 없다. `DATABASE_URL`(= `dev`) 등은 클라우드 환경 변수로 주입되므로 `process.env` 에서 바로 쓸 수 있다. **프로덕션 접속 정보는 Vercel Production 에만 있다.** 세션 환경에 프로덕션 접속 정보가 보이면 쓰지 말고 사용자에게 알린다. 연결 대상을 확인할 때는 비밀번호를 빼고 호스트만 출력한다:
   `node -e 'const u=new URL(process.env.DATABASE_URL);console.log(u.hostname,u.pathname)'`
 
 ## 명령
@@ -21,12 +24,16 @@
 - `npm test` — `src/**/*.test.mjs` 단위 시험 (CI `check` 에서도 돈다)
 - `node --test '.github/scripts/*.test.mjs'` — 사람 승인 게이트(`human-gate`) 스크립트 테스트
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
-- `npm run db:migrate` — 마이그레이션 적용 (사람 승인 뒤에만, 아래 '작업 흐름')
+- `npm run db:migrate` — 개발 브랜치(`dev`)에 마이그레이션 적용. `DATABASE_URL` 이 `dev` 가 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
+- `npm run db:reset:dev` — `dev` 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
+- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)에서만 마이그레이션을 적용한 뒤 `next build`. 직접 돌리지 않는다
+- 통계 보기: `curl -s https://trip-planner-pdw96s-projects.vercel.app/api/internal/stats` — 열쇠 머리글(`x-stats-key`)은 클라우드 환경의 네트워크 시크릿이 넣는다. 운영자는 같은 열쇠를 `-H 'x-stats-key: …'` 로 준다
 
 ## 규칙
 - 기본은 Server Component. `'use client'` 는 상호작용이 필요한 말단 컴포넌트에만.
 - 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만.
 - 서버에서 현재 사용자는 `src/lib/session.ts` 의 `getCurrentUser()` 로만 읽는다. Server Action 과 Route Handler 는 DB 를 건드리기 전에 이를 확인하고, 사용자 소유 데이터 쿼리는 항상 `userId` 로 범위를 좁힌다.
+  - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소)는 `getCurrentUser()` 대신 열쇠 머리글을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 집계만 돌려주고 쿼리(`src/db/queries/stats.ts`)는 `userId` 를 받지 않는다. 둘 다 위험 경로다.
 - Better Auth 테이블(`user` · `session` · `account` · `verification`)은 이름과 타입을 바꾸지 않는다.
 - 스키마는 `src/db/schema.ts` 만 고치고, `drizzle/` 아래 생성된 마이그레이션은 손으로 고치지 않는다 (권한 규칙이 막음).
 - 시크릿은 `.env.local` 에만. `.env.example` 에 키 이름만 적는다. 셸(`cat` 등)로도 시크릿 파일을 읽지 않는다.
@@ -38,6 +45,25 @@
 - Server Action 순서: `getCurrentUser()` → 필드별 입력 검증(`FormData` 를 통째로 넘기지 않음) → `userId` 로 범위를 좁힌 쿼리 → 무효화.
 - 로그인 화면은 홈(`/`)이다. 비로그인 사용자는 `redirect("/")`.
 - 사용자에게 보이는 오류 문구는 한국어.
+
+## 프로덕션 접근 (#139)
+설계: `docs/superpowers/specs/2026-12-01-operator-access-design.md`. 세션에는 프로덕션 원본으로 가는 상시 접근이 없고, 평소에는 통계 주소의 집계만 본다.
+
+| 세션이 닿는 길 | 막는 장치(세션 밖) |
+|---|---|
+| 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 `dev` |
+| Neon 커넥터 | claude.ai 커넥터 설정에서 데이터·쿼리 문장을 돌려주는 도구 차단(허용 목록) |
+| Vercel 커넥터 | 같은 곳에서 배포·설정·환경 변수·샌드박스 도구 차단(허용 목록) |
+| push 로 일어나는 프리뷰 빌드 | Neon 통합의 연결 환경을 Production 만으로(프리뷰 빌드는 DB 접속 정보를 받지 않음) |
+| 옛 프로덕션 비밀번호 | 교체 |
+| 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
+| GitHub(코드) | `main` ruleset, 위험 경로 `human-approved`, 앱 코드는 PR 리뷰 |
+
+- 남는 것: Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(리뷰로 다룬다, 구조로는 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
+- 세션은 차단된 커넥터 도구를 다시 허용해 달라고 하지 않는다. 꼭 필요하면 이유와 함께 사용자에게 묻는다. 사용자에게도 허용 목록을 넓히지 말기를 권한다.
+- 문의·장애로 원본이 필요하면 운영자가 Neon 콘솔에서 보고, 내용을 뺀 모양(어느 칸이 비었는지, 개수, 날짜)이나 필요한 만큼만 세션에 알려 준다(#144 문의 기능 전까지).
+- 데이터 수정은 Claude 가 SQL 과 쉬운 말 설명을 준비하고 운영자가 콘솔에서 실행한다. 바꾸기 전 값을 함께 남긴다.
+- **권한 기록**: 권한을 바꾸는 일(커넥터 허용 목록, 환경 변수, 역할·비밀번호, 통합 설정)을 하거나 안내하면 같은 PR 이나 바로 뒤의 docs PR 로 `docs/access-rights.md` 에 한 줄을 더한다(고시 제5조③, 3년 보관). 사용자가 혼자 바꾼 것은 다음 세션이 듣고 적는다. 이 파일은 위험 경로가 아니다(기록이 막히면 안 된다). 지우는 변경은 리뷰에서 본다.
 
 ## 작업 흐름
 사람이 개입하는 곳은 세 곳뿐이다: 할 이슈 고르기, 기능의 설계 승인, 위험 경로 PR 승인. 나머지는 Claude 가 끝까지 진행한다. 설계: `docs/superpowers/specs/2026-11-17-ai-native-workflow-design.md`.
@@ -67,12 +93,14 @@
 - 코드를 고쳐야 하면 Dependabot 브랜치에 push 하지 않고, 세션 브랜치에 올림과 수정을 함께 담아 새 PR 을 연다(본문에 Dependabot PR 번호. 올림이 main 에 들어가면 Dependabot PR 은 저절로 닫힌다). 스키마 변경이 필요하면 마이그레이션 PR 규칙을 따른다.
 - 받지 않기로 하면 패키지 하나짜리 PR 은 `@dependabot ignore this major version`(또는 `this minor version`), 묶음 PR 은 패키지마다 `@dependabot ignore <패키지> major version`. `docs/status.md` 에 적는다.
 
-**마이그레이션 PR.** 자동 머지를 켜지 않는다. 사람이 SQL 을 보고 `human-approved` 라벨을 붙이면 `npm run db:migrate` 를 실행하고(실행 직전 사람 확인), 적용이 성공하면 자동 머지를 켠다(검사가 이미 다 통과했으면 바로 squash 머지). 적용 뒤 PR 을 포기하게 되면 되돌리는 방법을 보고한다.
+**마이그레이션 PR.** 프로덕션 적용은 머지 뒤 Vercel 프로덕션 빌드(`vercel-build` → `scripts/migrate.mjs --deploy`)가 한다. 머지 = 적용이다.
+- 순서: PR 전에 세션이 `dev` 에 `npm run db:migrate` 로 적용해 본다 → 사람이 SQL 을 보고 `human-approved` → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
+- 빌드가 실패하면 옛 배포가 그대로 돈다. 마이그레이션은 적용됐는데 `next build` 가 실패하면 고칠 때까지 옛 코드 + 새 DB 다. 트랜잭션 안에서 실패한 마이그레이션은 되돌려진다.
 - 배포는 순간에 바뀌지 않아 옛 코드가 새 DB 에서 도는 때가 두 번 있다. PR 본문 "옛 코드와 새 DB" 에 둘 다 판정한다(안전 / 깨짐: 무엇이 얼마나 / 보안·데이터 손상).
-  1. 적용부터 새 배포 READY 까지(몇 분). 비어도 되는 칸·새 테이블은 대개 안전하고, 기본값 없는 NOT NULL 칸이나 색인·제약 교체는 옛 쿼리를 깰 수 있다(#89 `ON CONFLICT`).
+  1. 적용부터 새 배포 READY 까지. 보통 몇 분이지만 `next build` 가 실패하면 고친 배포가 나갈 때까지다. 비어도 되는 칸·새 테이블은 대개 안전하고, 기본값 없는 NOT NULL 칸이나 색인·제약 교체는 옛 쿼리를 깰 수 있다(#89 `ON CONFLICT`).
   2. 그 뒤 옛 배포로 되돌릴 때(Instant Rollback). 새 모양 데이터가 쌓인 뒤라 칸 추가도 위험하다. 옛 코드가 새 칸을 모르고 지나치면 그 칸이 막던 것이 풀린다(#89 `owner_user_id`).
 - 1이 깨지면 받아들일 위험을 적는다. 보안·데이터 손상이면 받아들이지 않고 PR 을 나눈다. 추가와 삭제가 섞이면 늘 나눈다(추가는 DB 먼저, 삭제는 코드 먼저).
-- 칸·테이블 삭제는 코드 먼저: `human-approved` → 머지 → 배포 READY 확인 → 적용. 이때 1은 "머지부터 적용까지 새 코드 + 옛 DB" 로 판정한다. Drizzle 은 쿼리에 스키마의 칸 이름을 적어 `schema.ts` 에서 지운 코드는 칸이 남은 DB 에서도 돈다. 기본값 없는 NOT NULL 칸은 NOT NULL 을 푸는 마이그레이션부터 따로 넣는다. 머지한 세션이 READY 직후 적용하고, 적용 전에 세션이 끝나면 `docs/status.md` 머리 아래 '적용 안 된 마이그레이션' 절(없으면 만들고, 적용하면 지운다)에 적는다(다음 `db:migrate` 가 함께 적용하므로 그 PR 본문에도 SQL 을 적는다).
+- 칸·테이블 삭제는 PR 두 개: 1) 코드에서 안 쓰게 하고 `schema.ts` 에는 남긴다(기본값 없는 NOT NULL 칸이면 NOT NULL 을 푸는 마이그레이션을 함께) → READY → 2) `schema.ts` 에서 지워 삭제 마이그레이션. Drizzle 은 쿼리에 스키마의 칸 이름을 적어 1의 코드는 칸이 남은 DB 에서도 돈다.
 - 2가 보안·데이터 손상이면 그 배포보다 이전 배포로는 되돌리지 않고, 고친 코드를 새로 배포한다. `docs/status.md` '알아 둘 것' 의 "롤백 금지선" 에 적는다. 마이그레이션 PR 의 머지 커밋은 revert 하지 않는다(코드가 되돌아가는 것은 롤백과 같고, 마이그레이션 파일·journal 만 사라져 DB 와 어긋난다). 되돌릴 것은 새 마이그레이션으로 한다.
 
 **위험 경로.** 아래를 바꾼 PR 은 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다. 기준은 `.github/scripts/human-gate.mjs` 이다. 승인 뒤 위험 경로를 다시 바꾸면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
@@ -80,6 +108,7 @@
 - `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/lib/session.ts`, `src/app/api/auth/**`
 - `next.config.ts`, `.env.example`, `package.json`, `package-lock.json`, `vercel.json`, `proxy.ts`, `src/proxy.ts`
 - `.github/**`, `.claude/**`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `biome.json`, `tsconfig.json`
+- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, `vercel.ts`, `vercel.mjs`
 
 **Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
