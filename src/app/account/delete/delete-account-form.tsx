@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { GoogleSignInButton } from "@/app/auth-buttons";
 import { buttonClass, errorTextClass, quietButtonClass } from "@/app/ui/styles";
+import { authClient } from "@/lib/auth-client";
 import { type DeleteAccountState, deleteAccountAction } from "../actions";
 import { ACCOUNT_REAUTH_REQUIRED } from "../messages";
 
-// 회원 탈퇴 확인(#141). 체크해야 버튼이 켜진다. 끝나면 전체 새로 불러오기로 홈에 간다
-// (클라이언트 이동은 숨겨 보관된 화면에 지운 계정의 데이터를 남긴다, SignOutButton 과 같은 까닭).
+// 회원 탈퇴 확인(#141). 체크해야 버튼이 켜진다. 끝나면 쿠키를 지우고(세션 행은 이미 없어 signOut 은 쿠키만 지움)
+// 전체 새로 불러오기로 홈에 간다(클라이언트 이동은 숨겨 보관된 화면에 지운 계정의 데이터를 남긴다, SignOutButton 과 같은 까닭).
 export function DeleteAccountForm() {
   const [state, formAction, pending] = useActionState<
     DeleteAccountState,
@@ -19,7 +20,12 @@ export function DeleteAccountForm() {
   const error = state !== null && "error" in state ? state.error : null;
 
   useEffect(() => {
-    if (done) window.location.assign("/?deleted=1");
+    if (!done) return;
+    // 실패해도 쿠키는 이제 어떤 세션도 가리키지 않아 로그인으로 쳐지지 않는다.
+    authClient
+      .signOut()
+      .catch(() => null)
+      .finally(() => window.location.assign("/?deleted=1"));
   }, [done]);
 
   return (

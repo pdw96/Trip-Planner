@@ -5,7 +5,7 @@ import { MiniLine } from "@/app/ui/mini-line";
 import { primaryButtonClass, quietButtonClass } from "@/app/ui/styles";
 import { getCurrentUser } from "@/lib/session";
 import { ACCOUNT_DELETED_NOTICE } from "../account/messages";
-import { GoogleSignInButton, SignOutButton } from "../auth-buttons";
+import { GoogleSignInButton } from "../auth-buttons";
 import { InAppBrowserNotice } from "../in-app-browser-notice";
 import { NextTripSection } from "./next-trip-section";
 
@@ -59,6 +59,7 @@ function HomeScreen({ userId }: { userId: string }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
       <h1 className="sr-only">홈</h1>
+      {/* 휴대폰 머리는 좁아 로그아웃은 내 정보 화면에 둔다(#141). 넓은 화면은 tab-bar 위쪽 머리에 둘 다 있다. */}
       <header className="flex items-center justify-between gap-3 sm:hidden">
         <AppName />
         <div className="flex items-center gap-1">
@@ -68,7 +69,6 @@ function HomeScreen({ userId }: { userId: string }) {
           <Link href="/account" className={quietButtonClass}>
             내 정보
           </Link>
-          <SignOutButton />
         </div>
       </header>
       <Suspense fallback={<p className="text-sub">불러오는 중…</p>}>
