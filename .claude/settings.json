@@ -21,7 +21,9 @@
       "Edit(./drizzle/**)",
       "Edit(./package-lock.json)",
       "Bash(npx drizzle-kit push:*)",
-      "Bash(npx drizzle-kit drop:*)"
+      "Bash(npx drizzle-kit drop:*)",
+      "mcp__Neon",
+      "mcp__Neon__*"
     ]
   }
 }

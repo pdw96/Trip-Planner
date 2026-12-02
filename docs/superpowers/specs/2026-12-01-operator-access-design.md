@@ -148,6 +148,8 @@
 
 ### 5.3 커넥터 도구 차단 (사용자, claude.ai 커넥터 설정)
 
+> **구현에서 바꾼 것(2026-12-02, 사용자 결정)**: 커넥터 설정 화면은 도구가 많고(Vercel 200개 넘음) 검색이 없어 아래 허용 목록을 도구마다 고르기 어려웠다. 그래서 **Neon 은 이 저장소의 `.claude/settings.json` 에 `mcp__Neon` deny** 를 두었고(사용자의 다른 프로젝트 2개가 Neon 커넥터를 써서 계정 연결은 "모든 프로젝트, 읽기 전용"으로 유지. 커넥터를 한 프로젝트로 좁히는 방법은 다른 프로젝트가 둘이라 쓸 수 없었다. 세션 안 장치라 §4.2 에서 버린 방식과 같은 약점—세션이 파일을 고치면 풀림—이 있고, `.claude/**` 위험 경로와 리뷰로 다룬다. 세션은 개발 DB 를 `DATABASE_URL` 로 다루므로 잃는 것이 없다), **Vercel 은 "쓰기/삭제 도구" 묶음을 차단**했다(읽기 전용은 허용, 대화형은 승인 필요). 대가: 읽기 전용 묶음의 `get_project_env` 가 남지만 Sensitive 값은 돌아오지 않는다. 묶음 분류는 Vercel 이 정하므로, 새 쓰기 도구는 쓰기 묶음에 들어가 막히고 새 읽기 도구는 열린다. 또 Vercel Storage 의 DB 설정을 "Production environment only" 로 바꿔 접속 정보가 Production 에만, 대시보드·CLI 에서도 읽히지 않게 했다.
+
 **허용 목록 방식**: 아래만 허용하고 나머지는 모두 차단한다. 새 도구가 생기면 기본으로 차단 상태인지 사용자가 확인한다.
 
 - Neon: `list_projects`, `describe_project`, `list_branches`, `get_branch`, `describe_branch`, `get_default_branch`, `get_database_tables`, `describe_table_schema`, `compare_database_schema`, `list_postgres_databases`, `list_postgres_roles`, `list_postgres_endpoints`, `list_branch_computes`, `list_operations`, `get_operation`, `list_incidents`, `search_docs`, `get_doc`, `list_organizations`. **차단 예**: `run_sql`, `explain_sql_statement`, `list_slow_queries`, `inspect_database`, `query_logs`, `query_loki_logs`, `list_log_fields`, `list_log_field_values`, `search_api`, `call_api`(일반 API), `fetch`, `search`.

@@ -8,18 +8,20 @@
 
 ## 지금 권한
 
+2026-12-02 기준.
+
 | 주체 | 대상 | 권한 | 근거 |
 |---|---|---|---|
 | 운영자(앱 주인) | Neon `main`(콘솔) | 소유자 | 개인정보처리자 본인. 문의·장애 때 원본 조회, 데이터 수정 실행 |
-| 운영자 | Vercel Production 환경 변수 | 관리(DB 값은 Sensitive 라 다시 읽을 수 없음) | 배포 설정 |
+| 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
-| Claude 세션 | Neon `main` | 커넥터 읽기 전용 도구로 읽기(허용 목록 설정 전) → 설정 뒤 구조·상태만, 데이터 없음 | 설계 §5.3. 세션 환경 변수에는 프로덕션 접속 정보가 없다 |
+| Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
 | Claude 세션 | Neon 개발 브랜치 `dev` | 소유자(세션 `DATABASE_URL`) | 회원 데이터 없음(구조만 복사) |
-| Claude 세션 | Vercel Production 환경 변수 | 커넥터로 목록 보기(허용 목록 설정 전) → 설정 뒤 없음 | 설계 §5.3 |
-| Claude 세션 | 통계 주소 | 통계만(네트워크 시크릿, 설정 뒤) | 앱 개선 |
+| Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
+| Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
 | 앱 서버(Vercel Production) | Neon `main` | 소유자 역할(`DATABASE_URL`) | 앱 동작 |
 | Vercel Production 빌드 | Neon `main` | 소유자 역할(`DATABASE_URL_UNPOOLED`)로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
-| Vercel Preview 빌드 | Neon `main` | Neon 통합이 Preview 에도 접속 정보를 건다(해제 전) | 설계 §5.7 |
+| Vercel Preview 빌드 | Neon `main` | 없음(통합 연결이 Production 만) | 설계 §5.7 |
 
 ## 변경 내역
 
@@ -30,3 +32,13 @@
 - 2026-12-01 · 클라우드 환경 `DATABASE_URL` 을 프로덕션에서 `dev` 로 바꿈 · 세션의 상시 프로덕션 접근 제거(#139) · 사용자
 - 2026-12-01 · 클라우드 환경에 `PROD_DATABASE_URL` 추가(1차 설계) · 통계용 프로덕션 조회 · 사용자
 - 2026-12-02 · 클라우드 환경에서 `PROD_DATABASE_URL` 삭제(3차 설계) · 세션에 프로덕션 접속 정보를 두지 않음(#139) · 사용자. 새 세션에서 없음을 확인(#139 구현 세션)
+- 2026-12-02 · 점검: GitHub Actions secrets·variables(저장소·Environment) 없음, Codex 환경 없음·개인 보관함 비어 있음, Vercel "Build Logs and Source Protection" 켜짐 · 세션이 닿지 못하는 곳에 프로덕션 열쇠가 없는지(설계 §5.9) · 사용자 확인
+- 2026-12-02 · 점검: 사용자의 다른 Claude 클라우드 환경 11개에 프로덕션 접속 정보로 보이는 변수 없음(변수 이름으로 확인) · 설계 §5.9 · #139 구현 세션
+- 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에서 dev 가 아닌 옛 Neon 엔드포인트 제거 · 세션이 프로덕션 DB 호스트로 나갈 길을 닫음 · 세션 제안, 사용자 승인
+- 2026-12-02 · Vercel 의 Neon 통합 연결 환경을 Production 만으로(Preview 해제) · 프리뷰 빌드가 프로덕션 접속 정보를 받지 않게(설계 §5.7) · 사용자. 세션이 통합 변수 18개의 대상이 Production 뿐인 것 확인(#148 이후)
+- 2026-12-02 · claude.ai Neon 커넥터 연결 해제 · 세션이 프로덕션 데이터를 조회할 도구 제거(설계 §5.3 변경) · 사용자
+- 2026-12-02 · claude.ai Vercel 커넥터: 쓰기/삭제 도구 묶음 차단, 읽기 전용 항상 허용 · 배포·설정·환경 변수 변경 도구 제거(설계 §5.3 변경) · 사용자. 세션에서 쓰기 도구가 사라지고 읽기 도구가 동작하는 것 확인
+- 2026-12-02 · Vercel Production 에 `STATS_API_KEY`(Sensitive) 추가, 클라우드 환경에 통계 주소 호스트용 네트워크 시크릿(`x-stats-key`) 추가 · 통계 주소 열쇠(설계 §5.2) · 사용자. 세션이 열쇠로 200, 사용자가 열쇠 없이 404 확인
+- 2026-12-02 · Vercel Storage 의 Neon DB 를 "Production environment only" 로 · 접속 정보를 Production 에만, 대시보드·CLI 에서도 읽히지 않게 · 사용자
+- 2026-12-02 · 프로덕션 DB 비밀번호 교체(Vercel Storage "Rotate Secrets") 뒤 프로덕션 재배포 · 옛 비밀번호 사본(세션 환경·다른 곳)을 무효로(설계 §5.8) · 사용자. 세션이 새 배포 READY, 빌드의 마이그레이션 연결, 통계 주소 200, 런타임 오류 없음 확인. 화면에 2026-12-01 21:11 교체 이력이 하나 더 있었다(사용자는 누른 기억 없음)
+- 2026-12-02 · claude.ai Neon 커넥터를 "모든 프로젝트, 읽기 전용"으로 다시 연결하고, 이 저장소 `.claude/settings.json` 에 `mcp__Neon` deny 추가 · 사용자의 다른 프로젝트(2개)가 Neon 커넥터를 씀. 한 프로젝트로 좁히는 범위 설정은 하나만 고를 수 있어 쓰지 못함 · 사용자(연결), #150(deny)
