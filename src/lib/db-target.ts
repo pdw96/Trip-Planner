@@ -115,19 +115,26 @@ export function migrationErrorMessage(
 // 적용할 마이그레이션. 규칙은 drizzle migrator 와 같다(마지막 적용 기록보다 journal 날짜가 늦은 것).
 // skipped: 마지막 적용보다 날짜가 이른데 적용 기록이 없는 것. 따로 만든 두 마이그레이션 PR 이 만든 순서와 다르게
 // 머지되면 생긴다. drizzle 은 조용히 건너뛰지만 머지 = 적용이라 빌드를 멈춰야 한다.
-export function planMigrations<T extends { folderMillis: number }>(
+// 기록은 시각(created_at)이나 해시로 맞춘다. 예전 도구가 쓴 기록은 시각이 journal 과 다를 수 있어, 그보다 이른
+// 마이그레이션 수만큼 기록이 있으면 빠진 것이 없다고 본다(시각만 보고 멈추면 멀쩡한 배포가 막힌다).
+export function planMigrations<
+  T extends { folderMillis: number; hash: string },
+>(
   migrations: readonly T[],
-  appliedMillis: readonly number[],
+  appliedRows: readonly { millis: number; hash: string }[],
 ): { pending: T[]; skipped: T[] } {
-  if (appliedMillis.length === 0) {
+  if (appliedRows.length === 0) {
     return { pending: [...migrations], skipped: [] };
   }
-  const last = Math.max(...appliedMillis);
-  const applied = new Set(appliedMillis);
+  const last = Math.max(...appliedRows.map((r) => r.millis));
+  const millis = new Set(appliedRows.map((r) => r.millis));
+  const hashes = new Set(appliedRows.map((r) => r.hash));
+  const older = migrations.filter((m) => m.folderMillis <= last);
+  const unmatched = older.filter(
+    (m) => !millis.has(m.folderMillis) && !hashes.has(m.hash),
+  );
   return {
     pending: migrations.filter((m) => m.folderMillis > last),
-    skipped: migrations.filter(
-      (m) => m.folderMillis <= last && !applied.has(m.folderMillis),
-    ),
+    skipped: appliedRows.length < older.length ? unmatched : [],
   };
 }

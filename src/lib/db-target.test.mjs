@@ -198,22 +198,22 @@ test("migrationErrorMessage keeps the message in dev mode", () => {
   assert.equal(migrationErrorMessage(new Error("boom"), "dev"), "boom");
 });
 
+const m = (folderMillis) => ({ folderMillis, hash: `h${folderMillis}` });
+const row = (millis, hash = `h${millis}`) => ({ millis, hash });
+
 test("planMigrations applies everything on an empty database", () => {
-  const plan = planMigrations([{ folderMillis: 1 }, { folderMillis: 2 }], []);
+  const plan = planMigrations([m(1), m(2)], []);
   assert.deepEqual(
-    plan.pending.map((m) => m.folderMillis),
+    plan.pending.map((x) => x.folderMillis),
     [1, 2],
   );
   assert.deepEqual(plan.skipped, []);
 });
 
 test("planMigrations applies only migrations newer than the last applied", () => {
-  const plan = planMigrations(
-    [{ folderMillis: 1 }, { folderMillis: 2 }, { folderMillis: 3 }],
-    [1, 2],
-  );
+  const plan = planMigrations([m(1), m(2), m(3)], [row(1), row(2)]);
   assert.deepEqual(
-    plan.pending.map((m) => m.folderMillis),
+    plan.pending.map((x) => x.folderMillis),
     [3],
   );
   assert.deepEqual(plan.skipped, []);
@@ -221,12 +221,28 @@ test("planMigrations applies only migrations newer than the last applied", () =>
 
 test("planMigrations reports an older migration that was never applied", () => {
   // A 가 먼저 만들어졌지만 B 가 먼저 머지·적용됐다. drizzle 규칙으로는 A 가 조용히 건너뛰어진다.
-  const plan = planMigrations(
-    [{ folderMillis: 1 }, { folderMillis: 2 }, { folderMillis: 3 }],
-    [1, 3],
-  );
+  const plan = planMigrations([m(1), m(2), m(3)], [row(1), row(3)]);
   assert.deepEqual(
-    plan.skipped.map((m) => m.folderMillis),
+    plan.skipped.map((x) => x.folderMillis),
     [2],
   );
+});
+
+test("planMigrations matches an applied record by hash when its time differs", () => {
+  const plan = planMigrations([m(10), m(20), m(30)], [row(10), row(21, "h20")]);
+  assert.deepEqual(plan.skipped, []);
+  assert.deepEqual(
+    plan.pending.map((x) => x.folderMillis),
+    [30],
+  );
+});
+
+test("planMigrations does not stop when every older migration has a record", () => {
+  // 기록의 시각·해시가 journal 과 달라도(예전 도구가 쓴 기록) 개수가 맞으면 빠진 것이 없다.
+  const plan = planMigrations(
+    [m(1), m(2), m(3)],
+    [row(10, "x"), row(20, "y"), row(30, "z")],
+  );
+  assert.deepEqual(plan.skipped, []);
+  assert.deepEqual(plan.pending, []);
 });

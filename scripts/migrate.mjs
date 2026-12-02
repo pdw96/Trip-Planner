@@ -48,15 +48,15 @@ let journal;
 const tagOf = (millis) =>
   journal.entries.find((entry) => entry.when === millis)?.tag ?? String(millis);
 
-async function appliedMillis() {
+async function appliedRows() {
   const [{ present }] = await sql.query(
     "select to_regclass('drizzle.__drizzle_migrations') is not null as present",
   );
   if (!present) return [];
   const rows = await sql.query(
-    "select created_at::text as created from drizzle.__drizzle_migrations",
+    "select created_at::text as created, hash from drizzle.__drizzle_migrations",
   );
-  return rows.map((row) => Number(row.created));
+  return rows.map((row) => ({ millis: Number(row.created), hash: row.hash }));
 }
 
 // 이전 날짜인데 적용되지 않은 마이그레이션. 이름은 저장소의 journal 에서 오니 출력해도 된다.
@@ -64,7 +64,7 @@ class SkippedMigrationsError extends Error {}
 
 // 적용했으면 그 목록, 적용할 것이 없으면 빈 목록을 돌려준다.
 async function applyPending() {
-  const applied = await appliedMillis();
+  const applied = await appliedRows();
   const { pending, skipped } = planMigrations(migrations, applied);
   if (skipped.length > 0) {
     throw new SkippedMigrationsError(
@@ -72,26 +72,33 @@ async function applyPending() {
     );
   }
   if (pending.length === 0) return [];
-  const expected = applied.length === 0 ? "null" : `${Math.max(...applied)}`;
-  await sql.transaction([
-    sql.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]),
-    sql.query("CREATE SCHEMA IF NOT EXISTS drizzle"),
-    sql.query(
-      "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)",
-    ),
-    sql.query(
-      `DO $$ BEGIN IF (SELECT max(created_at) FROM drizzle.__drizzle_migrations) IS DISTINCT FROM ${expected} THEN RAISE EXCEPTION '${STALE}'; END IF; END $$`,
-    ),
-    ...pending.flatMap((migration) => [
-      ...migration.sql
-        .filter((statement) => statement.trim() !== "")
-        .map((statement) => sql.query(statement)),
+  const expected =
+    applied.length === 0
+      ? "null"
+      : `${Math.max(...applied.map((r) => r.millis))}`;
+  // 확인 문장은 잠금을 기다리는 동안 다른 빌드가 커밋한 기록을 봐야 하므로 READ COMMITTED 를 못박는다.
+  await sql.transaction(
+    [
+      sql.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]),
+      sql.query("CREATE SCHEMA IF NOT EXISTS drizzle"),
       sql.query(
-        "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
-        [migration.hash, migration.folderMillis],
+        "CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint)",
       ),
-    ]),
-  ]);
+      sql.query(
+        `DO $$ BEGIN IF (SELECT max(created_at) FROM drizzle.__drizzle_migrations) IS DISTINCT FROM ${expected} THEN RAISE EXCEPTION '${STALE}'; END IF; END $$`,
+      ),
+      ...pending.flatMap((migration) => [
+        ...migration.sql
+          .filter((statement) => statement.trim() !== "")
+          .map((statement) => sql.query(statement)),
+        sql.query(
+          "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
+          [migration.hash, migration.folderMillis],
+        ),
+      ]),
+    ],
+    { isolationLevel: "ReadCommitted" },
+  );
   return pending;
 }
 
