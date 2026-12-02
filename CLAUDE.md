@@ -12,10 +12,10 @@
 ## 환경
 - Neon 프로젝트: `Trip-Planner` (`round-haze-44237754`, ap-southeast-1). 개인 조직이 아니라 Vercel 이 관리하는 조직 "Vercel: pdw96's projects"(`org-calm-heart-03203548`)에 있다. Neon 커넥터는 사용자의 다른 프로젝트를 위해 계정에 읽기 전용으로 연결돼 있지만, 이 저장소에서는 `.claude/settings.json` 의 deny(`mcp__Neon`)로 쓰지 않는다(#139). Vercel Storage 의 이 DB 는 "Production environment only"(접속 정보는 Production 에만, Sensitive)다.
   - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. 회원 데이터가 있다.
-  - `dev`(`br-wispy-wind-a1ctnjmj`, 엔드포인트 `ep-floral-tooth-a1iadxpy`)가 클라우드 세션의 DB 다. 구조만 복사한 개발 브랜치라 회원 데이터가 없고 비밀번호도 따로다. 시험 데이터는 여기에만 넣는다.
+  - Neon 개발 브랜치 `dev` 는 #146 에서 세션 안 로컬 Postgres 로 바꿨다(아래). 이전이 끝나면 Neon 프로젝트와 함께 지운다.
   - `preview/*` 브랜치가 생기면 프로덕션 데이터 복사본이다(Neon 통합의 Preview 를 끄면 생기지 않는다, #139).
-  - `dev` 를 다시 만들면: `neondb_owner` 비밀번호 재설정(브랜치를 만들면 비밀번호가 복사된다) → 클라우드 환경 `DATABASE_URL` 교체 → `src/lib/db-target.ts` 의 `DEV_ENDPOINT_IDS` 수정 → `npm run db:reset:dev`(구조만 복사하면 적용 기록이 없다) → `docs/access-rights.md` 에 한 줄.
-- 클라우드 세션에는 `.env.local` 이 없다. `DATABASE_URL`(= `dev`) 등은 클라우드 환경 변수로 주입되므로 `process.env` 에서 바로 쓸 수 있다. **프로덕션 접속 정보는 Vercel Production 에만 있다.** 세션 환경에 프로덕션 접속 정보가 보이면 쓰지 말고 사용자에게 알린다. 연결 대상을 확인할 때는 비밀번호를 빼고 호스트만 출력한다:
+- **개발 DB 는 세션 컨테이너 안 로컬 Postgres 16 이다**(#146). 클라우드 환경 설정 스크립트가 클러스터·`trip_planner` DB·비밀번호를 준비하고 서버는 꺼 둔다. DB 가 필요하면 먼저 `pg_ctlcluster 16 main start`. 회원 데이터가 없고, 시험 데이터는 여기에만 넣는다. 세션은 프로덕션 DB 에 닿는 네트워크도 접속 정보도 없다.
+- 클라우드 세션에는 `.env.local` 이 없다. `DATABASE_URL`(= 로컬 `127.0.0.1`) 등은 클라우드 환경 변수로 주입되므로 `process.env` 에서 바로 쓸 수 있다. **프로덕션 접속 정보는 Vercel Production 에만 있다.** 세션 환경에 프로덕션 접속 정보가 보이면 쓰지 말고 사용자에게 알린다. 연결 대상을 확인할 때는 비밀번호를 빼고 호스트만 출력한다:
   `node -e 'const u=new URL(process.env.DATABASE_URL);console.log(u.hostname,u.pathname)'`
 
 ## 명령
@@ -24,14 +24,14 @@
 - `npm test` — `src/**/*.test.mjs` 단위 시험 (CI `check` 에서도 돈다)
 - `node --test '.github/scripts/*.test.mjs'` — 사람 승인 게이트(`human-gate`) 스크립트 테스트
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
-- `npm run db:migrate` — 개발 브랜치(`dev`)에 마이그레이션 적용. `DATABASE_URL` 이 `dev` 가 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
-- `npm run db:reset:dev` — `dev` 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
+- `npm run db:migrate` — 로컬 개발 DB 에 마이그레이션 적용. `DATABASE_URL` 호스트가 `127.0.0.1`·`localhost`·`::1` 이 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
+- `npm run db:reset:dev` — 로컬 개발 DB 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
 - `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)에서만 마이그레이션을 적용한 뒤 `next build`. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
 - 통계 보기: `curl -s https://trip-planner-beta-pink.vercel.app/api/internal/stats`(프로덕션 도메인. `*-pdw96s-projects.vercel.app` 는 Vercel 로그인 보호가 걸릴 수 있다) — 열쇠 머리글(`x-stats-key`)은 클라우드 환경의 네트워크 시크릿이 넣는다. 운영자는 같은 열쇠를 `-H 'x-stats-key: …'` 로 준다
 
 ## 규칙
 - 기본은 Server Component. `'use client'` 는 상호작용이 필요한 말단 컴포넌트에만.
-- 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만. 예외: 마이그레이션 도구(`scripts/migrate.mjs`·`scripts/db-reset-dev.mjs`)와 개발 브랜치 시험 데이터 스크립트는 `@neondatabase/serverless` 로 직접 붙되, 붙기 전에 `resolveMigrationTarget`(`src/lib/db-target.ts`)으로 대상을 판정한다.
+- 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만. 예외: 마이그레이션 도구(`scripts/migrate.mjs`·`scripts/db-reset-dev.mjs`)와 개발 DB 시험 데이터 스크립트는 `src/lib/db-connect.ts`(`pg`)로 직접 붙되, 붙기 전에 `resolveMigrationTarget`(`src/lib/db-target.ts`)으로 대상을 판정한다.
 - 서버에서 현재 사용자는 `src/lib/session.ts` 의 `getCurrentUser()` 로만 읽는다. Server Action 과 Route Handler 는 DB 를 건드리기 전에 이를 확인하고, 사용자 소유 데이터 쿼리는 항상 `userId` 로 범위를 좁힌다.
   - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소)는 `getCurrentUser()` 대신 열쇠 머리글을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 집계만 돌려주고 쿼리(`src/db/queries/stats.ts`)는 `userId` 를 받지 않는다. 열쇠 비교는 `src/lib/stats-guard.ts`. 셋 다 위험 경로다.
 - Better Auth 테이블(`user` · `session` · `account` · `verification`)은 이름과 타입을 바꾸지 않는다.
@@ -51,7 +51,7 @@
 
 | 세션이 닿는 길 | 막는 장치(세션 밖) |
 |---|---|
-| 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 `dev` |
+| 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 세션 안 로컬 Postgres |
 | Neon 커넥터 | 이 저장소의 `.claude/settings.json` deny(`mcp__Neon`, `mcp__Neon__*`). 계정 연결은 다른 프로젝트용(읽기 전용). **세션 안 장치**라 세션이 그 파일을 고치면 풀린다 — 그래서 `.claude/**` 는 위험 경로이고, 세션은 이 deny 를 지우거나 우회하지 않는다. 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
 | Vercel 커넥터 | 같은 곳에서 "쓰기/삭제 도구" 묶음 차단(배포 만들기·프로모트·롤백, 환경 변수·프로젝트 수정, 샌드박스). 읽기 전용(배포·빌드 로그·런타임 오류)은 허용 |
 | Vercel 의 DB 접속 정보 | Storage 설정 "Production environment only": Production 에만, 대시보드·CLI 에서도 읽히지 않음 |
@@ -96,7 +96,7 @@
 - 받지 않기로 하면 패키지 하나짜리 PR 은 `@dependabot ignore this major version`(또는 `this minor version`), 묶음 PR 은 패키지마다 `@dependabot ignore <패키지> major version`. `docs/status.md` 에 적는다.
 
 **마이그레이션 PR.** 프로덕션 적용은 머지 뒤 Vercel 프로덕션 빌드(`vercel-build` → `scripts/migrate.mjs --deploy`)가 한다. 머지 = 적용이다.
-- 순서: PR 전에 세션이 `dev` 에 `npm run db:migrate` 로 적용해 본다 → 사람이 SQL 을 보고 `human-approved` → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
+- 순서: PR 전에 세션이 로컬 개발 DB 에 `npm run db:migrate` 로 적용해 본다 → 사람이 SQL 을 보고 `human-approved` → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
 - 마지막 적용보다 날짜가 이른데 적용되지 않은 마이그레이션이 있으면(두 마이그레이션 PR 이 만든 순서와 다르게 머지됨) 빌드가 멈춘다. 늦게 머지한 PR 의 마이그레이션을 지우고 `npm run db:generate` 로 다시 만든다. 그래서 마이그레이션 PR 은 하나씩 머지한다.
 - 빌드가 실패하면 옛 배포가 그대로 돈다. 마이그레이션은 적용됐는데 `next build` 가 실패하면 고칠 때까지 옛 코드 + 새 DB 다. 트랜잭션 안에서 실패한 마이그레이션은 되돌려진다.
 - 배포는 순간에 바뀌지 않아 옛 코드가 새 DB 에서 도는 때가 두 번 있다. PR 본문 "옛 코드와 새 DB" 에 둘 다 판정한다(안전 / 깨짐: 무엇이 얼마나 / 보안·데이터 손상).

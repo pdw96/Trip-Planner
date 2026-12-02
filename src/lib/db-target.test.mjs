@@ -1,63 +1,87 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  DEV_ENDPOINT_IDS,
-  endpointId,
-  isDevDatabase,
+  isLocalDatabase,
   migrationErrorMessage,
   planMigrations,
   resolveMigrationTarget,
-  unpooledUrl,
 } from "./db-target.ts";
 
-const DEV_POOLED =
-  "postgres://u:pw@ep-floral-tooth-a1iadxpy-pooler.x.neon.tech/db";
-const DEV_DIRECT = "postgres://u:pw@ep-floral-tooth-a1iadxpy.x.neon.tech/db";
+const LOCAL = "postgres://postgres:pw@127.0.0.1:5432/trip_planner";
 const PROD_POOLED = "postgres://u:pw@ep-prod-0000-pooler.x.neon.tech/db";
 const PROD_DIRECT = "postgres://u:pw@ep-prod-0000.x.neon.tech/db";
-
-test("DEV_ENDPOINT_IDS lists the dev branch endpoint", () => {
-  assert.deepEqual([...DEV_ENDPOINT_IDS], ["ep-floral-tooth-a1iadxpy"]);
+const CLOUDSQL = Object.freeze({
+  DB_CONNECTION: "cloudsql",
+  CLOUD_SQL_INSTANCE: "proj-x:asia-northeast3:inst-x",
+  CLOUD_SQL_DATABASE: "trip_planner",
+  CLOUD_SQL_IAM_USER: "app-sa@proj-x.iam",
+  GCP_WIF_AUDIENCE: "//iam.googleapis.com/projects/1/x",
+  GCP_SERVICE_ACCOUNT_EMAIL: "app-sa@proj-x.iam.gserviceaccount.com",
 });
 
-test("endpointId strips -pooler", () => {
-  assert.equal(endpointId(DEV_POOLED), "ep-floral-tooth-a1iadxpy");
-  assert.equal(endpointId(DEV_DIRECT), "ep-floral-tooth-a1iadxpy");
-  assert.equal(endpointId(PROD_POOLED), "ep-prod-0000");
+test("dev mode accepts 127.0.0.1, localhost, ::1", () => {
+  for (const host of ["127.0.0.1", "localhost", "[::1]"]) {
+    const url = `postgres://postgres:pw@${host}:5432/trip_planner`;
+    assert.equal(isLocalDatabase(url), true, host);
+    assert.deepEqual(resolveMigrationTarget({ DATABASE_URL: url }, "dev"), {
+      kind: "apply",
+      connection: { kind: "url", url },
+      label: host,
+    });
+  }
 });
 
-test("isDevDatabase accepts dev pooled and direct host", () => {
-  assert.equal(isDevDatabase(DEV_POOLED), true);
-  assert.equal(isDevDatabase(DEV_DIRECT), true);
+test("dev mode refuses non-local host", () => {
+  for (const url of [
+    PROD_POOLED,
+    "postgres://postgres:pw@127.0.0.2:5432/db",
+    "postgres://postgres:pw@localhost.evil.com:5432/db",
+    "postgres://postgres:pw@10.0.0.5:5432/db",
+    "postgres://postgres:pw@[::ffff:7f00:1]:5432/db",
+    "https://postgres:pw@127.0.0.1/db",
+    "not a url",
+  ]) {
+    assert.equal(isLocalDatabase(url), false, url);
+    assert.throws(
+      () => resolveMigrationTarget({ DATABASE_URL: url }, "dev"),
+      url,
+    );
+  }
 });
 
-test("isDevDatabase rejects other host", () => {
-  assert.equal(isDevDatabase(PROD_POOLED), false);
-  assert.equal(isDevDatabase(PROD_DIRECT), false);
-  assert.equal(
-    isDevDatabase("postgres://u:pw@ep-floral-tooth-a1iadxpy-x.x.neon.tech/db"),
-    false,
+test("dev mode refuses missing DATABASE_URL", () => {
+  assert.throws(() => resolveMigrationTarget({}, "dev"));
+  assert.throws(() => resolveMigrationTarget({ DATABASE_URL: "" }, "dev"));
+});
+
+test("dev mode ignores VERCEL_ENV and DB_CONNECTION=cloudsql", () => {
+  assert.throws(() =>
+    resolveMigrationTarget(
+      {
+        ...CLOUDSQL,
+        VERCEL_ENV: "production",
+        DATABASE_URL: PROD_POOLED,
+        DATABASE_URL_UNPOOLED: PROD_DIRECT,
+      },
+      "dev",
+    ),
   );
-  assert.equal(isDevDatabase("not a url"), false);
-});
-
-test("unpooledUrl removes -pooler only from the host", () => {
-  const url =
-    "postgres://u-pooler:pw@ep-floral-tooth-a1iadxpy-pooler.x.neon.tech/db-pooler?sslmode=require";
-  assert.equal(
-    unpooledUrl(url),
-    "postgres://u-pooler:pw@ep-floral-tooth-a1iadxpy.x.neon.tech/db-pooler?sslmode=require",
+  assert.deepEqual(
+    resolveMigrationTarget({ ...CLOUDSQL, DATABASE_URL: LOCAL }, "dev"),
+    {
+      kind: "apply",
+      connection: { kind: "url", url: LOCAL },
+      label: "127.0.0.1",
+    },
   );
-  assert.equal(unpooledUrl(DEV_DIRECT), DEV_DIRECT);
 });
 
 test("deploy mode skips outside production", () => {
   for (const VERCEL_ENV of [undefined, "preview", "development"]) {
-    const target = resolveMigrationTarget(
-      { VERCEL_ENV, DATABASE_URL_UNPOOLED: PROD_DIRECT },
-      "deploy",
-    );
-    assert.equal(target.kind, "skip", String(VERCEL_ENV));
+    for (const env of [{ DATABASE_URL_UNPOOLED: PROD_DIRECT }, CLOUDSQL]) {
+      const target = resolveMigrationTarget({ ...env, VERCEL_ENV }, "deploy");
+      assert.equal(target.kind, "skip", String(VERCEL_ENV));
+    }
   }
 });
 
@@ -82,41 +106,34 @@ test("deploy mode in production applies with label 프로덕션", () => {
       { VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: PROD_DIRECT },
       "deploy",
     ),
-    { kind: "apply", url: PROD_DIRECT, label: "프로덕션" },
-  );
-});
-
-test("dev mode refuses non-dev host", () => {
-  assert.throws(() =>
-    resolveMigrationTarget({ DATABASE_URL: PROD_POOLED }, "dev"),
-  );
-});
-
-test("dev mode refuses missing DATABASE_URL", () => {
-  assert.throws(() => resolveMigrationTarget({}, "dev"));
-  assert.throws(() => resolveMigrationTarget({ DATABASE_URL: "" }, "dev"));
-});
-
-test("dev mode ignores VERCEL_ENV and production URLs", () => {
-  assert.throws(() =>
-    resolveMigrationTarget(
-      {
-        VERCEL_ENV: "production",
-        DATABASE_URL: PROD_POOLED,
-        DATABASE_URL_UNPOOLED: PROD_DIRECT,
-      },
-      "dev",
-    ),
-  );
-});
-
-test("dev mode applies unpooled dev url", () => {
-  assert.deepEqual(
-    resolveMigrationTarget({ DATABASE_URL: DEV_POOLED }, "dev"),
     {
       kind: "apply",
-      url: DEV_DIRECT,
-      label: "ep-floral-tooth-a1iadxpy.x.neon.tech",
+      connection: { kind: "url", url: PROD_DIRECT },
+      label: "프로덕션",
+    },
+  );
+  const target = resolveMigrationTarget(
+    { ...CLOUDSQL, VERCEL_ENV: "production" },
+    "deploy",
+  );
+  assert.equal(target.kind, "apply");
+  assert.equal(target.label, "프로덕션");
+  assert.equal(target.connection.kind, "cloudsql");
+  assert.equal(target.connection.instance, CLOUDSQL.CLOUD_SQL_INSTANCE);
+});
+
+test("deploy cloudsql missing CLOUD_SQL_INSTANCE throws without values", () => {
+  assert.throws(
+    () =>
+      resolveMigrationTarget(
+        { ...CLOUDSQL, CLOUD_SQL_INSTANCE: "", VERCEL_ENV: "production" },
+        "deploy",
+      ),
+    (error) => {
+      assert.ok(error.message.includes("CLOUD_SQL_INSTANCE"), error.message);
+      assert.ok(!error.message.includes("app-sa"), error.message);
+      assert.ok(!error.message.includes("trip_planner"), error.message);
+      return true;
     },
   );
 });
