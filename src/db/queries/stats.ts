@@ -11,6 +11,7 @@ import type { StatsRaw } from "@/lib/stats-shape";
 //   한 세션을 몇 주씩 쓰므로 세션을 만든 날로는 셀 수 없다. 오래 쉬던 사람이 그날 돌아오면 다시 계산할 때 반영될 수 있고,
 //   로그아웃·만료로 지워진 세션은 빠지는 근삿값이다.
 // - 여행 = 기록이 아닌 여행(detached_at IS NULL). 장소·일정·지출·멤버 등은 그 여행들에 딸린 것만 센다.
+// - 숙소 = 장소가 정해진 trip_bases 행(place_id NULL 은 "이날부터 숙소 없음" 표시라 세지 않는다).
 // - 주는 월요일 시작(한국 시간), 퍼널은 가입한 달(한국 시간) 코호트.
 // - user.created_at·session.created_at·session.updated_at 은 시간대 없는 칸이라 UTC 로 읽는다.
 export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
@@ -102,6 +103,7 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
         'lodging', (
           SELECT count(DISTINCT trip_id) FROM trip_bases
           WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+            AND place_id IS NOT NULL
         )
       ),
       'tripLength', (
