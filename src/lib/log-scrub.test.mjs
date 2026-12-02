@@ -123,6 +123,9 @@ test("better auth: 값 자리를 지운다", () => {
   );
   assert.ok(!q.includes("SECRET"));
   assert.ok(q.includes("Provider"));
+  const u = scrubBetterAuthText('x [Better Auth]: Provider "a" bad "SECRET');
+  assert.ok(!u.includes("SECRET"));
+  assert.ok(u.includes("Provider"));
   const c = "2026-12-02T00:00:00Z ERROR [Better Auth]: Failed to create user";
   assert.equal(scrubBetterAuthText(c), c);
 });

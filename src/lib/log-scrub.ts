@@ -168,7 +168,9 @@ export function scrubBetterAuthText(text: string): string {
   const first = tail.indexOf('"');
   if (first >= 0) {
     const last = tail.lastIndexOf('"');
-    const end = last > first ? last + 1 : tail.length;
+    const count = tail.split('"').length - 1;
+    // 따옴표가 홀수면 닫히지 않은 값이므로 끝까지 지운다.
+    const end = last > first && count % 2 === 0 ? last + 1 : tail.length;
     tail = `${tail.slice(0, first)}"${REMOVED}"${tail.slice(end)}`;
   }
   const sep = tail.indexOf(": ");
