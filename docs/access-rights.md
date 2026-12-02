@@ -42,3 +42,4 @@
 - 2026-12-02 · Vercel Storage 의 Neon DB 를 "Production environment only" 로 · 접속 정보를 Production 에만, 대시보드·CLI 에서도 읽히지 않게 · 사용자
 - 2026-12-02 · 프로덕션 DB 비밀번호 교체(Vercel Storage "Rotate Secrets") 뒤 프로덕션 재배포 · 옛 비밀번호 사본(세션 환경·다른 곳)을 무효로(설계 §5.8) · 사용자. 세션이 새 배포 READY, 빌드의 마이그레이션 연결, 통계 주소 200, 런타임 오류 없음 확인. 화면에 2026-12-01 21:11 교체 이력이 하나 더 있었다(사용자는 누른 기억 없음)
 - 2026-12-02 · claude.ai Neon 커넥터를 "모든 프로젝트, 읽기 전용"으로 다시 연결하고, 이 저장소 `.claude/settings.json` 에 `mcp__Neon` deny 추가 · 사용자의 다른 프로젝트(2개)가 Neon 커넥터를 씀. 한 프로젝트로 좁히는 범위 설정은 하나만 고를 수 있어 쓰지 못함 · 사용자(연결), #150(deny)
+- 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에 `www.rfc-editor.org`·`cheatsheetseries.owasp.org`·`www.law.go.kr` 를 잠시 추가했다가 같은 날 제거 · #149 설계 근거(RFC·OWASP·개인정보 보호법) 원문 확인 · 사용자 요청, 세션이 추가·제거(승인 카드). 제거 뒤 허용 목록이 추가 전과 같음 확인

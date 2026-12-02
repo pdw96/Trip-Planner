@@ -33,7 +33,7 @@ Claude 세션은 배포를 확인하려고 Vercel 런타임 로그·오류를 �
 3. 처리방침(#142)에 적을 "로그에 남는 것"을 확정한다.
 
 하지 않을 것
-- `/trips/<uuid>` 경로는 그대로 둔다. 무작위 번호이고 함께하는 사람으로 로그인해야 열리며 회원이 쓴 내용이 아니다. 세션에는 번호를 내용과 이을 방법이 없다(프로덕션 DB 접근 없음, #139). 다만 DB 를 가진 운영자는 쉽게 회원과 이을 수 있어 개인정보(법 제2조제1호 나목, 처리하는 자의 입장에서 판단)일 수 있다. 그래서 "남지 않는다"가 아니라 처리방침에 접속 기록(경로·시각·지역)으로 적는다. 근거는 §9.
+- `/trips/<uuid>` 경로는 그대로 둔다. 무작위 번호이고 함께하는 사람으로 로그인해야 열리며 회원이 쓴 내용이 아니다. 세션에는 번호를 내용과 이을 방법이 없다(프로덕션 DB 접근 없음, #139). 다만 DB 를 가진 운영자에게는 회원과 잇는 정보의 입수 가능성이 높아 개인정보(법 제2조제1호 나목)일 수 있다. 그래서 "남지 않는다"가 아니라 처리방침에 접속 기록(경로·시각·지역)으로 적는다. 근거는 §9.
 - OAuth 콜백의 `code`·`state` 쿼리: `code` 는 곧 만료되고 한 번만 쓰인다(RFC 6749 §4.1.2), Better Auth 의 `state` 는 10분 뒤 만료된다(`api/state/oauth.mjs` 의 `expiresAt: Date.now() + 6e5`). 회원 내용이 아니다. 그대로 둔다.
 - Drizzle v1 으로 올리기: RC 이고 바뀌는 점이 많다. 안정판이 나오면 Dependabot 큰 버전 PR 로 받는다(그때 `paramsInErrors` 를 켜지 않는다).
 - Vercel 커넥터의 로그 도구 막기(고르지 않은 C안).
@@ -152,11 +152,10 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
 
 ## 9. 근거 출처
 
-설계자 판단이 기댄 외부 근거. 세션 네트워크가 `rfc-editor.org`·`owasp.org`·`law.go.kr` 를 막아 원문 대신 검색 결과로 확인했다.
-- 개인정보의 범위(나목, 결합 용이성, 처리하는 자의 입장에서 판단): 「개인정보 보호법」 제2조제1호, 2023 표준 해석례(세대별로 부여된 출입번호는 개인정보로 볼 수 있음) — https://www.easylaw.go.kr/CSP/CsmMain.laf?csmSeq=1257 , https://pipc.go.kr/np/default/page.do?mCode=D040010000
-- OAuth 인가 코드: RFC 6749 §4.1.2("MUST expire shortly after it is issued", 최대 10분 RECOMMENDED, "MUST NOT use the authorization code more than once") — https://support.auth0.com/center/s/article/auth0-oauth-2-0-authorization-code-expiry-time-and-one-time-use-controls
-- `#` 뒤는 서버로 가지 않음: RFC 3986 §3.5("dereferenced solely by the user agent") — https://blogs.msdn.microsoft.com/ieinternals/2011/05/16/url-fragments-and-redirects
-- 로그에 세션 식별자·접근 토큰·민감 정보를 남기지 않음: OWASP Logging Cheat Sheet, ASVS 4.0 V7(세션 토큰은 되돌릴 수 없는 해시로만), AWS 로깅 모범 사례 — https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html , https://github.com/OWASP/ASVS/blob/master/4.0/en/0x15-V7-Error-Logging.md , https://docs.aws.amazon.com/prescriptive-guidance/latest/logging-monitoring-for-application-owners/logging-best-practices.html
+설계자 판단이 기댄 외부 근거. 2026-12-02 에 허용 주소를 잠시 넓혀 원문을 직접 읽었다(`docs/access-rights.md`).
+- 개인정보의 범위: 「개인정보 보호법」 제2조제1호 나목 "해당 정보만으로는 특정 개인을 알아볼 수 없더라도 다른 정보와 쉽게 결합하여 알아볼 수 있는 정보. 이 경우 쉽게 결합할 수 있는지 여부는 다른 정보의 입수 가능성 등 개인을 알아보는 데 소요되는 시간, 비용, 기술 등을 합리적으로 고려하여야 한다." — https://www.law.go.kr/법령/개인정보보호법/제2조 . 운영자는 DB 를 가지고 있어 여행 번호와 회원을 잇는 정보의 입수 가능성이 높다 → `/trips/<uuid>` 는 개인정보일 수 있다고 본다.
+- OAuth 인가 코드: RFC 6749 §4.1.2 "The authorization code MUST expire shortly after it is issued to mitigate the risk of leaks. A maximum authorization code lifetime of 10 minutes is RECOMMENDED. The client MUST NOT use the authorization code more than once." — https://www.rfc-editor.org/rfc/rfc6749#section-4.1.2
+- `#` 뒤는 서버로 가지 않음: RFC 3986 §3.5 "the fragment identifier is separated from the rest of the URI prior to a dereference, and thus the identifying information within the fragment itself is dereferenced solely by the user agent" — https://www.rfc-editor.org/rfc/rfc3986#section-3.5 . Referer 에도 들어가지 않음: RFC 9110 §10.1.3 "A user agent MUST NOT include the fragment and userinfo components of the URI reference [URI], if any, when generating the Referer field value." — https://www.rfc-editor.org/rfc/rfc9110#section-10.1.3
+- 로그에서 뺄 것: OWASP Logging Cheat Sheet 'Data to exclude' "The following should usually not be recorded directly in the logs, but instead should be removed, masked, sanitized, hashed, or encrypted:" 목록의 "Session identification values", "Access tokens", "Sensitive personal data and some forms of personally identifiable information (PII)" — https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html . 초대 비밀값은 접근 토큰에, 쿼리 값은 개인정보에 해당한다. "기본 차단, 정한 것만 통과" 방식은 이 목록을 지키려는 설계자 판단이다.
 - Server Function 은 변경용이고 클라이언트가 하나씩 보낸다: `node_modules/next/dist/docs/01-app/03-api-reference/01-directives/use-server.md` 의 Good to know. 초대 미리보기는 화면당 한 번이라 순차 전송이 문제되지 않는다.
 - 되돌리지 않고 고쳐서 배포: `CLAUDE.md` '마이그레이션 PR'(보안·데이터 손상이 되돌림으로 생기면 이전 배포로 되돌리지 않고 고친 코드를 새로 배포)과 같은 원칙.
-
