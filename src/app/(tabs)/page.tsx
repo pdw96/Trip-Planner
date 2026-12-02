@@ -2,14 +2,19 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AppName } from "@/app/ui/app-name";
 import { MiniLine } from "@/app/ui/mini-line";
-import { primaryButtonClass } from "@/app/ui/styles";
+import { primaryButtonClass, quietButtonClass } from "@/app/ui/styles";
 import { getCurrentUser } from "@/lib/session";
-import { GoogleSignInButton, SignOutButton } from "../auth-buttons";
+import { ACCOUNT_DELETED_NOTICE } from "../account/messages";
+import { GoogleSignInButton } from "../auth-buttons";
 import { InAppBrowserNotice } from "../in-app-browser-notice";
 import { NextTripSection } from "./next-trip-section";
 
 // `/`: 로그인하지 않았으면 로그인 화면, 로그인했으면 홈(#122). 어느 쪽인지 요청마다 달라 화면 전체를 Suspense 안에서 고른다.
-export default function Home() {
+export default function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ deleted?: string | string[] }>;
+}) {
   return (
     <Suspense
       fallback={
@@ -18,24 +23,30 @@ export default function Home() {
         </main>
       }
     >
-      <HomeOrSignIn />
+      <HomeOrSignIn searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function HomeOrSignIn() {
+async function HomeOrSignIn({
+  searchParams,
+}: {
+  searchParams: Promise<{ deleted?: string | string[] }>;
+}) {
   const user = await getCurrentUser();
-  if (!user) return <SignIn />;
+  // 탈퇴 직후(#141)에만 안내 한 줄. 로그인한 사람에게는 보이지 않는다.
+  if (!user) return <SignIn deleted={(await searchParams).deleted === "1"} />;
   return <HomeScreen userId={user.id} />;
 }
 
-function SignIn() {
+function SignIn({ deleted }: { deleted: boolean }) {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-8 px-6 py-24 text-center">
       <div className="flex flex-col items-center gap-5">
         <MiniLine dayCount={3} size="lg" />
         <h1 className="text-3xl font-bold">Trip Planner</h1>
       </div>
+      {deleted && <p role="status">{ACCOUNT_DELETED_NOTICE}</p>}
       <p className="text-sub">여행 계획을 만들려면 로그인하세요.</p>
       <InAppBrowserNotice />
       <GoogleSignInButton />
@@ -48,13 +59,16 @@ function HomeScreen({ userId }: { userId: string }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
       <h1 className="sr-only">홈</h1>
+      {/* 휴대폰 머리는 좁아 로그아웃은 내 정보 화면에 둔다(#141). 넓은 화면은 tab-bar 위쪽 머리에 둘 다 있다. */}
       <header className="flex items-center justify-between gap-3 sm:hidden">
         <AppName />
         <div className="flex items-center gap-1">
           <Link href="/trips/new" className={primaryButtonClass}>
             + 새 여행
           </Link>
-          <SignOutButton />
+          <Link href="/account" className={quietButtonClass}>
+            내 정보
+          </Link>
         </div>
       </header>
       <Suspense fallback={<p className="text-sub">불러오는 중…</p>}>

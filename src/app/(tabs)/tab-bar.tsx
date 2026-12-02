@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { SignOutButton } from "@/app/auth-buttons";
 import { AppName } from "@/app/ui/app-name";
-import { primaryButtonClass } from "@/app/ui/styles";
+import { primaryButtonClass, quietButtonClass } from "@/app/ui/styles";
 
 // 주 메뉴(#122): 휴대폰에서는 화면 아래 탭 막대, 넓은 화면(sm 이상)에서는 위쪽 머리 한 줄.
 // 현재 칸을 고르는 데 주소가 필요해서 이것만 클라이언트 컴포넌트다.
@@ -112,6 +112,9 @@ export function TabBar({ placement }: { placement: "top" | "bottom" }) {
         <div className="flex items-center gap-2">
           <Link href="/trips/new" className={primaryButtonClass}>
             + 새 여행
+          </Link>
+          <Link href="/account" className={quietButtonClass}>
+            내 정보
           </Link>
           <SignOutButton />
         </div>

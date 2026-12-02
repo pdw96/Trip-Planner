@@ -1,0 +1,15 @@
+// 내 정보·회원 탈퇴(#141) 화면 문구. ("use server" 파일은 상수를 내보낼 수 없어 따로 둔다.)
+
+export const ACCOUNT_CONFIRM_REQUIRED = "위 내용을 확인했어요에 체크해 주세요.";
+
+export const ACCOUNT_REAUTH_REQUIRED =
+  "본인 확인을 위해 Google 로 다시 로그인해 주세요.";
+
+export const ACCOUNT_DELETE_FAILED =
+  "탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.";
+
+export const ACCOUNT_DELETED_NOTICE =
+  "탈퇴했어요. 그동안 이용해 주셔서 고마워요.";
+
+export const ACCOUNT_KEPT_NOTICE =
+  "함께 가는 여행에 넣은 장소·모두 일정·모임 지출, 넘어가는 여행의 제목·메모는 남은 사람을 위해 남아요. 내 이름은 붙어 있지 않아요.";
