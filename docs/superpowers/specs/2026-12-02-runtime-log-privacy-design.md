@@ -148,6 +148,7 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
 - `console` 을 거치지 않고 출력에 직접 쓰는 라이브러리(`process.stdout.write`). 지금 쓰는 Next·Better Auth·Drizzle 에서는 찾지 못했다.
 - `console.dir`·`console.trace`·`console.table` 은 감싸지 않는다(`console.assert` 는 첫 인자 조건을 두고 나머지를 거른다). Better Auth 줄(`[Better Auth]:` 태그가 든 첫 글자 인자)의 뒷 인자는 글자 값을 모두 `…(지움)` 으로 바꾼다. 함수 값에 붙은 속성, 오류 모양의 평범한 객체, 미리 글자로 만든 값(`String(err)`, 템플릿 글자)은 그대로 지나간다. 지금 앱·Next 서버·Better Auth 어디에도 쓰이지 않는다(리뷰에서 확인).
 - 앱 코드가 직접 찍는 글자 줄은 그대로 지나간다(`fx-api.ts` 는 이 PR 에서 고정 문구로 고쳤다. `region-lookup.ts` 는 공개된 Google 지역 ID 를, `holidays-api.ts` 는 공개 API 오류 글자를 찍는다).
+- 오류의 메시지를 스택이 만들어진 뒤에 바꾸면(Next 의 `formatServerError` 가 그렇게 한다) 옛 메시지 줄 중 위치가 붙은 프레임 모양(`  at x (a.js:1:2)`) 인 줄이 프레임으로 남을 수 있다.
 - 오류가 아닌 값을 던지는 코드(`throw "글자"`, 객체). 앱 코드에는 없다.
 - 앱 코드가 고정 문구가 아닌 값을 `console` 에 직접 넘기는 것. 리뷰로 다룬다.
 - 라이브러리가 값을 끼운 글자 줄. Better Auth 는 `: ` 뒤를 지우는 규칙으로 줄이지만 관례에 기대는 것이다. 다른 라이브러리는 지금 찾지 못했다.
