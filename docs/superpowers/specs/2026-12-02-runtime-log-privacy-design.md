@@ -33,8 +33,8 @@ Claude 세션은 배포를 확인하려고 Vercel 런타임 로그·오류를 �
 3. 처리방침(#142)에 적을 "로그에 남는 것"을 확정한다.
 
 하지 않을 것
-- `/trips/<uuid>` 경로는 그대로 둔다. 무작위 번호이고 함께하는 사람으로 로그인해야 열리며, 세션에는 번호를 내용과 이을 방법이 없다(프로덕션 DB 접근 없음, #139). 처리방침에는 접속 기록(경로·시각·지역)으로 적는다.
-- OAuth 콜백의 `code`·`state` 쿼리: 한 번 쓰면 끝나는 짧은 값이고 회원 내용이 아니다. 그대로 둔다.
+- `/trips/<uuid>` 경로는 그대로 둔다. 무작위 번호이고 함께하는 사람으로 로그인해야 열리며 회원이 쓴 내용이 아니다. 세션에는 번호를 내용과 이을 방법이 없다(프로덕션 DB 접근 없음, #139). 다만 DB 를 가진 운영자는 쉽게 회원과 이을 수 있어 개인정보(법 제2조제1호 나목, 처리하는 자의 입장에서 판단)일 수 있다. 그래서 "남지 않는다"가 아니라 처리방침에 접속 기록(경로·시각·지역)으로 적는다. 근거는 §9.
+- OAuth 콜백의 `code`·`state` 쿼리: `code` 는 곧 만료되고 한 번만 쓰인다(RFC 6749 §4.1.2), Better Auth 의 `state` 는 10분 뒤 만료된다(`api/state/oauth.mjs` 의 `expiresAt: Date.now() + 6e5`). 회원 내용이 아니다. 그대로 둔다.
 - Drizzle v1 으로 올리기: RC 이고 바뀌는 점이 많다. 안정판이 나오면 Dependabot 큰 버전 PR 로 받는다(그때 `paramsInErrors` 를 켜지 않는다).
 - Vercel 커넥터의 로그 도구 막기(고르지 않은 C안).
 - 외부 오류 수집 서비스(Sentry 등) 도입: 새 위탁·국외 이전이 생긴다.
@@ -74,7 +74,7 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
 - 감싸는 것: `console.error`·`warn`·`log`·`info`·`debug`. 인자마다:
   - **오류**(`util.types.isNativeError` 또는 `instanceof Error`) → 아래 규칙의 글자 한 덩어리로 바꾼다.
   - **배열·평범한 객체** → 안의 오류를 같은 규칙으로 바꾼 사본(깊이 3, 순환 참조 안전). 오류가 아닌 값은 그대로(앱 코드가 넘기는 `{ tripId, dropped }` 같은 것).
-  - **글자·숫자 등** → 그대로. 우리 코드와 라이브러리가 쓰는 고정 문구다(§2 검토). 예외: Better Auth 줄(`[Better Auth]:` 태그가 든 글자)은 태그 뒤 문구에서 첫 `: ` 뒤를 지운다(`[Better Auth]: Invalid callbackURL: …(지움)`). Better Auth 는 값을 글자에 끼워 넣는다(`origin-check.mjs` 의 `` `Invalid ${label}: ${url}` ``, info 등급의 `` `Sign-up attempt for existing email: ${email}` ``). 값이 `: ` 뒤에 오는 관례를 쓰는 규칙이라 완전하지 않다(§7). `auth.ts` 의 로그 등급은 기본(`warn`) 그대로 두어 info 줄은 나오지 않는다. (설계자 판단: 빌더 검토에서 나옴)
+  - **글자·숫자 등** → 그대로. 우리 코드와 라이브러리가 쓰는 고정 문구다(§2 검토). 예외: Better Auth 줄(`[Better Auth]:` 태그가 든 글자)은 태그 뒤 문구에서 첫 `: ` 뒤와 큰따옴표 안(`"…"`)을 지운다(`[Better Auth]: Invalid callbackURL: …(지움)`). Better Auth 1.7 의 값을 끼운 error·warn 문구를 모두 훑어보니(`node_modules/better-auth/dist` 에서 `` logger.error(`…${…}`) `` 검색) 값이 `: ` 뒤(`Invalid ${label}: ${url}`, `Invalid origin: …`, `Invalid redirect URL: …`)나 큰따옴표 안(`Provider "${id}"`, `hosted domain (hd) "${hd}"`)에 온다. info 등급에는 `` `Sign-up attempt for existing email: ${email}` `` 이 있다. 관례에 기대는 규칙이라 완전하지 않다(§7). `auth.ts` 의 로그 등급은 기본(`warn`) 그대로 두어 info 줄은 나오지 않는다. (설계자 판단: 빌더 검토에서 나옴)
 - 오류 하나를 바꾸는 규칙(남기는 것만 나열, 나머지는 버림):
   - 이름: `error.name` 이 `^[A-Za-z][A-Za-z0-9_.]{0,60}$` 이면 그대로, 아니면 `Error`.
   - 메시지: **버린다.** 단 `LoggableError`(새 클래스, `src/lib/log-scrub.ts`)이면 남긴다. 이 클래스는 코드에 적힌 고정 문구만 받는다(값을 끼워 넣지 않는다는 약속, 리뷰로 지킨다).
@@ -149,3 +149,14 @@ A′ 를 고른 이유: 공식적으로 값을 지워 주는 기능이 어디에
 - 클라이언트용 비밀값 형식 검사를 어디에 둘지.
 - Better Auth `callbackURL` 의 `#` 유지 확인과, 안 되면 `sessionStorage` 로 바꾸기.
 - 프로덕션 빌드 확인용 임시 경로의 모양(커밋하지 않는다).
+
+## 9. 근거 출처
+
+설계자 판단이 기댄 외부 근거. 세션 네트워크가 `rfc-editor.org`·`owasp.org`·`law.go.kr` 를 막아 원문 대신 검색 결과로 확인했다.
+- 개인정보의 범위(나목, 결합 용이성, 처리하는 자의 입장에서 판단): 「개인정보 보호법」 제2조제1호, 2023 표준 해석례(세대별로 부여된 출입번호는 개인정보로 볼 수 있음) — https://www.easylaw.go.kr/CSP/CsmMain.laf?csmSeq=1257 , https://pipc.go.kr/np/default/page.do?mCode=D040010000
+- OAuth 인가 코드: RFC 6749 §4.1.2("MUST expire shortly after it is issued", 최대 10분 RECOMMENDED, "MUST NOT use the authorization code more than once") — https://support.auth0.com/center/s/article/auth0-oauth-2-0-authorization-code-expiry-time-and-one-time-use-controls
+- `#` 뒤는 서버로 가지 않음: RFC 3986 §3.5("dereferenced solely by the user agent") — https://blogs.msdn.microsoft.com/ieinternals/2011/05/16/url-fragments-and-redirects
+- 로그에 세션 식별자·접근 토큰·민감 정보를 남기지 않음: OWASP Logging Cheat Sheet, ASVS 4.0 V7(세션 토큰은 되돌릴 수 없는 해시로만), AWS 로깅 모범 사례 — https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html , https://github.com/OWASP/ASVS/blob/master/4.0/en/0x15-V7-Error-Logging.md , https://docs.aws.amazon.com/prescriptive-guidance/latest/logging-monitoring-for-application-owners/logging-best-practices.html
+- Server Function 은 변경용이고 클라이언트가 하나씩 보낸다: `node_modules/next/dist/docs/01-app/03-api-reference/01-directives/use-server.md` 의 Good to know. 초대 미리보기는 화면당 한 번이라 순차 전송이 문제되지 않는다.
+- 되돌리지 않고 고쳐서 배포: `CLAUDE.md` '마이그레이션 PR'(보안·데이터 손상이 되돌림으로 생기면 이전 배포로 되돌리지 않고 고친 코드를 새로 배포)과 같은 원칙.
+
