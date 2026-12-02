@@ -22,6 +22,63 @@ export function heirSql(tripAlias: string): SQL {
   )`;
 }
 
+export type DeletionPreview = {
+  deleted: { id: string; title: string; isRecord: boolean }[];
+  transferred: { id: string; title: string; newOwnerName: string }[];
+  left: { id: string; title: string; ownerName: string }[];
+};
+
+// 탈퇴 확인 화면(설계 §5.3). U 가 주인인 여행은 넘겨받을 사람이 있으면 transferred, 없으면 deleted.
+// U 가 함께하는 사람인 여행은 left. 이름만 돌려주고 이메일·user id 는 고르지 않는다.
+// 넘겨받을 사람은 deleteUserAccount 와 같은 heirSql 로 고른다. 미리 보기와 실행 사이에 멤버가 바뀌면 실행 때를 따른다.
+// 각 목록은 출발일 늦은 순, 같으면 제목 순.
+export async function getDeletionPreview(
+  userId: string,
+): Promise<DeletionPreview> {
+  const [owned, left] = await Promise.all([
+    db.execute<{
+      id: string;
+      title: string;
+      is_record: boolean;
+      heir_name: string | null;
+    }>(sql`
+      SELECT t.id, t.title, t.detached_at IS NOT NULL AS is_record, hu.name AS heir_name
+      FROM trips t
+      LEFT JOIN "user" hu ON hu.id = ${heirSql("t")}
+      WHERE t.user_id = ${userId}
+      ORDER BY t.start_date DESC, t.title`),
+    db.execute<{ id: string; title: string; owner_name: string }>(sql`
+      SELECT t.id, t.title, ou.name AS owner_name
+      FROM trip_members m
+      JOIN trips t ON t.id = m.trip_id
+      JOIN "user" ou ON ou.id = t.user_id
+      WHERE m.user_id = ${userId}
+      ORDER BY t.start_date DESC, t.title`),
+  ]);
+  const preview: DeletionPreview = { deleted: [], transferred: [], left: [] };
+  for (const row of owned.rows) {
+    if (row.heir_name === null) {
+      preview.deleted.push({
+        id: row.id,
+        title: row.title,
+        isRecord: row.is_record,
+      });
+    } else {
+      preview.transferred.push({
+        id: row.id,
+        title: row.title,
+        newOwnerName: row.heir_name,
+      });
+    }
+  }
+  preview.left = left.rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    ownerName: row.owner_name,
+  }));
+  return preview;
+}
+
 // 탈퇴(설계 §5.1·§5.2). U(userId)의 user 행을 지우고, 그 전에 같은 문 안에서:
 //  heirs      U 가 주인이고 함께하는 사람이 있는 여행마다 넘겨받을 사람(기록인지 따지지 않는다 — 옛 배포로 되돌린 동안
 //             기록에 들어온 사람의 행을 cascade 로 지우지 않기 위해, 설계 §5.1-1).
