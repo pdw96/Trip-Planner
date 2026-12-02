@@ -7,6 +7,7 @@
 // 적용 기록이 읽을 때와 달라졌으면(다른 빌드가 먼저 적용) 되돌린 뒤 다시 읽는다. 적용 규칙은 drizzle migrator 와 같다
 // (마지막 적용 기록의 created_at 보다 journal 의 when 이 큰 것을 한 트랜잭션에서 적용하고 기록한다).
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
@@ -16,7 +17,8 @@ import {
 
 // pg_advisory_xact_lock 키. 이 앱의 마이그레이션 전용이라 다른 잠금과 겹치지 않을 임의의 고정 값이다.
 const LOCK_KEY = 139_202_612;
-const MIGRATIONS_FOLDER = "drizzle";
+// 어느 폴더에서 돌려도 저장소의 drizzle 폴더를 읽는다.
+const MIGRATIONS_FOLDER = fileURLToPath(new URL("../drizzle", import.meta.url));
 const STALE = "migrate-stale";
 const MAX_ATTEMPTS = 3;
 
@@ -37,11 +39,10 @@ if (target.kind === "skip") {
 
 console.log(`migrate: 대상 ${target.label}`);
 
-const sql = neon(target.url);
-const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
-const journal = JSON.parse(
-  readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),
-);
+// 드라이버는 풀 수 없는 접속 문자열을 오류 메시지에 넣으므로 neon() 부터 아래 try 안에서 만든다.
+let sql;
+let migrations;
+let journal;
 const tagOf = (millis) =>
   journal.entries.find((entry) => entry.when === millis)?.tag ?? String(millis);
 
@@ -87,6 +88,11 @@ async function applyPending() {
 }
 
 try {
+  sql = neon(target.url);
+  migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+  journal = JSON.parse(
+    readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),
+  );
   let applied = null;
   for (let attempt = 1; applied === null; attempt += 1) {
     try {

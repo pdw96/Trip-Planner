@@ -33,7 +33,7 @@
 - 기본은 Server Component. `'use client'` 는 상호작용이 필요한 말단 컴포넌트에만.
 - 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만.
 - 서버에서 현재 사용자는 `src/lib/session.ts` 의 `getCurrentUser()` 로만 읽는다. Server Action 과 Route Handler 는 DB 를 건드리기 전에 이를 확인하고, 사용자 소유 데이터 쿼리는 항상 `userId` 로 범위를 좁힌다.
-  - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소)는 `getCurrentUser()` 대신 열쇠 머리글을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 집계만 돌려주고 쿼리(`src/db/queries/stats.ts`)는 `userId` 를 받지 않는다. 둘 다 위험 경로다.
+  - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소)는 `getCurrentUser()` 대신 열쇠 머리글을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 집계만 돌려주고 쿼리(`src/db/queries/stats.ts`)는 `userId` 를 받지 않는다. 열쇠 비교는 `src/lib/stats-guard.ts`. 셋 다 위험 경로다.
 - Better Auth 테이블(`user` · `session` · `account` · `verification`)은 이름과 타입을 바꾸지 않는다.
 - 스키마는 `src/db/schema.ts` 만 고치고, `drizzle/` 아래 생성된 마이그레이션은 손으로 고치지 않는다 (권한 규칙이 막음).
 - 시크릿은 `.env.local` 에만. `.env.example` 에 키 이름만 적는다. 셸(`cat` 등)로도 시크릿 파일을 읽지 않는다.
@@ -108,7 +108,7 @@
 - `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/lib/session.ts`, `src/app/api/auth/**`
 - `next.config.ts`, `.env.example`, `package.json`, `package-lock.json`, `vercel.json`, `proxy.ts`, `src/proxy.ts`
 - `.github/**`, `.claude/**`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `biome.json`, `tsconfig.json`
-- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, `vercel.ts`, `vercel.mjs`
+- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/lib/stats-guard.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, `vercel.ts`, `vercel.mjs`
 
 **Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 

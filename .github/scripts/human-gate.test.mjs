@@ -78,6 +78,7 @@ test("isRisky: 마이그레이션·DB 대상·통계 주소는 위험 (#139)", (
     "scripts/migrate.mjs",
     "scripts/db-reset-dev.mjs",
     "src/lib/db-target.ts",
+    "src/lib/stats-guard.ts",
     "src/db/queries/stats.ts",
     "src/app/api/internal/stats/route.ts",
     "src/app/api/internal/other/route.ts",

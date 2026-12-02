@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyMatches, kstDate, shapeStats } from "./stats-shape.ts";
+import { shapeStats } from "./stats-shape.ts";
 
 function raw(overrides = {}) {
   return {
@@ -63,31 +63,6 @@ const names = {
 };
 const labelRegion = ({ countryPlaceId, regionPlaceId }) =>
   names[regionPlaceId ?? countryPlaceId] ?? "지역 모름";
-
-test("kstDate uses Asia/Seoul", () => {
-  assert.equal(kstDate(new Date("2026-12-01T15:30:00Z")), "2026-12-02");
-  assert.equal(kstDate(new Date("2026-12-01T14:59:00Z")), "2026-12-01");
-});
-
-test("keyMatches rejects missing given", () => {
-  assert.equal(keyMatches(null, "secret"), false);
-  assert.equal(keyMatches("", "secret"), false);
-});
-
-test("keyMatches rejects empty expected", () => {
-  assert.equal(keyMatches("", ""), false);
-  assert.equal(keyMatches("anything", undefined), false);
-  assert.equal(keyMatches("anything", ""), false);
-});
-
-test("keyMatches rejects different key", () => {
-  assert.equal(keyMatches("secret2", "secret"), false);
-  assert.equal(keyMatches("secre", "secret"), false);
-});
-
-test("keyMatches accepts same key", () => {
-  assert.equal(keyMatches("secret", "secret"), true);
-});
 
 test("shapeStats names regions and merges same name", () => {
   const out = shapeStats(raw(), labelRegion, "2026-12-02");

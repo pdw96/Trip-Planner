@@ -35,12 +35,14 @@ export function unpooledUrl(url: string): string {
   return parsed.toString();
 }
 
+// 드라이버(@neondatabase/serverless)와 같은 방법으로 푼다: 스킴을 http: 로 바꿔 다시 읽는다.
 function isWellFormedPostgresUrl(url: string): boolean {
   if (url !== url.trim()) return false;
   try {
-    const parsed = new URL(url);
+    const { protocol } = new URL(url);
+    if (protocol !== "postgres:" && protocol !== "postgresql:") return false;
+    const parsed = new URL(`http:${url.slice(protocol.length)}`);
     return (
-      (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
       parsed.hostname.includes(".") &&
       parsed.username !== "" &&
       parsed.password !== ""

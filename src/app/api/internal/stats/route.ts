@@ -1,12 +1,8 @@
 import { cacheLife } from "next/cache";
 import { loadStatsRaw } from "@/db/queries/stats";
 import { placeRegionLabel } from "@/lib/region-lookup";
-import {
-  keyMatches,
-  kstDate,
-  type StatsResponse,
-  shapeStats,
-} from "@/lib/stats-shape";
+import { keyMatches, kstDate } from "@/lib/stats-guard";
+import { type StatsResponse, shapeStats } from "@/lib/stats-shape";
 
 // 앱 개선용 집계 숫자(#139 설계 §5.2). 로그인한 사람이 아니라 기계가 부르는 주소라 getCurrentUser() 대신
 // x-stats-key 머리글을 STATS_API_KEY 와 비교한다(CLAUDE.md 예외). 틀리거나 열쇠가 설정되지 않았으면 404 로

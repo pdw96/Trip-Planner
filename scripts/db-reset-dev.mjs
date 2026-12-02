@@ -14,7 +14,10 @@ try {
   console.error(`db:reset:dev: ${error.message}`);
   process.exit(1);
 }
-if (target.kind !== "apply") process.exit(1);
+if (target.kind !== "apply") {
+  console.error(`db:reset:dev: ${target.reason}`);
+  process.exit(1);
+}
 
 console.log(`db:reset:dev: 대상 ${target.label}`);
 

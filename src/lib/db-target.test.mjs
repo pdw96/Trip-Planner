@@ -148,6 +148,8 @@ test("deploy mode rejects a malformed DATABASE_URL_UNPOOLED without echoing it",
     "postgres://u:p/w@ep-prod-0000.x.neon.tech/db",
     "https://u:pw@ep-prod-0000.x.neon.tech/db",
     "postgres://ep-prod-0000.x.neon.tech/db",
+    "postgres://u:pw@ep-prod%0000.x.neon.tech/db",
+    "postgres://u:pw@ep-prod-0000/db",
   ]) {
     assert.throws(
       () =>

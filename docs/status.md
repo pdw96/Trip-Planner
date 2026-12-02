@@ -143,6 +143,6 @@
   - 세션 DB 는 `dev`(구조만 복사). 구조만 복사한 브랜치에는 적용 기록(`drizzle.__drizzle_migrations`)이 없어 `db:migrate` 가 0000 부터 다시 돌다 실패한다 → `npm run db:reset:dev`. 브랜치를 만들면 프로덕션 비밀번호가 복사되니 `neondb_owner` 비밀번호를 재설정한다(`CLAUDE.md` '환경').
   - 이 세션의 프록시는 WebSocket upgrade 를 통과시키지 않는다(HTTP 는 됨). 그래서 `drizzle-kit migrate`·`neon-serverless` Pool/Client 는 세션에서 안 되고, `scripts/migrate.mjs` 는 Neon HTTP 트랜잭션 하나(첫 문장 `pg_advisory_xact_lock`)로 적용한다. 마이그레이션 SQL 은 문장마다 `--> statement-breakpoint` 로 나뉘어 있어야 한다(HTTP 는 한 쿼리에 문장 하나).
   - 프로덕션 마이그레이션 적용 확인은 Vercel 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 배포 모드는 호스트 대신 "프로덕션" 만 찍는다.
-  - 통계: `curl -s https://trip-planner-pdw96s-projects.vercel.app/api/internal/stats`(열쇠는 네트워크 시크릿). 값은 한국 시간 그날 0시 이전에 생긴 행 기준이고 날짜마다 한 번 계산해 둔다(`'use cache: remote'`). 오늘 생긴 것은 내일 보인다. remote 캐시는 배포마다 비워져 그날 다시 계산되며, 그때 그날 지우거나 고친 행(여행 지우기, 나라·분류 바꾸기, 만료 세션 정리)은 반영될 수 있다. 활동한 사람은 그 기간에 로그인(세션 생성)한 사람 수다.
+  - 통계: `curl -s https://trip-planner-pdw96s-projects.vercel.app/api/internal/stats`(열쇠는 네트워크 시크릿). 값은 한국 시간 그날 0시 이전에 생긴 행 기준이고 날짜마다 한 번 계산해 둔다(`'use cache: remote'`). 오늘 생긴 것은 내일 보인다. remote 캐시는 배포마다 비워져 그날 다시 계산되며, 그때 그날 지우거나 고친 행(여행 지우기, 나라·분류 바꾸기, 만료 세션 정리)은 반영될 수 있다. 활동한 사람은 그 기간에 로그인(세션 생성)한 사람 수이고, 로그아웃·만료로 지워진 세션은 빠져 실제보다 적게 나온다.
   - 커넥터 허용 목록(Neon·Vercel)은 claude.ai 커넥터 설정에 있다. 막힌 도구를 부르면 거절된다. 다시 허용해 달라고 하지 않는다. 권한이 바뀌면 `docs/access-rights.md` 에 한 줄.
 - **낡은 `node_modules`(#91)**: 클라우드 컨테이너의 `node_modules` 가 lock 보다 낡을 수 있다. lint 가 `biome.json` 을 못 읽는 등 설정 오류가 나면 `npm ci`.

@@ -1,29 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
-// 통계 주소(GET /api/internal/stats, #139 설계 §5.2)의 순수한 부분: 날짜, 열쇠 비교, SQL 결과 가공.
+// 통계 주소(GET /api/internal/stats, #139 설계 §5.2)의 순수한 SQL 결과 가공. 열쇠·날짜는 stats-guard.ts(위험 경로).
 // 집계는 src/db/queries/stats.ts 의 SQL 안에서 끝나고, 여기서는 지역 ID 를 이름으로 바꾸고 비율을 낸다.
 // 응답에는 개수·비율·분포만 있다(사람·여행 id, 자유 입력 칸, 좌표, 이메일, 금액 없음).
-
-export function kstDate(now: Date): string {
-  // en-CA 는 YYYY-MM-DD 모양이다.
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
-const sha256 = (value: string) => createHash("sha256").update(value).digest();
-
-// 길이가 달라도 시간이 새지 않도록 해시끼리 비교한다. 열쇠가 설정되지 않은 배포에서는 늘 false.
-export function keyMatches(
-  given: string | null,
-  expected: string | undefined,
-): boolean {
-  if (!expected || !given) return false;
-  return timingSafeEqual(sha256(given), sha256(expected));
-}
 
 type Count<K extends string> = Record<K, number>;
 
