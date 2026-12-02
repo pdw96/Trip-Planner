@@ -1,0 +1,138 @@
+// 사용자 범위가 아닌 집계 전용이라 userId 를 받지 않는다(CLAUDE.md 예외, #139 설계 §5.2).
+import "server-only";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import type { StatsRaw } from "@/lib/stats-shape";
+
+// 통계 주소의 원재료. 집계는 이 SQL 안에서 끝나고 개수·분포만 나온다(사람별 행을 앱으로 가져오지 않는다).
+// - 한국 시간 asOfDate 0시보다 먼저 생긴 행만 센다. 그날 안에 다시 계산돼도(캐시가 비워져도) 새로 생긴 행으로
+//   숫자가 바뀌지 않아, 짧은 간격의 차이로 한 사람의 행동을 읽을 수 없다.
+// - 여행 = 기록이 아닌 여행(detached_at IS NULL). 장소·일정·지출·멤버 등은 그 여행들에 딸린 것만 센다.
+// - 주는 월요일 시작(한국 시간), 퍼널은 가입한 달(한국 시간) 코호트.
+// - user.created_at·session.updated_at 은 시간대 없는 칸이라 UTC 로 읽는다.
+export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
+  const result = await db.execute<{ stats: StatsRaw }>(sql`
+    WITH c AS (
+      SELECT (${asOfDate}::date::timestamp AT TIME ZONE 'Asia/Seoul') AS cutoff
+    ),
+    u AS (
+      SELECT id, created_at AT TIME ZONE 'UTC' AS created FROM "user"
+      WHERE created_at AT TIME ZONE 'UTC' < (SELECT cutoff FROM c)
+    ),
+    lt AS (
+      SELECT id, user_id, start_date, end_date, country_code, invite_token_hash FROM trips
+      WHERE detached_at IS NULL AND created_at < (SELECT cutoff FROM c)
+    ),
+    p AS (
+      SELECT trip_id, category, country_place_id, region_place_id FROM places
+      WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+    ),
+    s AS (
+      SELECT trip_id, for_user_id FROM schedule_items
+      WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+    ),
+    b AS (
+      SELECT trip_id, actual_amount IS NOT NULL AS spent FROM budget_items
+      WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+    ),
+    m AS (
+      SELECT trip_id FROM trip_members
+      WHERE trip_id IN (SELECT id FROM lt) AND joined_at < (SELECT cutoff FROM c)
+    ),
+    tb AS (
+      SELECT trip_id, mode, currency FROM trip_budgets
+      WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+    ),
+    lengths AS (
+      SELECT CASE
+        WHEN d = 1 THEN '1' WHEN d <= 3 THEN '2-3' WHEN d <= 7 THEN '4-7'
+        WHEN d <= 14 THEN '8-14' ELSE '15+' END AS days
+      FROM (SELECT end_date - start_date + 1 AS d FROM lt) x
+    ),
+    cohorts AS (
+      SELECT
+        to_char(date_trunc('month', u.created AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM') AS month,
+        EXISTS (SELECT 1 FROM lt WHERE lt.user_id = u.id) AS created_trip,
+        EXISTS (SELECT 1 FROM lt JOIN p ON p.trip_id = lt.id WHERE lt.user_id = u.id) AS added_place,
+        EXISTS (SELECT 1 FROM lt JOIN m ON m.trip_id = lt.id WHERE lt.user_id = u.id) AS added_member
+      FROM u
+    )
+    SELECT json_build_object(
+      'totals', json_build_object(
+        'users', (SELECT count(*) FROM u),
+        'trips', (SELECT count(*) FROM lt),
+        'records', (SELECT count(*) FROM trips WHERE detached_at < (SELECT cutoff FROM c)),
+        'places', (SELECT count(*) FROM p),
+        'scheduleItems', (SELECT count(*) FROM s),
+        'budgetItems', (SELECT count(*) FROM b),
+        'members', (SELECT count(*) FROM m)
+      ),
+      'weeklySignups', COALESCE((
+        SELECT json_agg(json_build_object('week', week, 'users', n) ORDER BY week)
+        FROM (
+          SELECT to_char(date_trunc('week', created AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD') AS week, count(*) AS n
+          FROM u GROUP BY 1
+        ) x
+      ), '[]'::json),
+      'activeUsers', json_build_object(
+        'last7Days', (
+          SELECT count(DISTINCT user_id) FROM session
+          WHERE updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '7 days'
+        ),
+        'last30Days', (
+          SELECT count(DISTINCT user_id) FROM session
+          WHERE updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '30 days'
+        )
+      ),
+      'featureUsage', json_build_object(
+        'members', (SELECT count(DISTINCT trip_id) FROM m),
+        'inviteLink', (SELECT count(*) FROM lt WHERE invite_token_hash IS NOT NULL),
+        'budget', (SELECT count(*) FROM tb),
+        'personalBudget', (
+          SELECT count(DISTINCT trip_id) FROM trip_personal_budgets
+          WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+        ),
+        'privateSchedule', (SELECT count(DISTINCT trip_id) FROM s WHERE for_user_id IS NOT NULL),
+        'expenses', (SELECT count(DISTINCT trip_id) FROM b WHERE spent),
+        'lodging', (
+          SELECT count(DISTINCT trip_id) FROM trip_bases
+          WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
+        )
+      ),
+      'tripLength', (
+        SELECT json_agg(json_build_object('days', k.days, 'trips', COALESCE(x.n, 0)) ORDER BY k.ord)
+        FROM (VALUES (1, '1'), (2, '2-3'), (3, '4-7'), (4, '8-14'), (5, '15+')) AS k(ord, days)
+        LEFT JOIN (SELECT days, count(*) AS n FROM lengths GROUP BY days) x ON x.days = k.days
+      ),
+      'tripCountries', COALESCE((
+        SELECT json_agg(json_build_object('country', country_code, 'trips', n) ORDER BY n DESC, country_code NULLS LAST)
+        FROM (SELECT country_code, count(*) AS n FROM lt GROUP BY country_code) x
+      ), '[]'::json),
+      'placeRegions', COALESCE((
+        SELECT json_agg(json_build_object('countryPlaceId', country_place_id, 'regionPlaceId', region_place_id, 'places', n))
+        FROM (SELECT country_place_id, region_place_id, count(*) AS n FROM p GROUP BY 1, 2) x
+      ), '[]'::json),
+      'placeCategories', COALESCE((
+        SELECT json_agg(json_build_object('category', category, 'places', n) ORDER BY n DESC, category)
+        FROM (SELECT category, count(*) AS n FROM p GROUP BY category) x
+      ), '[]'::json),
+      'budgetSetup', COALESCE((
+        SELECT json_agg(json_build_object('mode', mode, 'currency', currency, 'trips', n) ORDER BY n DESC, mode, currency)
+        FROM (SELECT mode, currency, count(*) AS n FROM tb GROUP BY mode, currency) x
+      ), '[]'::json),
+      'funnel', COALESCE((
+        SELECT json_agg(json_build_object(
+          'month', month, 'signedUp', signed_up, 'createdTrip', created_trip,
+          'addedPlace', added_place, 'addedMember', added_member
+        ) ORDER BY month)
+        FROM (
+          SELECT month, count(*) AS signed_up,
+            count(*) FILTER (WHERE created_trip) AS created_trip,
+            count(*) FILTER (WHERE added_place) AS added_place,
+            count(*) FILTER (WHERE added_member) AS added_member
+          FROM cohorts GROUP BY month
+        ) x
+      ), '[]'::json)
+    ) AS stats`);
+  return result.rows[0].stats;
+}
