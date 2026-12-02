@@ -34,6 +34,14 @@ export const RISKY_FILES = Object.freeze([
   ".mcp.json",
   "biome.json",
   "tsconfig.json",
+  // #139: 프로덕션 마이그레이션·DB 대상 판정·통계 주소(집계가 원본을 내보내지 않는지)는 사람이 본다.
+  // vercel.ts·vercel.mjs 는 빌드 명령을 덮어쓸 수 있다.
+  "scripts/migrate.mjs",
+  "scripts/db-reset-dev.mjs",
+  "src/lib/db-target.ts",
+  "src/db/queries/stats.ts",
+  "vercel.ts",
+  "vercel.mjs",
 ]);
 
 export const RISKY_PREFIXES = Object.freeze([
@@ -41,6 +49,7 @@ export const RISKY_PREFIXES = Object.freeze([
   "src/app/api/auth/",
   ".github/",
   ".claude/",
+  "src/app/api/internal/",
 ]);
 
 export function isRisky(file) {
