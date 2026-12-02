@@ -15,7 +15,7 @@
 | 운영자(앱 주인) | Neon `main`(콘솔) | 소유자 | 개인정보처리자 본인. 문의·장애 때 원본 조회, 데이터 수정 실행 |
 | 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
-| Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음, Neon 커넥터 연결 안 함) | 설계 §5.1·§5.3 |
+| Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
 | Claude 세션 | Neon 개발 브랜치 `dev` | 소유자(세션 `DATABASE_URL`) | 회원 데이터 없음(구조만 복사) |
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
@@ -41,3 +41,4 @@
 - 2026-12-02 · Vercel Production 에 `STATS_API_KEY`(Sensitive) 추가, 클라우드 환경에 통계 주소 호스트용 네트워크 시크릿(`x-stats-key`) 추가 · 통계 주소 열쇠(설계 §5.2) · 사용자. 세션이 열쇠로 200, 사용자가 열쇠 없이 404 확인
 - 2026-12-02 · Vercel Storage 의 Neon DB 를 "Production environment only" 로 · 접속 정보를 Production 에만, 대시보드·CLI 에서도 읽히지 않게 · 사용자
 - 2026-12-02 · 프로덕션 DB 비밀번호 교체(Vercel Storage "Rotate Secrets") 뒤 프로덕션 재배포 · 옛 비밀번호 사본(세션 환경·다른 곳)을 무효로(설계 §5.8) · 사용자. 세션이 새 배포 READY, 빌드의 마이그레이션 연결, 통계 주소 200, 런타임 오류 없음 확인. 화면에 2026-12-01 21:11 교체 이력이 하나 더 있었다(사용자는 누른 기억 없음)
+- 2026-12-02 · claude.ai Neon 커넥터를 "모든 프로젝트, 읽기 전용"으로 다시 연결하고, 이 저장소 `.claude/settings.json` 에 `mcp__Neon` deny 추가 · 사용자의 다른 프로젝트(2개)가 Neon 커넥터를 씀. 한 프로젝트로 좁히는 범위 설정은 하나만 고를 수 있어 쓰지 못함 · 사용자(연결), #150(deny)

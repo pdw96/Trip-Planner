@@ -10,7 +10,7 @@
 - 포맷/린트: Biome (`npm run lint`, `npm run format`)
 
 ## 환경
-- Neon 프로젝트: `Trip-Planner` (`round-haze-44237754`, ap-southeast-1). 개인 조직이 아니라 Vercel 이 관리하는 조직 "Vercel: pdw96's projects"(`org-calm-heart-03203548`)에 있다. Neon 커넥터는 연결하지 않는다(#139). Vercel Storage 의 이 DB 는 "Production environment only"(접속 정보는 Production 에만, Sensitive)다.
+- Neon 프로젝트: `Trip-Planner` (`round-haze-44237754`, ap-southeast-1). 개인 조직이 아니라 Vercel 이 관리하는 조직 "Vercel: pdw96's projects"(`org-calm-heart-03203548`)에 있다. Neon 커넥터는 사용자의 다른 프로젝트를 위해 계정에 읽기 전용으로 연결돼 있지만, 이 저장소에서는 `.claude/settings.json` 의 deny(`mcp__Neon`)로 쓰지 않는다(#139). Vercel Storage 의 이 DB 는 "Production environment only"(접속 정보는 Production 에만, Sensitive)다.
   - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. 회원 데이터가 있다.
   - `dev`(`br-wispy-wind-a1ctnjmj`, 엔드포인트 `ep-floral-tooth-a1iadxpy`)가 클라우드 세션의 DB 다. 구조만 복사한 개발 브랜치라 회원 데이터가 없고 비밀번호도 따로다. 시험 데이터는 여기에만 넣는다.
   - `preview/*` 브랜치가 생기면 프로덕션 데이터 복사본이다(Neon 통합의 Preview 를 끄면 생기지 않는다, #139).
@@ -52,7 +52,7 @@
 | 세션이 닿는 길 | 막는 장치(세션 밖) |
 |---|---|
 | 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 `dev` |
-| Neon 커넥터 | 연결하지 않음(claude.ai 커넥터 설정). 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
+| Neon 커넥터 | 이 저장소의 `.claude/settings.json` deny(`mcp__Neon`, `mcp__Neon__*`). 계정 연결은 다른 프로젝트용(읽기 전용). **세션 안 장치**라 세션이 그 파일을 고치면 풀린다 — 그래서 `.claude/**` 는 위험 경로이고, 세션은 이 deny 를 지우거나 우회하지 않는다. 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
 | Vercel 커넥터 | 같은 곳에서 "쓰기/삭제 도구" 묶음 차단(배포 만들기·프로모트·롤백, 환경 변수·프로젝트 수정, 샌드박스). 읽기 전용(배포·빌드 로그·런타임 오류)은 허용 |
 | Vercel 의 DB 접속 정보 | Storage 설정 "Production environment only": Production 에만, 대시보드·CLI 에서도 읽히지 않음 |
 | push 로 일어나는 프리뷰 빌드 | Neon 통합의 연결 환경을 Production 만으로(프리뷰 빌드는 DB 접속 정보를 받지 않음) |
@@ -61,7 +61,7 @@
 | GitHub(코드) | `main` ruleset, 위험 경로 `human-approved`, 앱 코드는 PR 리뷰 |
 
 - 남는 것: Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(리뷰로 다룬다, 구조로는 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
-- 세션은 차단된 커넥터 도구를 다시 허용하거나 Neon 커넥터를 다시 연결해 달라고 하지 않는다. 꼭 필요하면 이유와 함께 사용자에게 묻는다. 사용자에게도 넓히지 말기를 권한다.
+- 세션은 차단된 커넥터 도구를 다시 허용하거나 Neon deny 를 지워 달라고 하지 않는다. 꼭 필요하면 이유와 함께 사용자에게 묻는다. 사용자에게도 넓히지 말기를 권한다.
 - Vercel 읽기 전용 묶음에는 환경 변수 값을 읽는 도구(`get_project_env`)가 남아 있다. DB 접속 정보와 비밀 키는 모두 Sensitive 라 값이 돌아오지 않는다. 비밀 값을 Vercel 에 새로 넣을 때는 반드시 Sensitive 로 넣는다.
 - 문의·장애로 원본이 필요하면 운영자가 Neon 콘솔에서 보고, 내용을 뺀 모양(어느 칸이 비었는지, 개수, 날짜)이나 필요한 만큼만 세션에 알려 준다(#144 문의 기능 전까지).
 - 데이터 수정은 Claude 가 SQL 과 쉬운 말 설명을 준비하고 운영자가 콘솔에서 실행한다. 바꾸기 전 값을 함께 남긴다.
