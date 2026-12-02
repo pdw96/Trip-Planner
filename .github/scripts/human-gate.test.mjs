@@ -73,6 +73,34 @@ test("isRisky: 목록의 파일과 접두어는 위험", () => {
     assert.equal(isRisky(f), true, f);
 });
 
+test("isRisky: 마이그레이션·DB 대상·통계 주소는 위험 (#139)", () => {
+  for (const f of [
+    "scripts/migrate.mjs",
+    "scripts/db-reset-dev.mjs",
+    "src/lib/db-target.ts",
+    "src/lib/stats-guard.ts",
+    "src/db/queries/stats.ts",
+    "src/app/api/internal/stats/route.ts",
+    "src/app/api/internal/other/route.ts",
+    "vercel.ts",
+    "vercel.mjs",
+    "vercel.js",
+    "vercel.cjs",
+    "vercel.mts",
+  ])
+    assert.equal(isRisky(f), true, f);
+});
+
+test("isRisky: 통계 가공과 권한 기록은 위험이 아니다 (#139)", () => {
+  for (const f of [
+    "src/lib/stats-shape.ts",
+    "docs/access-rights.md",
+    "src/app/api/internalx/route.ts",
+    "src/vercel.ts",
+  ])
+    assert.equal(isRisky(f), false, f);
+});
+
 test("isRisky: 비슷한 이름은 위험이 아니다", () => {
   for (const f of [
     "src/lib/authz.ts",

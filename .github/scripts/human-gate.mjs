@@ -34,6 +34,12 @@ export const RISKY_FILES = Object.freeze([
   ".mcp.json",
   "biome.json",
   "tsconfig.json",
+  // #139: 프로덕션 마이그레이션·DB 대상 판정·통계 주소(열쇠 확인, 집계가 원본을 내보내지 않는지)는 사람이 본다.
+  "scripts/migrate.mjs",
+  "scripts/db-reset-dev.mjs",
+  "src/lib/db-target.ts",
+  "src/lib/stats-guard.ts",
+  "src/db/queries/stats.ts",
 ]);
 
 export const RISKY_PREFIXES = Object.freeze([
@@ -41,11 +47,16 @@ export const RISKY_PREFIXES = Object.freeze([
   "src/app/api/auth/",
   ".github/",
   ".claude/",
+  "src/app/api/internal/",
 ]);
+
+// 저장소 루트의 vercel.* (vercel.json·vercel.ts·vercel.js·vercel.mjs·vercel.cjs·vercel.mts 등)는 빌드 명령을 바꿀 수 있다(#139).
+const VERCEL_CONFIG = /^vercel\.[^/]+$/;
 
 export function isRisky(file) {
   return (
     RISKY_FILES.includes(file) ||
+    VERCEL_CONFIG.test(file) ||
     RISKY_PREFIXES.some((prefix) => file.startsWith(prefix))
   );
 }
