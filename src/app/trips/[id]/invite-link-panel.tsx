@@ -6,6 +6,7 @@ import {
   fieldClass,
   secondaryButtonClass,
 } from "@/app/ui/styles";
+import { inviteLinkPath } from "@/lib/invite-token-format";
 import {
   createInviteLinkAction,
   turnOffInviteLinkAction,
@@ -37,7 +38,7 @@ export function InviteLinkPanel({
     startTransition(async () => {
       const result = await createInviteLinkAction(tripId);
       if (result.ok) {
-        setLink(`${window.location.origin}/invite/${result.token}`);
+        setLink(`${window.location.origin}${inviteLinkPath(result.token)}`);
         setCopied(false);
         setError(null);
       } else {

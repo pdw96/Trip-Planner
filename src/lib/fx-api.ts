@@ -20,12 +20,12 @@ async function ecbRate(
   });
   if (!res.ok) {
     // use cache 안에서 던진 메시지는 프로덕션에서 가려지므로 원인은 여기서 남긴다.
-    console.warn(`[fx] ${date} ${from}→${to}: HTTP ${res.status}`);
+    console.warn(`[fx] 환율: HTTP ${res.status}`);
     throw new Error(`HTTP ${res.status}`);
   }
   const parsed = parseFrankfurterRate(await res.json(), to);
   if (!parsed) {
-    console.warn(`[fx] ${date} ${from}→${to}: 응답 형식 오류`);
+    console.warn("[fx] 환율: 응답 형식 오류");
     throw new Error("응답 형식 오류");
   }
   return parsed;
@@ -41,7 +41,7 @@ export async function getEcbRate(
     return await ecbRate(date, from, to);
   } catch (error) {
     if (!(error instanceof Error && /^HTTP|응답/.test(error.message))) {
-      console.warn(`[fx] ${date} ${from}→${to}: 받지 못함`);
+      console.warn("[fx] 환율: 받지 못함");
     }
     return null;
   }

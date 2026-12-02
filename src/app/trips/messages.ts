@@ -40,3 +40,6 @@ export const INVITE_INVALID =
   "초대 링크가 만료됐거나 잘못됐어요. 여행을 만든 분께 새 링크를 받아 주세요.";
 
 export const MEMBER_LIMIT = "함께하는 사람이 너무 많아요(20명까지).";
+
+export const INVITE_LOAD_FAILED =
+  "초대를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";

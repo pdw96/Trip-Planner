@@ -7,7 +7,7 @@ import { authClient } from "@/lib/auth-client";
 // 로그인 버튼은 첫 화면의 유일한 할 일이라 한 단계 크게(48px).
 const signInClass = buttonClass("secondary", "large");
 
-// callbackURL 은 이 앱 안 상대 경로만 넘긴다(초대 화면이 서버에서 만든 `/invite/<비밀값>`, #15).
+// callbackURL 은 이 앱 안 상대 경로만 넘긴다(초대 화면이 만든 `/invite#<비밀값>`, #15·#149).
 export function GoogleSignInButton({
   callbackURL = "/",
 }: {
