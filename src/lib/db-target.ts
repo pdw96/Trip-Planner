@@ -35,6 +35,21 @@ export function unpooledUrl(url: string): string {
   return parsed.toString();
 }
 
+function isWellFormedPostgresUrl(url: string): boolean {
+  if (url !== url.trim()) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "postgres:" || parsed.protocol === "postgresql:") &&
+      parsed.hostname.includes(".") &&
+      parsed.username !== "" &&
+      parsed.password !== ""
+    );
+  } catch {
+    return false;
+  }
+}
+
 export type MigrationTarget =
   | { kind: "skip"; reason: string }
   | { kind: "apply"; url: string; label: string };
@@ -56,6 +71,12 @@ export function resolveMigrationTarget(
         "프로덕션 빌드에 DATABASE_URL_UNPOOLED 가 없어 마이그레이션을 적용할 수 없습니다.",
       );
     }
+    // 드라이버는 풀 수 없는 접속 문자열을 오류 메시지에 통째로 넣는다. 붙기 전에 여기서 막는다.
+    if (!isWellFormedPostgresUrl(url)) {
+      throw new Error(
+        "프로덕션 빌드의 DATABASE_URL_UNPOOLED 모양이 올바르지 않아 마이그레이션을 적용할 수 없습니다(따옴표·공백·특수 문자를 확인).",
+      );
+    }
     return { kind: "apply", url, label: "프로덕션" };
   }
 
@@ -70,4 +91,21 @@ export function resolveMigrationTarget(
   }
   const direct = unpooledUrl(url);
   return { kind: "apply", url: direct, label: new URL(direct).hostname };
+}
+
+// 마이그레이션 스크립트가 출력할 오류 문구. 배포 모드는 빌드 로그(세션이 읽음)에 남으므로 드라이버·Postgres 메시지를
+// 그대로 내지 않는다. 메시지에는 접속 문자열(비밀번호 포함)이나 회원 칸의 값이 들어갈 수 있다. SQLSTATE 만 남긴다.
+export function migrationErrorMessage(
+  error: unknown,
+  mode: "deploy" | "dev",
+): string {
+  if (mode === "dev") {
+    return error instanceof Error ? error.message : String(error);
+  }
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "";
+  const sqlstate = /^[0-9A-Z]{5}$/.test(code) ? code : "알 수 없음";
+  return `마이그레이션 실패(SQLSTATE ${sqlstate}). 내용은 개발 브랜치에서 같은 마이그레이션을 돌려 확인합니다.`;
 }

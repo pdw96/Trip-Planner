@@ -9,7 +9,10 @@
 import { readFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { resolveMigrationTarget } from "../src/lib/db-target.ts";
+import {
+  migrationErrorMessage,
+  resolveMigrationTarget,
+} from "../src/lib/db-target.ts";
 
 // pg_advisory_xact_lock 키. 이 앱의 마이그레이션 전용이라 다른 잠금과 겹치지 않을 임의의 고정 값이다.
 const LOCK_KEY = 139_202_612;
@@ -103,7 +106,7 @@ try {
     }
   }
 } catch (error) {
-  // 드라이버 오류 메시지에는 접속 문자열이 들어가지 않는다. 쿼리 실패면 SQL 문장이 들어갈 수 있으나 회원 데이터는 없다.
-  console.error(`migrate: 실패 — ${error.message}`);
+  // 드라이버·Postgres 메시지에는 접속 문자열이나 회원 칸의 값이 들어갈 수 있어 배포 모드는 SQLSTATE 만 낸다.
+  console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}`);
   process.exit(1);
 }

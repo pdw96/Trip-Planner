@@ -4,6 +4,7 @@ import {
   DEV_ENDPOINT_IDS,
   endpointId,
   isDevDatabase,
+  migrationErrorMessage,
   resolveMigrationTarget,
   unpooledUrl,
 } from "./db-target.ts";
@@ -137,4 +138,59 @@ test("errors do not contain the password", () => {
       return true;
     });
   }
+});
+
+test("deploy mode rejects a malformed DATABASE_URL_UNPOOLED without echoing it", () => {
+  for (const DATABASE_URL_UNPOOLED of [
+    `"${PROD_DIRECT}"`,
+    ` ${PROD_DIRECT}`,
+    `${PROD_DIRECT}\n`,
+    "postgres://u:p/w@ep-prod-0000.x.neon.tech/db",
+    "https://u:pw@ep-prod-0000.x.neon.tech/db",
+    "postgres://ep-prod-0000.x.neon.tech/db",
+  ]) {
+    assert.throws(
+      () =>
+        resolveMigrationTarget(
+          { VERCEL_ENV: "production", DATABASE_URL_UNPOOLED },
+          "deploy",
+        ),
+      (error) => {
+        assert.ok(!error.message.includes("ep-prod"), error.message);
+        assert.ok(!error.message.includes("pw"), error.message);
+        return true;
+      },
+      JSON.stringify(DATABASE_URL_UNPOOLED),
+    );
+  }
+});
+
+test("migrationErrorMessage hides details in deploy mode", () => {
+  const error = Object.assign(
+    new Error('invalid input syntax for type integer: "회원 메모"'),
+    { code: "22P02" },
+  );
+  const message = migrationErrorMessage(error, "deploy");
+  assert.ok(message.includes("22P02"), message);
+  assert.ok(!message.includes("회원 메모"), message);
+});
+
+test("migrationErrorMessage hides a connection string in deploy mode", () => {
+  const error = new Error(
+    `Database connection string provided to neon() is not a valid URL (connection string: ${PROD_DIRECT})`,
+  );
+  const message = migrationErrorMessage(error, "deploy");
+  assert.ok(!message.includes("pw"), message);
+  assert.ok(!message.includes("ep-prod"), message);
+  assert.ok(!message.includes("connection string"), message);
+});
+
+test("migrationErrorMessage ignores a code that is not a SQLSTATE", () => {
+  const error = Object.assign(new Error("x"), { code: "pw ep-prod" });
+  const message = migrationErrorMessage(error, "deploy");
+  assert.ok(!message.includes("pw"), message);
+});
+
+test("migrationErrorMessage keeps the message in dev mode", () => {
+  assert.equal(migrationErrorMessage(new Error("boom"), "dev"), "boom");
 });
