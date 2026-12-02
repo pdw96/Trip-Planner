@@ -95,6 +95,12 @@ test("isRisky: Vercel 빌드 건너뛰기 스크립트는 위험 (#153)", () => 
   assert.equal(isRisky("scripts/ignore-build.sh"), true);
 });
 
+test("isRisky: 로그 거르개는 위험, 그 시험은 아니다 (#159)", () => {
+  assert.equal(isRisky("src/instrumentation.ts"), true);
+  assert.equal(isRisky("src/lib/log-scrub.ts"), true);
+  assert.equal(isRisky("src/lib/log-scrub.test.mjs"), false);
+});
+
 test("isRisky: 통계 가공과 권한 기록은 위험이 아니다 (#139)", () => {
   for (const f of [
     "src/lib/stats-shape.ts",

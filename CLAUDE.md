@@ -111,7 +111,7 @@
 - `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/lib/session.ts`, `src/app/api/auth/**`
 - `next.config.ts`, `.env.example`, `package.json`, `package-lock.json`, `vercel.json`, `proxy.ts`, `src/proxy.ts`
 - `.github/**`, `.claude/**`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `biome.json`, `tsconfig.json`
-- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/lib/stats-guard.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, 루트의 `vercel.*`(빌드 명령을 바꿀 수 있음), `scripts/ignore-build.sh`(`ignoreCommand` 가 부름. 배포 여부를 정함)
+- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/lib/stats-guard.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, 루트의 `vercel.*`(빌드 명령을 바꿀 수 있음), `scripts/ignore-build.sh`(`ignoreCommand` 가 부름. 배포 여부를 정함), `src/instrumentation.ts`·`src/lib/log-scrub.ts`(서버 로그 거르개. 처리방침의 "로그에 회원 내용이 남지 않는다"를 지키고, 외부 오류 수집이 붙는 자리, #159)
 
 **Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
