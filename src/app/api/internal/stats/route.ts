@@ -22,7 +22,8 @@ export async function GET(request: Request) {
 }
 
 // 한국 시간 날짜마다 한 번 계산해 모든 인스턴스가 나눠 쓴다(remote: 서버리스 인스턴스 메모리는 요청 사이에 남지 않는다).
-// 캐시가 비워져 다시 계산돼도 SQL 이 그날 0시 이전 행만 세어 같은 날에는 숫자가 (거의) 바뀌지 않는다.
+// remote 캐시도 배포가 바뀌면 비워진다. 그때 다시 계산해도 SQL 이 그날 0시 이전 행만 세어 새로 생긴 것으로는 바뀌지 않고,
+// 그날 지우거나 고친 행만 반영될 수 있다(stats.ts 머리 주석).
 async function getDailyStats(asOfDate: string): Promise<StatsResponse> {
   "use cache: remote";
   cacheLife("days");

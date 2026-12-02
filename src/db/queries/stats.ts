@@ -5,11 +5,12 @@ import { db } from "@/db";
 import type { StatsRaw } from "@/lib/stats-shape";
 
 // 통계 주소의 원재료. 집계는 이 SQL 안에서 끝나고 개수·분포만 나온다(사람별 행을 앱으로 가져오지 않는다).
-// - 한국 시간 asOfDate 0시보다 먼저 생긴 행만 센다. 그날 안에 다시 계산돼도(캐시가 비워져도) 새로 생긴 행으로
-//   숫자가 바뀌지 않아, 짧은 간격의 차이로 한 사람의 행동을 읽을 수 없다.
+// - 한국 시간 asOfDate 0시보다 먼저 생긴 행만 센다. 그날 안에 다시 계산돼도(배포로 캐시가 비워져도) 새로 생긴 행으로는
+//   숫자가 바뀌지 않는다. 그날 지우거나 고친 행(여행 지우기, 나라·분류 바꾸기, 만료 세션 정리)은 다시 계산하면 반영된다.
+// - 활동한 사람 = [0시 - N일, 0시) 에 로그인(세션 생성)한 서로 다른 사람. updated_at 은 그날 다시 쓰여 0시 기준을 지킬 수 없다.
 // - 여행 = 기록이 아닌 여행(detached_at IS NULL). 장소·일정·지출·멤버 등은 그 여행들에 딸린 것만 센다.
 // - 주는 월요일 시작(한국 시간), 퍼널은 가입한 달(한국 시간) 코호트.
-// - user.created_at·session.updated_at 은 시간대 없는 칸이라 UTC 로 읽는다.
+// - user.created_at·session.created_at 은 시간대 없는 칸이라 UTC 로 읽는다.
 export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
   const result = await db.execute<{ stats: StatsRaw }>(sql`
     WITH c AS (
@@ -77,11 +78,13 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
       'activeUsers', json_build_object(
         'last7Days', (
           SELECT count(DISTINCT user_id) FROM session
-          WHERE updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '7 days'
+          WHERE created_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '7 days'
+            AND created_at AT TIME ZONE 'UTC' < (SELECT cutoff FROM c)
         ),
         'last30Days', (
           SELECT count(DISTINCT user_id) FROM session
-          WHERE updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '30 days'
+          WHERE created_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '30 days'
+            AND created_at AT TIME ZONE 'UTC' < (SELECT cutoff FROM c)
         )
       ),
       'featureUsage', json_build_object(
