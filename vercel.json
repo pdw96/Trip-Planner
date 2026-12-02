@@ -7,5 +7,5 @@
       "dependabot/**": false
     }
   },
-  "ignoreCommand": "[ \"$VERCEL_GIT_PREVIOUS_SHA\" != \"$VERCEL_GIT_COMMIT_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ':!docs' ':(exclude,glob)*.md' ':!.claude' ':!.github' ':!*.test.mjs' || exit 1"
+  "ignoreCommand": "sh scripts/ignore-build.sh"
 }

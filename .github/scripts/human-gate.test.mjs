@@ -91,6 +91,10 @@ test("isRisky: 마이그레이션·DB 대상·통계 주소는 위험 (#139)", (
     assert.equal(isRisky(f), true, f);
 });
 
+test("isRisky: Vercel 빌드 건너뛰기 스크립트는 위험 (#153)", () => {
+  assert.equal(isRisky("scripts/ignore-build.sh"), true);
+});
+
 test("isRisky: 통계 가공과 권한 기록은 위험이 아니다 (#139)", () => {
   for (const f of [
     "src/lib/stats-shape.ts",

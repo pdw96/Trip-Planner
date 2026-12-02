@@ -7,3 +7,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Code review
+
+Trace each changed path through its callers and tests. Write findings in Korean. At the relevant line, describe the trigger and user impact. Flag changes that could allow an incorrect merge, bypass authorization, or corrupt data. Follow the review and reapproval rules in [CLAUDE.md](CLAUDE.md).
+
+- **Trip access.** In Server Actions and Route Handlers, identify the caller from the server session. Check that each read and write enforces the caller's role and that each schedule, place, or wallet ID belongs to the authorized trip.
+- **Sharing and deletion.** For invitations, departures, and account deletion, check owner and member behavior against the feature spec. Verify which records survive and which schedules and budgets remaining members can see.
+- **Migrations.** Review the schema, generated SQL, and migration journal together. Production migrates before the new build goes live. Check the old code against the new database both during deployment and after rollback once new data exists.
+- **Approvals and disclosure.** Check risky paths against the [human gate](.github/scripts/human-gate.mjs) and production permission changes against the [access log](docs/access-rights.md). Report exposed secrets or member data through [SECURITY.md](SECURITY.md).
+
+State which checks ran and what remains unverified. Use the Node.js version, commands, and build-only test values in the [CI workflow](.github/workflows/ci.yml).
