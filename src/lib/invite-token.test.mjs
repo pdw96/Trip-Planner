@@ -5,6 +5,7 @@ import {
   hashInviteToken,
   isInviteToken,
 } from "./invite-token.ts";
+import { inviteLinkPath, parseInviteHash } from "./invite-token-format.ts";
 
 test("generateInviteToken makes distinct 43-char tokens that pass the format check", () => {
   const a = generateInviteToken();
@@ -35,4 +36,19 @@ test("isInviteToken rejects wrong length and characters", () => {
     assert.equal(isInviteToken(bad), false, bad);
   }
   assert.equal(isInviteToken(`${"A".repeat(20)}-_${"9".repeat(21)}`), true);
+});
+
+test("parseInviteHash returns the token from a location.hash value only when the whole value is well-formed", () => {
+  const T43 = "a".repeat(43);
+  assert.equal(parseInviteHash(`#${T43}`), T43);
+  assert.equal(parseInviteHash(""), null);
+  assert.equal(parseInviteHash("#"), null);
+  assert.equal(parseInviteHash(`#${T43}%20`), null);
+  assert.equal(parseInviteHash(`#${T43}&utm=x`), null);
+  assert.equal(parseInviteHash(T43), null);
+});
+
+test("inviteLinkPath puts the token in the hash", () => {
+  const T43 = "a".repeat(43);
+  assert.equal(inviteLinkPath(T43), `/invite#${T43}`);
 });
