@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { generateInviteToken, hashInviteToken } from "./invite-token.ts";
 import {
-  generateInviteToken,
-  hashInviteToken,
+  inviteLinkPath,
   isInviteToken,
-} from "./invite-token.ts";
-import { inviteLinkPath, parseInviteHash } from "./invite-token-format.ts";
+  parseInviteHash,
+} from "./invite-token-format.ts";
 
 test("generateInviteToken makes distinct 43-char tokens that pass the format check", () => {
   const a = generateInviteToken();

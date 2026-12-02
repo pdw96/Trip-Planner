@@ -11,7 +11,8 @@ import {
   MAX_MEMBERS_PER_TRIP,
 } from "@/db/queries/trip-members";
 import { getTrip } from "@/db/queries/trips";
-import { hashInviteToken, isInviteToken } from "@/lib/invite-token";
+import { hashInviteToken } from "@/lib/invite-token";
+import { isInviteToken } from "@/lib/invite-token-format";
 import { settleMovedItems } from "@/lib/schedule-order";
 import { getCurrentUser } from "@/lib/session";
 import { INVITE_INVALID, MEMBER_LIMIT, SAVE_FAILED } from "../trips/messages";
