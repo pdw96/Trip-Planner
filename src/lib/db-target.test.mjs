@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  DEV_ENDPOINT_IDS,
+  endpointId,
+  isDevDatabase,
+  resolveMigrationTarget,
+  unpooledUrl,
+} from "./db-target.ts";
+
+const DEV_POOLED =
+  "postgres://u:pw@ep-floral-tooth-a1iadxpy-pooler.x.neon.tech/db";
+const DEV_DIRECT = "postgres://u:pw@ep-floral-tooth-a1iadxpy.x.neon.tech/db";
+const PROD_POOLED = "postgres://u:pw@ep-prod-0000-pooler.x.neon.tech/db";
+const PROD_DIRECT = "postgres://u:pw@ep-prod-0000.x.neon.tech/db";
+
+test("DEV_ENDPOINT_IDS lists the dev branch endpoint", () => {
+  assert.deepEqual([...DEV_ENDPOINT_IDS], ["ep-floral-tooth-a1iadxpy"]);
+});
+
+test("endpointId strips -pooler", () => {
+  assert.equal(endpointId(DEV_POOLED), "ep-floral-tooth-a1iadxpy");
+  assert.equal(endpointId(DEV_DIRECT), "ep-floral-tooth-a1iadxpy");
+  assert.equal(endpointId(PROD_POOLED), "ep-prod-0000");
+});
+
+test("isDevDatabase accepts dev pooled and direct host", () => {
+  assert.equal(isDevDatabase(DEV_POOLED), true);
+  assert.equal(isDevDatabase(DEV_DIRECT), true);
+});
+
+test("isDevDatabase rejects other host", () => {
+  assert.equal(isDevDatabase(PROD_POOLED), false);
+  assert.equal(isDevDatabase(PROD_DIRECT), false);
+  assert.equal(
+    isDevDatabase("postgres://u:pw@ep-floral-tooth-a1iadxpy-x.x.neon.tech/db"),
+    false,
+  );
+  assert.equal(isDevDatabase("not a url"), false);
+});
+
+test("unpooledUrl removes -pooler only from the host", () => {
+  const url =
+    "postgres://u-pooler:pw@ep-floral-tooth-a1iadxpy-pooler.x.neon.tech/db-pooler?sslmode=require";
+  assert.equal(
+    unpooledUrl(url),
+    "postgres://u-pooler:pw@ep-floral-tooth-a1iadxpy.x.neon.tech/db-pooler?sslmode=require",
+  );
+  assert.equal(unpooledUrl(DEV_DIRECT), DEV_DIRECT);
+});
+
+test("deploy mode skips outside production", () => {
+  for (const VERCEL_ENV of [undefined, "preview", "development"]) {
+    const target = resolveMigrationTarget(
+      { VERCEL_ENV, DATABASE_URL_UNPOOLED: PROD_DIRECT },
+      "deploy",
+    );
+    assert.equal(target.kind, "skip", String(VERCEL_ENV));
+  }
+});
+
+test("deploy mode in production requires DATABASE_URL_UNPOOLED", () => {
+  assert.throws(() =>
+    resolveMigrationTarget(
+      { VERCEL_ENV: "production", DATABASE_URL: PROD_POOLED },
+      "deploy",
+    ),
+  );
+  assert.throws(() =>
+    resolveMigrationTarget(
+      { VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: "" },
+      "deploy",
+    ),
+  );
+});
+
+test("deploy mode in production applies with label 프로덕션", () => {
+  assert.deepEqual(
+    resolveMigrationTarget(
+      { VERCEL_ENV: "production", DATABASE_URL_UNPOOLED: PROD_DIRECT },
+      "deploy",
+    ),
+    { kind: "apply", url: PROD_DIRECT, label: "프로덕션" },
+  );
+});
+
+test("dev mode refuses non-dev host", () => {
+  assert.throws(() =>
+    resolveMigrationTarget({ DATABASE_URL: PROD_POOLED }, "dev"),
+  );
+});
+
+test("dev mode refuses missing DATABASE_URL", () => {
+  assert.throws(() => resolveMigrationTarget({}, "dev"));
+  assert.throws(() => resolveMigrationTarget({ DATABASE_URL: "" }, "dev"));
+});
+
+test("dev mode ignores VERCEL_ENV and production URLs", () => {
+  assert.throws(() =>
+    resolveMigrationTarget(
+      {
+        VERCEL_ENV: "production",
+        DATABASE_URL: PROD_POOLED,
+        DATABASE_URL_UNPOOLED: PROD_DIRECT,
+      },
+      "dev",
+    ),
+  );
+});
+
+test("dev mode applies unpooled dev url", () => {
+  assert.deepEqual(
+    resolveMigrationTarget({ DATABASE_URL: DEV_POOLED }, "dev"),
+    {
+      kind: "apply",
+      url: DEV_DIRECT,
+      label: "ep-floral-tooth-a1iadxpy.x.neon.tech",
+    },
+  );
+});
+
+test("errors do not contain the password", () => {
+  const cases = [
+    () => resolveMigrationTarget({ DATABASE_URL: PROD_POOLED }, "dev"),
+    () => resolveMigrationTarget({ DATABASE_URL: "postgres://u:pw@" }, "dev"),
+    () =>
+      resolveMigrationTarget(
+        { VERCEL_ENV: "production", DATABASE_URL: PROD_POOLED },
+        "deploy",
+      ),
+  ];
+  for (const run of cases) {
+    assert.throws(run, (error) => {
+      assert.ok(error instanceof Error);
+      assert.ok(!error.message.includes("pw"), error.message);
+      assert.ok(!error.message.includes("ep-prod"), error.message);
+      return true;
+    });
+  }
+});
