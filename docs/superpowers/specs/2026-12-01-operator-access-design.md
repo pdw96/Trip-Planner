@@ -237,7 +237,7 @@
 - 사용자가 `dev`(`br-wispy-wind-a1ctnjmj`, 호스트 `ep-floral-tooth-a1iadxpy-pooler.ap-southeast-1.aws.neon.tech`, schema-only, 자동 삭제 없음)를 만들었다. 구조는 `main` 과 같고 회원 데이터는 0줄이다.
 - 프로덕션의 적용 기록 13줄을 `dev` 에 넣었다(해시·시각, 회원 정보 아님).
 - 사용자가 `dev` 비밀번호를 재설정하고 클라우드 환경 `DATABASE_URL` 을 새 `dev` 주소로 바꿨다. 옛 비밀번호는 `dev` 에서 거절된다.
-- 사용자가 클라우드 환경에 `PROD_DATABASE_URL` 을 넣었다(1차). 3차에서 지운다.
+- 사용자가 클라우드 환경에 `PROD_DATABASE_URL` 을 넣었다가(1차) 2026-12-02 지웠다(3차). 새 세션에서 없는지 확인한다(계획 Task 0).
 
 ### 순서
 
