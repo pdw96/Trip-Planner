@@ -179,7 +179,7 @@
 ### Task 5: 주인이 탈퇴한 기록의 표시
 
 **Files:**
-- Modify(필요할 때만): `RecordBanner` 컴포넌트(`src/app/trips/[id]/` 아래, `ownerName: string | null` 을 받음), 기록 카드(`src/app/ui/trip-row.tsx` 의 `recordOwnerName` 쓰는 곳)
+- Modify(필요할 때만): `RecordBanner`(`src/app/trips/[id]/page.tsx` 안, `ownerName: string | null` 을 받음), 기록 카드(`src/app/ui/trip-row.tsx` 의 `recordOwnerName` 쓰는 곳)
 
 - [ ] **Step 1: 확인** — `ownerName`/`recordOwnerName` 이 null 일 때 지금 문구를 읽는다. "null", 빈 이름, "님과" 같은 어색한 조각이 나오면 고친다. 주인 표시 줄은 이름이 없으면 생략하고 동행 이름만 보인다.
 - [ ] **Step 2: 브라우저 확인** — Task 4 Step 7 데이터에 B 의 기록(U 가 `was_owner`)을 더해 U 탈퇴 뒤 B 로 그 기록과 내 여행 탭을 본다.
