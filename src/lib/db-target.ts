@@ -111,3 +111,23 @@ export function migrationErrorMessage(
   const sqlstate = /^[0-9A-Z]{5}$/.test(code) ? code : "알 수 없음";
   return `마이그레이션 실패(SQLSTATE ${sqlstate}). 내용은 개발 브랜치에서 같은 마이그레이션을 돌려 확인합니다.`;
 }
+
+// 적용할 마이그레이션. 규칙은 drizzle migrator 와 같다(마지막 적용 기록보다 journal 날짜가 늦은 것).
+// skipped: 마지막 적용보다 날짜가 이른데 적용 기록이 없는 것. 따로 만든 두 마이그레이션 PR 이 만든 순서와 다르게
+// 머지되면 생긴다. drizzle 은 조용히 건너뛰지만 머지 = 적용이라 빌드를 멈춰야 한다.
+export function planMigrations<T extends { folderMillis: number }>(
+  migrations: readonly T[],
+  appliedMillis: readonly number[],
+): { pending: T[]; skipped: T[] } {
+  if (appliedMillis.length === 0) {
+    return { pending: [...migrations], skipped: [] };
+  }
+  const last = Math.max(...appliedMillis);
+  const applied = new Set(appliedMillis);
+  return {
+    pending: migrations.filter((m) => m.folderMillis > last),
+    skipped: migrations.filter(
+      (m) => m.folderMillis <= last && !applied.has(m.folderMillis),
+    ),
+  };
+}

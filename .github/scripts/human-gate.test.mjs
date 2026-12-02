@@ -84,6 +84,9 @@ test("isRisky: 마이그레이션·DB 대상·통계 주소는 위험 (#139)", (
     "src/app/api/internal/other/route.ts",
     "vercel.ts",
     "vercel.mjs",
+    "vercel.js",
+    "vercel.cjs",
+    "vercel.mts",
   ])
     assert.equal(isRisky(f), true, f);
 });
@@ -93,6 +96,7 @@ test("isRisky: 통계 가공과 권한 기록은 위험이 아니다 (#139)", ()
     "src/lib/stats-shape.ts",
     "docs/access-rights.md",
     "src/app/api/internalx/route.ts",
+    "src/vercel.ts",
   ])
     assert.equal(isRisky(f), false, f);
 });

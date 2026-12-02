@@ -5,13 +5,15 @@
 // drizzle-kit·neon-serverless migrator 로는 세션이 개발 브랜치에 적용해 볼 수 없기 때문이다.
 // 트랜잭션 첫 문장에서 pg_advisory_xact_lock 을 잡아 두 빌드가 동시에 돌아도 차례로 들어가고, 잠금을 잡은 뒤
 // 적용 기록이 읽을 때와 달라졌으면(다른 빌드가 먼저 적용) 되돌린 뒤 다시 읽는다. 적용 규칙은 drizzle migrator 와 같다
-// (마지막 적용 기록의 created_at 보다 journal 의 when 이 큰 것을 한 트랜잭션에서 적용하고 기록한다).
+// (마지막 적용 기록의 created_at 보다 journal 의 when 이 큰 것을 한 트랜잭션에서 적용하고 기록한다). 다만 그보다 이른데
+// 적용 기록이 없는 마이그레이션이 있으면 drizzle 처럼 건너뛰지 않고 멈춘다(planMigrations).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { neon } from "@neondatabase/serverless";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
   migrationErrorMessage,
+  planMigrations,
   resolveMigrationTarget,
 } from "../src/lib/db-target.ts";
 
@@ -46,25 +48,31 @@ let journal;
 const tagOf = (millis) =>
   journal.entries.find((entry) => entry.when === millis)?.tag ?? String(millis);
 
-async function lastAppliedMillis() {
+async function appliedMillis() {
   const [{ present }] = await sql.query(
     "select to_regclass('drizzle.__drizzle_migrations') is not null as present",
   );
-  if (!present) return null;
-  const [{ last }] = await sql.query(
-    "select max(created_at)::text as last from drizzle.__drizzle_migrations",
+  if (!present) return [];
+  const rows = await sql.query(
+    "select created_at::text as created from drizzle.__drizzle_migrations",
   );
-  return last === null ? null : Number(last);
+  return rows.map((row) => Number(row.created));
 }
+
+// 이전 날짜인데 적용되지 않은 마이그레이션. 이름은 저장소의 journal 에서 오니 출력해도 된다.
+class SkippedMigrationsError extends Error {}
 
 // 적용했으면 그 목록, 적용할 것이 없으면 빈 목록을 돌려준다.
 async function applyPending() {
-  const last = await lastAppliedMillis();
-  const pending = migrations.filter(
-    (migration) => last === null || last < migration.folderMillis,
-  );
+  const applied = await appliedMillis();
+  const { pending, skipped } = planMigrations(migrations, applied);
+  if (skipped.length > 0) {
+    throw new SkippedMigrationsError(
+      skipped.map((m) => tagOf(m.folderMillis)).join(", "),
+    );
+  }
   if (pending.length === 0) return [];
-  const expected = last === null ? "null" : `${last}`;
+  const expected = applied.length === 0 ? "null" : `${Math.max(...applied)}`;
   await sql.transaction([
     sql.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]),
     sql.query("CREATE SCHEMA IF NOT EXISTS drizzle"),
@@ -112,6 +120,12 @@ try {
     }
   }
 } catch (error) {
+  if (error instanceof SkippedMigrationsError) {
+    console.error(
+      `migrate: 실패 — 마지막 적용보다 날짜가 이른데 적용되지 않은 마이그레이션: ${error.message}. 다른 마이그레이션이 먼저 머지됐다. 그 PR 에서 마이그레이션을 지우고 npm run db:generate 로 다시 만든다.`,
+    );
+    process.exit(1);
+  }
   // 드라이버·Postgres 메시지에는 접속 문자열이나 회원 칸의 값이 들어갈 수 있어 배포 모드는 SQLSTATE 만 낸다.
   console.error(`migrate: 실패 — ${migrationErrorMessage(error, mode)}`);
   process.exit(1);

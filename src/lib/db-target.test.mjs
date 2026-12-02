@@ -5,6 +5,7 @@ import {
   endpointId,
   isDevDatabase,
   migrationErrorMessage,
+  planMigrations,
   resolveMigrationTarget,
   unpooledUrl,
 } from "./db-target.ts";
@@ -195,4 +196,37 @@ test("migrationErrorMessage ignores a code that is not a SQLSTATE", () => {
 
 test("migrationErrorMessage keeps the message in dev mode", () => {
   assert.equal(migrationErrorMessage(new Error("boom"), "dev"), "boom");
+});
+
+test("planMigrations applies everything on an empty database", () => {
+  const plan = planMigrations([{ folderMillis: 1 }, { folderMillis: 2 }], []);
+  assert.deepEqual(
+    plan.pending.map((m) => m.folderMillis),
+    [1, 2],
+  );
+  assert.deepEqual(plan.skipped, []);
+});
+
+test("planMigrations applies only migrations newer than the last applied", () => {
+  const plan = planMigrations(
+    [{ folderMillis: 1 }, { folderMillis: 2 }, { folderMillis: 3 }],
+    [1, 2],
+  );
+  assert.deepEqual(
+    plan.pending.map((m) => m.folderMillis),
+    [3],
+  );
+  assert.deepEqual(plan.skipped, []);
+});
+
+test("planMigrations reports an older migration that was never applied", () => {
+  // A 가 먼저 만들어졌지만 B 가 먼저 머지·적용됐다. drizzle 규칙으로는 A 가 조용히 건너뛰어진다.
+  const plan = planMigrations(
+    [{ folderMillis: 1 }, { folderMillis: 2 }, { folderMillis: 3 }],
+    [1, 3],
+  );
+  assert.deepEqual(
+    plan.skipped.map((m) => m.folderMillis),
+    [2],
+  );
 });

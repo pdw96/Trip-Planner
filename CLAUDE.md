@@ -26,12 +26,12 @@
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
 - `npm run db:migrate` — 개발 브랜치(`dev`)에 마이그레이션 적용. `DATABASE_URL` 이 `dev` 가 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
 - `npm run db:reset:dev` — `dev` 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
-- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)에서만 마이그레이션을 적용한 뒤 `next build`. 직접 돌리지 않는다
+- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)에서만 마이그레이션을 적용한 뒤 `next build`. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
 - 통계 보기: `curl -s https://trip-planner-pdw96s-projects.vercel.app/api/internal/stats` — 열쇠 머리글(`x-stats-key`)은 클라우드 환경의 네트워크 시크릿이 넣는다. 운영자는 같은 열쇠를 `-H 'x-stats-key: …'` 로 준다
 
 ## 규칙
 - 기본은 Server Component. `'use client'` 는 상호작용이 필요한 말단 컴포넌트에만.
-- 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만.
+- 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만. 예외: 마이그레이션 도구(`scripts/migrate.mjs`·`scripts/db-reset-dev.mjs`)와 개발 브랜치 시험 데이터 스크립트는 `@neondatabase/serverless` 로 직접 붙되, 붙기 전에 `resolveMigrationTarget`(`src/lib/db-target.ts`)으로 대상을 판정한다.
 - 서버에서 현재 사용자는 `src/lib/session.ts` 의 `getCurrentUser()` 로만 읽는다. Server Action 과 Route Handler 는 DB 를 건드리기 전에 이를 확인하고, 사용자 소유 데이터 쿼리는 항상 `userId` 로 범위를 좁힌다.
   - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소)는 `getCurrentUser()` 대신 열쇠 머리글을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 집계만 돌려주고 쿼리(`src/db/queries/stats.ts`)는 `userId` 를 받지 않는다. 열쇠 비교는 `src/lib/stats-guard.ts`. 셋 다 위험 경로다.
 - Better Auth 테이블(`user` · `session` · `account` · `verification`)은 이름과 타입을 바꾸지 않는다.
@@ -95,6 +95,7 @@
 
 **마이그레이션 PR.** 프로덕션 적용은 머지 뒤 Vercel 프로덕션 빌드(`vercel-build` → `scripts/migrate.mjs --deploy`)가 한다. 머지 = 적용이다.
 - 순서: PR 전에 세션이 `dev` 에 `npm run db:migrate` 로 적용해 본다 → 사람이 SQL 을 보고 `human-approved` → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
+- 마지막 적용보다 날짜가 이른데 적용되지 않은 마이그레이션이 있으면(두 마이그레이션 PR 이 만든 순서와 다르게 머지됨) 빌드가 멈춘다. 늦게 머지한 PR 의 마이그레이션을 지우고 `npm run db:generate` 로 다시 만든다. 그래서 마이그레이션 PR 은 하나씩 머지한다.
 - 빌드가 실패하면 옛 배포가 그대로 돈다. 마이그레이션은 적용됐는데 `next build` 가 실패하면 고칠 때까지 옛 코드 + 새 DB 다. 트랜잭션 안에서 실패한 마이그레이션은 되돌려진다.
 - 배포는 순간에 바뀌지 않아 옛 코드가 새 DB 에서 도는 때가 두 번 있다. PR 본문 "옛 코드와 새 DB" 에 둘 다 판정한다(안전 / 깨짐: 무엇이 얼마나 / 보안·데이터 손상).
   1. 적용부터 새 배포 READY 까지. 보통 몇 분이지만 `next build` 가 실패하면 고친 배포가 나갈 때까지다. 비어도 되는 칸·새 테이블은 대개 안전하고, 기본값 없는 NOT NULL 칸이나 색인·제약 교체는 옛 쿼리를 깰 수 있다(#89 `ON CONFLICT`).
@@ -108,7 +109,7 @@
 - `src/lib/auth.ts`, `src/lib/auth-client.ts`, `src/lib/session.ts`, `src/app/api/auth/**`
 - `next.config.ts`, `.env.example`, `package.json`, `package-lock.json`, `vercel.json`, `proxy.ts`, `src/proxy.ts`
 - `.github/**`, `.claude/**`, `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `biome.json`, `tsconfig.json`
-- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/lib/stats-guard.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, `vercel.ts`, `vercel.mjs`
+- `scripts/migrate.mjs`, `scripts/db-reset-dev.mjs`, `src/lib/db-target.ts`, `src/lib/stats-guard.ts`, `src/db/queries/stats.ts`, `src/app/api/internal/**`, 루트의 `vercel.*`(빌드 명령을 바꿀 수 있음)
 
 **Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
