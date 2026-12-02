@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { errorTextClass, primaryButtonClass } from "@/app/ui/styles";
-import { joinTripAction } from "../actions";
+import { joinTripAction } from "./actions";
 
 export function JoinButton({ token }: { token: string }) {
   const [pending, startTransition] = useTransition();
