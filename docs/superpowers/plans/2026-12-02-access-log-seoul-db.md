@@ -161,7 +161,7 @@
   - 앱 역할 확인(사용자 결정): 임시 Token Creator 를 주지 않고, 운영자 접속에서 `SET ROLE` 로 소유자·읽기를 확인한다. 서비스 계정 IAM 로그인과 Vercel OIDC 는 전환 빌드의 `migrate` 가 처음 확인한다(실패하면 옛 배포가 그대로라 되돌리기가 쉽다).
   - Neon 통합 해제(사용자 결정): 전환 때가 아니라 되돌리기 창(24시간) 뒤. 되돌리기는 Instant Rollback 또는 `DB_CONNECTION` 삭제 + 재배포.
   - 로컬 Postgres 로 덤프·복원을 미리 해 봄: `--schema=public` 을 주면 `pg_dump` 가 `CREATE SCHEMA public` 을 써 복원이 멈춘다 → 그 한 줄만 뺀다. `SET ROLE` 복원으로 모든 객체가 앱 역할 소유. 읽기 전용 DB 에서 `ALTER DATABASE … RESET` 은 먼저 그 세션의 `default_transaction_read_only = off` 가 필요하다.
-  - 세션 확인: 첫 자동 백업 `STATUS_ATTEMPT_FAILED`(System Event) → 런북 0단계에 성공한 백업 확인, 복원 뒤 주문형 백업. Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required` Admin Activity 에 없음 → 접속기록 버킷에서 확인(런북 11단계). Vercel OIDC 설정은 세션 도구로 안 보여 운영자가 확인.
+  - 세션 확인: 첫 자동 백업 `STATUS_ATTEMPT_FAILED`(System Event) → 런북 0단계에 성공한 백업 확인, 복원 뒤 주문형 백업. Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required` Admin Activity 에 없음 → 운영자가 확인: Data Access 로 접속기록 버킷에 들어옴(싱크 생성 16:46 KST 뒤 24줄이 프로젝트 범위와 같음, 그 전 첫 적용분은 `_Default` 에만). Vercel OIDC 설정은 세션 도구로 안 보여 운영자가 확인.
 - [ ] **Step 2:** `docs/access-log-review.md` — 주기(매월 1회 + 운영자 DB 접속 직후), 로그 탐색기 저장 쿼리 3개(pgAudit 운영자 문장, 소유자 조작 목록 — 설계 §5.6, lien·프로젝트 삭제), 점검 기준(안내서 비정상 행위 예시), 사후조치, "1인 운영이라 별도 부서 점검 불가", 점검 기록 표(날짜·결과·조치, 내용 없이).
 - [ ] **Step 3 (운영자):** 평일 새벽에 런북 실행. 세션은 단계마다 확인: Vercel 배포 READY·`get_runtime_errors`·통계 주소 숫자가 전환 전과 같음, Task 7 신원으로 인스턴스 연결 수·플래그.
 - [ ] **Step 4:** 실제 로그로 필수 5항목 확인(운영자가 시험 조회 1번 → 로그 항목의 칸 이름만 세션에 알려 줌). 설계 §5.6 표를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다.
