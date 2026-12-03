@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // human-gate: 위험 경로를 건드린 PR 은 사람이 `human-approved` 라벨을 붙여야 통과한다.
 // 설계: docs/superpowers/specs/2026-11-17-ai-native-workflow-design.md (6.4)
-// 이 파일의 목록이 위험 경로의 기준이다. CLAUDE.md 의 목록은 이것을 옮긴 것이다.
+// 이 파일의 목록이 위험 경로의 유일한 기준이다. CLAUDE.md 는 목록을 옮기지 않고 여기를 가리킨다.
 //
 // 승인은 "라벨이 붙은 순간의 위험 변경"에 묶인다. 라벨이 붙을 때 그 변경의 해시를
 // github-actions[bot] 코멘트로 남기고, 이후 모든 실행은 지금의 위험 변경을 그 해시와 비교한다.
