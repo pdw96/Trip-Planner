@@ -14,21 +14,43 @@
 
 ## 적용 (운영자, Cloud Shell)
 
-```sh
-git clone https://github.com/pdw96/Trip-Planner && cd Trip-Planner/infra
-gcloud config set project <GCP 프로젝트 ID>
-# 새 프로젝트는 Terraform 이 다른 API 를 켜기 전에 이 셋이 먼저 켜져 있어야 한다.
-gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com
-cp terraform.tfvars.example terraform.tfvars   # 값 채우기, log_bucket_locked = false
-cp backend.hcl.example backend.hcl             # 상태 버킷 이름
-terraform init -backend-config=backend.hcl
-terraform plan -out=plan.out
-# 세션에는 plan 전체가 아니라 자원 주소와 동작만 붙여 준다(프로젝트 ID·이메일·결제 계정 같은 값이 빠지게).
-terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'
-terraform apply plan.out
-```
+한 단계씩 붙여 넣고 결과를 본 뒤 다음으로 간다. `my-project-id` 처럼 적힌 자리는 실제 값으로 바꾼다(`<` `>` 를 그대로 붙이면 셸 문법 오류).
 
-세션이 요약에서 보는 것: `delete` 0, 만들 자원 목록이 이 폴더와 같음. 값(edition·tier·지역·보관 기간)은 코드가 정하므로 저장소의 `*.tf` 로 검토한다.
+1. Terraform 설치(한 번만). Cloud Shell 에는 없고, `apt` 로 깔면 다시 열 때 사라지므로 홈 폴더에 둔다. 세션 설정 스크립트와 같은 판이다.
+
+   ```sh
+   cd ~ && V=1.17.3
+   curl -fsSLO https://releases.hashicorp.com/terraform/${V}/terraform_${V}_linux_amd64.zip
+   curl -fsSLO https://releases.hashicorp.com/terraform/${V}/terraform_${V}_SHA256SUMS
+   grep linux_amd64.zip terraform_${V}_SHA256SUMS | sha256sum -c -
+   mkdir -p ~/bin && unzip -o terraform_${V}_linux_amd64.zip terraform -d ~/bin && rm terraform_${V}_*
+   export PATH="$HOME/bin:$PATH" && terraform version
+   ```
+
+2. 저장소와 프로젝트. 프로젝트 ID 는 `gcloud projects list` 의 `PROJECT_ID` 칸(이름과 다를 수 있다).
+
+   ```sh
+   git clone https://github.com/pdw96/Trip-Planner && cd Trip-Planner/infra
+   gcloud config set project my-project-id
+   # 새 프로젝트는 Terraform 이 다른 API 를 켜기 전에 이 셋이 먼저 켜져 있어야 한다.
+   gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com
+   ```
+
+3. 값 채우기: `cp terraform.tfvars.example terraform.tfvars && cloudshell edit terraform.tfvars`(`log_bucket_locked = false` 그대로), `cp backend.hcl.example backend.hcl && cloudshell edit backend.hcl`(상태 버킷 이름). 결제 계정 ID 는 콘솔 결제 → 계정 관리, Vercel 팀 slug 는 `vercel.com/<slug>`.
+
+4. 계획과 요약. 세션에는 plan 전체가 아니라 마지막 명령의 출력(동작과 자원 주소)만 붙여 준다(프로젝트 ID·이메일·결제 계정 같은 값이 빠지게).
+
+   ```sh
+   terraform init -backend-config=backend.hcl
+   terraform plan -out=plan.out
+   terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'
+   ```
+
+   세션이 요약에서 보는 것: `delete` 0, 만들 자원 목록이 이 폴더와 같음. 값(edition·tier·지역·보관 기간)은 코드가 정하므로 저장소의 `*.tf` 로 검토한다.
+
+5. 세션 확인 뒤 `terraform apply plan.out`. Cloud SQL 인스턴스는 5~15분 걸린다. `API has not been used in project … or it is disabled` 는 방금 켠 API 가 퍼지는 중이라는 뜻이니 몇 분 뒤 4·5 를 다시 한다(만든 것은 건너뛴다). 다른 오류는 오류 부분만 세션에 붙인다.
+
+다시 열었을 때(Cloud Shell 은 홈 폴더만 남는다): `export PATH="$HOME/bin:$PATH" && cd ~/Trip-Planner/infra && git pull`.
 
 ## DB 초기 설정 (운영자, Cloud SQL Studio)
 

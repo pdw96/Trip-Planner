@@ -70,12 +70,12 @@ variable "log_bucket_locked" {
   description = "접속기록 버킷 잠금. 로그가 들어오는 것을 확인한 뒤 true 로 다시 적용한다. 되돌릴 수 없다"
 }
 
-variable "budget_amount_usd" {
+variable "budget_amount_krw" {
   type        = number
-  default     = 25
-  description = "크레딧 적용 전 금액 기준 예산(크레딧 $10 + 추가 상한 $15)"
+  default     = 34000
+  description = "크레딧 적용 전 금액 기준 월 예산(원). 약 $25 = 크레딧 $10(₩13,436) + 추가 상한 $15. 결제 계정 통화가 원화라 원으로 적는다"
   validation {
-    condition     = var.budget_amount_usd == floor(var.budget_amount_usd) && var.budget_amount_usd > 0
-    error_message = "budget_amount_usd 는 양의 정수여야 합니다(Billing Budgets 의 units 는 정수)."
+    condition     = var.budget_amount_krw == floor(var.budget_amount_krw) && var.budget_amount_krw > 0
+    error_message = "budget_amount_krw 는 양의 정수여야 합니다(Billing Budgets 의 units 는 정수)."
   }
 }

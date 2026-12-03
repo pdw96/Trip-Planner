@@ -98,6 +98,8 @@ resource "google_billing_account_iam_member" "readonly" {
   billing_account_id = var.billing_account
   role               = "roles/billing.viewer"
   member             = "user:${var.readonly_email}"
+  # 결제 계정 IAM 도 이 프로젝트의 Cloud Billing API 로 부른다(user_project_override).
+  depends_on = [google_project_service.apis]
 }
 
 # 읽기 전용 계정의 '읽기 전용이 아닌 MCP 도구' 호출 거부(이중 장치). 속성 이름은 문서 판마다 달라 확인 뒤 켠다.
