@@ -93,7 +93,7 @@ GCP 자원을 만드는 방법:
 
 - GCP 프로젝트 하나(운영자 소유), 결제 계정은 크레딧이 들어가는 계정.
 - Cloud SQL for PostgreSQL, 지역 `asia-northeast3`(서울), 단일 영역, 가장 작은 공유 코어부터(§8-1 사용자 결정). 메이저 버전은 Neon 과 같은 18 을 우선하고, Cloud SQL 이 18 을 지원하지 않으면 지원하는 가장 높은 버전으로 하고 덤프·복원 호환을 확인한다(빌더).
-- 백업 위치는 인스턴스와 같은 `asia-northeast3` 로 못박는다(구현 때 더함, 2026-12-03). 정하지 않으면 가까운 멀티 리전(asia)에 저장돼 회원 데이터 사본이 한국 밖에 생긴다. 주문형 백업도 위치를 준다. 시점 복원용 트랜잭션 로그는 Cloud Storage(`transactionalLogStorageState = CLOUD_STORAGE`)에 있고, 공식 문서(Cloud SQL for PostgreSQL "Backup options" 의 Transaction log retention)가 "Transaction logs are stored in your instance's storage location" 이라 적는다 — 백업 위치가 아니라 인스턴스 위치(`asia-northeast3`)다(2026-12-03 확인). 같은 문서는 보관 백업 수를 로그 보관 일수보다 하나 많게 두기를 권한다(같으면 6~7일치만 남는다). 지금은 7개·7일이라 시점 복원 범위가 하루 모자랄 수 있다.
+- 백업 위치는 인스턴스와 같은 `asia-northeast3` 로 못박는다(구현 때 더함, 2026-12-03). 정하지 않으면 가까운 멀티 리전(asia)에 저장돼 회원 데이터 사본이 한국 밖에 생긴다. 주문형 백업도 위치를 준다. 시점 복원용 트랜잭션 로그는 Cloud Storage(`transactionalLogStorageState = CLOUD_STORAGE`)에 있고, 공식 문서(Cloud SQL for PostgreSQL "Backup options" 의 Transaction log retention)가 "Transaction logs are stored in your instance's storage location" 이라 적는다 — 백업 위치가 아니라 인스턴스 위치(`asia-northeast3`)다(2026-12-03 확인). 같은 문서는 보관 백업 수를 로그 보관 일수보다 하나 많게 두기를 권한다(같으면 6~7일치만 남는다). 그래서 보관 백업을 8개로 둔다(로그 7일, 2026-12-03).
 - 자동 백업·시점 복원은 켠다. 보관 기간은 처리방침(#142)의 "백업에 남는 기간"이 되므로 짧게(기본값 7일 수준) 두고 #142 에 적는다.
 - 앱 연결·운영자 접속·접속기록·이전 절차는 아래.
 
