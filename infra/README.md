@@ -82,6 +82,30 @@
    - 첫 적용(2026-12-03)에서 본 것: 위 셋은 들어오고, Studio 로그인 기록에는 `requestMetadata.callerIp` 가 없다(접속지는 계획 Task 8 에서 정한다). 권한이 없어 **거부된** 서비스 계정 가장(`print-access-token --impersonate-service-account`)은 프로젝트 어디에도 감사 기록이 생기지 않는다. 성공한 가장은 먼저 Token Creator 를 주는 IAM 변경(Admin Activity)이 필요해 그쪽이 버킷에 남는다.
 3. `terraform.tfvars` 에 `log_bucket_locked = true` → `terraform apply`. **잠금은 되돌릴 수 없다.**
 
+## 세션용 읽기 전용 커넥터 (운영자, 계획 Task 7)
+
+세션이 인스턴스 설정·로그 설정·Admin Activity 를 직접 확인하게, 읽기 전용 계정으로 Google 원격 MCP(Cloud SQL·Cloud Logging)를 claude.ai 사용자 지정 커넥터로 연결한다. 원격 MCP 는 그 API(`sqladmin`·`logging`)를 켜면 함께 켜진다(이미 켜져 있음). 토큰은 claude.ai 가 보관하고 세션에는 키가 없다.
+
+막는 장치(셋):
+- **IAM 허용 목록**: 읽기 전용 계정의 `roles/mcp.toolUser` 는 읽기 도구 이름(`iam.tf` 의 `readonly_mcp_tools`)일 때만 유효하다. 쓰기·SQL 실행 도구와 Google 이 나중에 더하는 도구는 호출부터 거부된다. 처음 설계한 IAM 거부 정책은 Deny Admin 역할을 조직에만 줄 수 있어 조직 없는 이 프로젝트에서 만들 수 없다.
+- **자원 권한**: 그 계정은 보기 역할뿐이고 DB 사용자가 아니며(`cloudsql.instances.login`·`executeSql` 없음), 인스턴스의 ExecuteSql API 는 꺼져 있다(`data_api_access`).
+- **세션 설정**: 저장소 `.claude/settings.json` 이 `GCP SQL` 커넥터의 쓰기·SQL 실행 도구를 deny 한다(세션 안 장치). 그래서 커넥터 이름은 아래 그대로 쓴다.
+
+1. 이 PR 머지 뒤 `git pull` → 적용 4·5(`plan` 요약을 세션에 → `apply`). 예상: `update google_sql_database_instance.main`(`data_api_access` 를 적어 둠, 동작 같음), `create google_project_iam_member.readonly_mcp[0]`. `terraform.tfvars` 에 `readonly_mcp_deny` 줄이 있으면 지운다(변수를 없앴다).
+2. 콘솔 → **Google Auth Platform**(처음이면 시작하기):
+   - 브랜딩: 앱 이름(예: `trip-planner-session`), 지원 이메일은 운영자.
+   - 대상: **외부**, 게시 상태 **테스트** 그대로, 테스트 사용자에 **읽기 전용 계정만** 더한다. 테스트 상태에서는 테스트 사용자만 로그인할 수 있어 다른 계정이 연결되는 것을 줄인다(프로젝트 Owner 도 막히는지는 확인하지 않았다). 대신 갱신 토큰이 7일마다 만료돼 그때 커넥터를 다시 연결한다.
+   - 클라이언트 → 클라이언트 만들기: 유형 **웹 애플리케이션**, 승인된 리디렉션 URI `https://claude.ai/api/mcp/auth_callback`. 클라이언트 보안 비밀은 claude.ai 에만 넣는다(세션·저장소에 붙이지 않는다). 한 번만 보이니 잃으면 새로 만든다.
+3. claude.ai → 설정 → 커넥터 → 사용자 지정 커넥터 추가, 두 번(같은 클라이언트 ID·보안 비밀, 고급 설정에 넣음):
+
+   | 이름 | 원격 MCP 서버 URL |
+   |---|---|
+   | `GCP SQL` | `https://sqladmin.googleapis.com/mcp` |
+   | `GCP Logging` | `https://logging.googleapis.com/mcp` |
+
+   연결할 때 Google 계정 선택 화면에서 **읽기 전용 계정**을 고른다. 운영자 계정으로 연결됐으면 바로 연결을 끊는다(운영자는 Owner 라 IAM 허용 목록이 걸리지 않는다).
+4. 새 세션을 열어 "#146 Task 7 커넥터 확인" 을 맡긴다. 세션은 도구 목록을 표로 정리하고, 연결된 계정이 읽기 전용 계정인지(Admin Activity 의 호출 주체) 본 뒤 인스턴스 설정 읽기 성공, `execute_sql_readonly`·쓰기 도구 거부, `_Default`·접속기록 버킷 로그 조회 거부를 확인한다. 하나라도 데이터가 보이면 커넥터를 끊는다.
+
 ## 지키는 것
 
 - 인스턴스에 **승인된 네트워크를 더하지 않는다.** 공개 IP 는 있지만 승인된 네트워크가 없어 인터넷에서 바로 붙을 길이 없다(커넥터·Studio·Auth Proxy 만). 더하는 PR 은 리뷰에서 막는다.
@@ -90,4 +114,4 @@
 ## 나중에 바꾸기
 
 - 바꾸는 PR 을 세션이 올리고, 머지 뒤 운영자가 같은 순서(`plan` → 세션 검토 → `apply`)로 적용한다.
-- `readonly_mcp_deny = true` 는 읽기 전용 신원 커넥터를 연결하고 거부 정책 속성 이름을 문서로 확인한 뒤 켠다(계획 Task 7).
+- 읽기 전용 계정에 MCP 도구를 더할 때는 `readonly_mcp_tools` 에 **읽기 도구만** 더하고, 쓰기 도구는 `.claude/settings.json` deny 에도 더한다.

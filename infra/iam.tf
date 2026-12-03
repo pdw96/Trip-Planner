@@ -102,20 +102,30 @@ resource "google_billing_account_iam_member" "readonly" {
   depends_on = [google_project_service.apis]
 }
 
-# 읽기 전용 계정의 '읽기 전용이 아닌 MCP 도구' 호출 거부(이중 장치). 속성 이름은 문서 판마다 달라 확인 뒤 켠다.
-resource "google_iam_deny_policy" "readonly_mcp" {
-  count        = var.readonly_email != "" && var.readonly_mcp_deny ? 1 : 0
-  parent       = urlencode("cloudresourcemanager.googleapis.com/projects/${var.project_id}")
-  name         = "readonly-mcp-write-deny"
-  display_name = "Deny non-read-only MCP tools for the session read-only identity"
-  rules {
-    deny_rule {
-      denied_principals  = ["principal://goog/subject/${var.readonly_email}"]
-      denied_permissions = ["mcp.googleapis.com/tools.call"]
-      denial_condition {
-        title      = "not read-only"
-        expression = "api.getAttribute('mcp.googleapis.com/tool.isReadOnly', false) == false"
-      }
-    }
+# 읽기 전용 계정의 원격 MCP 도구 호출(계획 Task 7). mcp.tools.call 은 읽기 도구 이름 허용 목록 조건으로만 준다.
+# 목록에 없는 도구(쓰기·SQL 실행, Google 이 나중에 더하는 도구)는 호출부터 거부된다. 도구가 쓰는 자원 권한은 위 보기 역할뿐이라
+# 목록이 틀려도 쓰기는 자원 권한에서 한 번 더 막힌다.
+# 처음 설계한 IAM 거부 정책(tool.isReadOnly)은 Deny Admin 역할을 조직에만 줄 수 있어(커스텀 역할 불가) 조직 없는 이 프로젝트에서 만들 수 없다.
+# 조건식은 콘솔에서 보이지 않는다(문서: resource.service·tool.name 조건은 gcloud·API 로만 관리).
+locals {
+  readonly_mcp_tools = {
+    "sqladmin.googleapis.com" = ["list_instances", "get_instance", "list_users", "get_operation"]
+    "logging.googleapis.com"  = ["list_log_entries", "list_log_names", "get_bucket", "list_buckets", "get_view", "list_views"]
+  }
+  readonly_mcp_condition = join(" || ", [
+    for service, tools in local.readonly_mcp_tools :
+    "(resource.service == '${service}' && api.getAttribute('mcp.googleapis.com/tool.name', '') in [${join(", ", [for t in tools : "'${t}'"])}])"
+  ])
+}
+
+resource "google_project_iam_member" "readonly_mcp" {
+  count   = var.readonly_email == "" ? 0 : 1
+  project = var.project_id
+  role    = "roles/mcp.toolUser"
+  member  = "user:${var.readonly_email}"
+  condition {
+    title       = "Read-only MCP tools only"
+    description = "Cloud SQL and Cloud Logging read tools only (#146 Task 7)"
+    expression  = local.readonly_mcp_condition
   }
 }

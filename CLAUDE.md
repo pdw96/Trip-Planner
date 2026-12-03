@@ -58,6 +58,7 @@
 | push 로 일어나는 프리뷰 빌드 | Neon 통합의 연결 환경을 Production 만으로(프리뷰 빌드는 DB 접속 정보를 받지 않음) |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
+| GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`_Default` 로그는 읽지 못함 |
 | GitHub(코드) | `main` ruleset, 위험 경로 `human-approved`, 앱 코드는 PR 리뷰 |
 
 - 남는 것: Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(리뷰로 다룬다, 구조로는 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.

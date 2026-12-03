@@ -48,12 +48,6 @@ variable "readonly_email" {
   description = "세션용 읽기 전용 Google 계정(설계 §5.11). 비우면 만들지 않는다"
 }
 
-variable "readonly_mcp_deny" {
-  type        = bool
-  default     = false
-  description = "읽기 전용 계정의 '읽기 전용이 아닌 MCP 도구' 호출 거부 정책. 속성 이름을 문서로 확인한 뒤 켠다(계획 Task 7)"
-}
-
 variable "vercel_team_slug" {
   type        = string
   description = "Vercel 팀 slug(OIDC issuer https://oidc.vercel.com/<slug>)"
