@@ -211,7 +211,7 @@ Vercel → Integrations → Neon → Manage → 이 프로젝트 연결 해제. 
 1. `postgres.log` 의 `connection authorized` 줄: `host=` 뒤가 `cloudsqlproxy~` + IP 모양인지(접속지 후보).
 2. `cloudsql.instances.login`(Auth Proxy 로 붙은 것): `requestMetadata.callerIp` 가 있는지. Studio 로그인에는 없었다.
 3. pgAudit(`cloudsql.instances.query`)의 `COPY` 문장: `request.user` 가 운영자인지 앱 역할인지(`SET ROLE` 뒤). 앱 역할로 나오면 같은 `request.databaseSessionId` 의 로그인 기록으로 운영자를 잇는다.
-4. `protoPayload.methodName:"cloudsql.users"`: 2026-12-03 의 `postgres` 비밀번호 재설정·사용자 생성이 접속기록 버킷에 있는지. `_Required`(Admin Activity)에는 없었다(세션 확인).
+4. (2026-12-03 확인 끝) `cloudsql.users.*` 는 Data Access 로 접속기록 버킷에 들어온다(`docs/access-log-review.md`). 전환 날에는 확인하지 않아도 된다.
 5. 6단계 주문형 백업(`cloudsql.backupRuns` 등)과 Cloud Shell 의 `gcloud` 호출이 어느 칸으로 남는지.
 
 세션은 이 답으로 설계 §5.6 의 '필수 항목 5개' 표와 `docs/access-log-review.md` 를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다. 끝나면 `kill %1`(프록시)과 `rm -rf ~/cutover`.
