@@ -197,7 +197,7 @@ GCP 자원을 만드는 방법:
 - 운영자가 **별도 Google 계정**을 만든다(운영자 본인 계정을 쓰지 않음). 2단계 인증을 켠다.
 - 그 계정에 주는 권한(Terraform): Cloud SQL Viewer(인스턴스 설정·플래그·사용자 이름·백업 목록. 접속·내보내기 없음), Logs Viewer(Admin Activity·싱크·버킷 설정), 결제 계정의 Billing Viewer. **주지 않는 것**: Private Logs Viewer(Data Access = pgAudit 문장), DB 로그인(IAM DB 사용자로 만들지 않음, `cloudsql.instances.connect` 없음), 프로젝트 기본 역할(뷰어 포함).
 - Logs Viewer 가 전용 버킷의 Data Access 기록까지 읽게 되는지 확인한다. 읽히면 그 버킷 접근을 로그 뷰 단위로 빼거나 Logs Viewer 대신 더 좁은 권한을 쓴다(빌더).
-- 프로젝트에 **읽기 전용이 아닌 MCP 도구 호출 거부 정책**(이 계정 대상)을 건다. 이중 장치다.
+- 프로젝트에 **읽기 전용이 아닌 MCP 도구 호출 거부 정책**(이 계정 대상)을 건다. 이중 장치다. → 구현 때 바꿈(2026-12-03): 거부 정책은 조직이 있어야 만들 수 있어, 도구 호출 권한(`roles/mcp.toolUser`)을 읽기 도구 이름 허용 목록 조건으로만 준다(계획 Task 7).
 - 연결: Google 관리형 원격 MCP 중 Cloud SQL(`sqladmin.googleapis.com/mcp`)·Cloud Logging(`logging.googleapis.com/mcp`)을 claude.ai 사용자 지정 커넥터로, 운영자가 만든 OAuth 클라이언트로 이 계정이 로그인한다. 토큰은 claude.ai 가 보관하고 세션 환경에는 키가 없다.
 - `.claude/settings.json` 에서 이 커넥터의 쓰기·SQL 실행 도구를 deny 로 막는 것도 검토한다(세션 안 장치, 위험 경로).
 - 쓰임: 이전 중 설정 확인(플래그, 버킷 잠금, 싱크, lien, 예산), 이후 설정 변경 검토. 접속기록 점검 자체는 운영자가 콘솔에서 한다(Data Access 를 세션이 읽지 않음).

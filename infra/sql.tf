@@ -27,6 +27,9 @@ resource "google_sql_database_instance" "main" {
 
     # 공개 IP 만 두고 승인된 네트워크는 없다 — 인터넷에서 바로 붙을 길이 없고, 앱은 Cloud SQL 커넥터(IAM 인증 mTLS),
     # 운영자는 Cloud SQL Studio·Auth Proxy 로만 붙는다. 승인된 네트워크를 더하는 변경은 리뷰에서 막는다(README).
+    # ExecuteSql API(원격 MCP 의 execute_sql·execute_sql_readonly, Studio 밖의 SQL 실행 길)를 막는다. 비워도 막히지만 리뷰에 보이게 적는다.
+    data_api_access = "DISALLOW_DATA_API"
+
     ip_configuration {
       ipv4_enabled = true
       ssl_mode     = "ENCRYPTED_ONLY"

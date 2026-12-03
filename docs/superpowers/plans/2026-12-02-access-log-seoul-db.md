@@ -136,6 +136,12 @@
 
 - [ ] **Step 1 (운영자, 세션이 안내):** GCP 에서 원격 MCP 활성화(`gcloud beta services mcp enable sqladmin.googleapis.com`·`logging.googleapis.com` 등, 정확한 명령은 문서로), OAuth 클라이언트 생성 → claude.ai 설정 → 커넥터 → 사용자 지정 커넥터로 `https://sqladmin.googleapis.com/mcp`·`https://logging.googleapis.com/mcp` 를 읽기 전용 계정으로 연결.
 - [ ] **Step 2 (세션):** 새 세션에서 도구 목록을 받아 읽기 전용이 아닌 도구·SQL 실행 도구를 표로 정리하고, `.claude/settings.json` 에 그 도구 deny 를 더하는 PR(위험 경로). 연결된 도구로 시험: 인스턴스 설정 읽기 성공, SQL 실행 시도 → 거부, Data Access 로그 조회 → 결과 없음/거부. 하나라도 데이터가 보이면 커넥터를 끊고 사용자에게 알린다.
+- 문서 확인(2026-12-03, Google Cloud MCP 문서)에서 바뀐 것:
+  - 원격 MCP 는 그 API 를 켜면 함께 켜진다(`gcloud beta services mcp enable` 단계 없음). 도구 호출에는 `roles/mcp.toolUser`(`mcp.tools.call`)가 따로 필요하다.
+  - IAM 거부 정책은 만들 수 없다: Deny Admin(`roles/iam.denyAdmin`)은 조직에만 줄 수 있고, `iam.denypolicies.create` 는 커스텀 역할에 넣을 수 없으며 Owner 에도 없다. 이 프로젝트는 조직이 없다. → `readonly_mcp_deny`·`google_iam_deny_policy` 를 지우고, `mcp.toolUser` 를 **읽기 도구 이름 허용 목록 조건**(`resource.service` + `api.getAttribute('mcp.googleapis.com/tool.name', '')`, 허용 정책에서 쓸 수 있는 속성)으로만 준다. 거부 목록보다 좁고, 새 도구는 저절로 거부된다.
+  - Cloud SQL MCP 의 SQL 도구는 `execute_sql`·`execute_sql_readonly` 둘이고, 인스턴스가 `ALLOW_DATA_API` 여야 하며 `cloudsql.instances.executeSql`·`login` 이 필요하다. 읽기 전용 계정에는 둘 다 없고, 인스턴스는 `data_api_access = "DISALLOW_DATA_API"` 를 적어 둔다(비워도 같음). Cloud Logging MCP 도구 6개는 모두 읽기.
+  - claude.ai 연결: Google Auth Platform 웹 클라이언트, 리디렉션 `https://claude.ai/api/mcp/auth_callback`. 외부·테스트 상태에 테스트 사용자를 읽기 전용 계정만 두면 다른 계정이 연결되지 않는 대신 갱신 토큰이 7일마다 만료된다(Google OAuth 문서).
+  - Step 2 의 deny 는 이름을 미리 정해(`GCP SQL` → `mcp__GCP_SQL__*`) 같은 PR 에 넣었다. 연결 뒤 세션이 실제 도구 이름과 대조한다.
 - [ ] **Step 3:** 커넥터가 클라우드 세션에 뜨지 않으면 신원 바인딩을 Terraform 에서 빼는 PR 을 내고 "운영자가 결과를 붙여 줌"으로 간다. `docs/access-rights.md` 에 결과.
 
 ### Task 8: 전환 (운영자, 세션이 진행 안내·확인)

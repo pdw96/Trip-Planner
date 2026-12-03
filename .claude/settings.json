@@ -23,7 +23,18 @@
       "Bash(npx drizzle-kit push:*)",
       "Bash(npx drizzle-kit drop:*)",
       "mcp__Neon",
-      "mcp__Neon__*"
+      "mcp__Neon__*",
+      "mcp__GCP_SQL__clone_instance",
+      "mcp__GCP_SQL__create_instance",
+      "mcp__GCP_SQL__update_instance",
+      "mcp__GCP_SQL__execute_sql",
+      "mcp__GCP_SQL__execute_sql_readonly",
+      "mcp__GCP_SQL__create_user",
+      "mcp__GCP_SQL__update_user",
+      "mcp__GCP_SQL__create_backup",
+      "mcp__GCP_SQL__restore_backup",
+      "mcp__GCP_SQL__import_data",
+      "mcp__GCP_SQL__postgres_upgrade_precheck"
     ]
   }
 }
