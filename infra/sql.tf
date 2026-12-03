@@ -19,14 +19,24 @@ resource "google_sql_database_instance" "main" {
     backup_configuration {
       # 백업을 인스턴스와 같은 서울에 둔다. 비우면 가까운 멀티 리전(asia)에 저장돼 회원 데이터 사본이 한국 밖에 생긴다(#146).
       # 주문형 백업(gcloud sql backups create)도 --location 을 주지 않으면 멀티 리전이라 런북에서 지정한다.
-      location                       = var.region
-      enabled                        = true
+      location = var.region
+      enabled  = true
+      # 자동 백업 기간 시작(UTC, 4시간 창). 16:00 UTC = 01:00–05:00 KST, 회원이 적은 새벽. 비우면 Google 이 고른다(낮 12시였다).
+      # 런북의 전환·주문형 백업은 이 창이 끝난 05시 뒤에 한다(백업 작업이 겹치면 주문형 백업이 기다리거나 실패한다).
+      start_time                     = "16:00"
       point_in_time_recovery_enabled = true
       transaction_log_retention_days = 7
       # 공식 문서(Backup options)는 보관 백업 수를 로그 보관 일수보다 하나 많게 권한다. 같으면 로그가 6~7일치만 남는다.
       backup_retention_settings {
         retained_backups = 8
       }
+    }
+
+    # 유지보수(재시작이 있어 잠깐 끊긴다) 시간을 새벽으로. 요일·시는 UTC: 화 20시 = 수 05:00 KST, 백업 창 바로 뒤.
+    # 비우면 Google 이 아무 때나 한다.
+    maintenance_window {
+      day  = 2
+      hour = 20
     }
 
     # 공개 IP 만 두고 승인된 네트워크는 없다 — 인터넷에서 바로 붙을 길이 없고, 앱은 Cloud SQL 커넥터(IAM 인증 mTLS),
