@@ -1,4 +1,4 @@
-# 의존성 새 버전 PR 을 주 1회 받는다(#65). 누가 어떻게 처리하는지는 CLAUDE.md '작업 흐름'의 'Dependabot PR'.
+# 의존성 새 버전 PR 을 주 1회 받는다(#65). 누가 어떻게 처리하는지는 .claude/skills/dependabot-pr/SKILL.md.
 # 설계: docs/superpowers/specs/2026-11-21-dependabot-design.md
 #
 # CI 만 보고 넣는 PR: npm-minor-and-patch, actions. 그 밖(큰 버전, auth-db, Biome)은 세션이 확인한다.

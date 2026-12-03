@@ -17,7 +17,7 @@
 - 개선: #23 달력 키보드 이동, #24 자잘한 개선 모음, #120 남은 지적 모음(PR 리뷰에서 고치지 않은 것)
 - 사용자 결정 대기: #118 밤 숙소 장소를 지우면 앞 숙소가 이어지는 것을 그대로 둘지, #119 여행 기간 상한
 - 사용자 확인: #117 실제로 써 볼 것(실제 기기·실제 지인으로 할 확인 체크리스트)
-- Dependabot PR 이 오면 `CLAUDE.md` 'Dependabot PR' 대로 처리한다(세션이 확인할 PR 은 사용자가 새 세션에 맡긴다). 첫 실행 PR 6개는 모두 끝났다.
+- Dependabot PR 이 오면 `dependabot-pr` 스킬(`.claude/skills/dependabot-pr/SKILL.md`)대로 처리한다(세션이 확인할 PR 은 사용자가 새 세션에 맡긴다). 첫 실행 PR 6개는 모두 끝났다.
 
 ## 찾는 곳
 
@@ -137,7 +137,7 @@
 - **탭 화면(#122)**: 홈 `/`·함께 `/together`·내 여행 `/mine` 은 route group `src/app/(tabs)/` 의 레이아웃만 탭 막대를 그린다(여행·새 여행·초대 화면에는 없음). 레이아웃은 감싸는 요소 없이 돌려줘야 아래 막대의 `sticky bottom-0` 이 body(flex-col) 기준으로 붙는다. 옛 `/trips` 는 `/` 로 보낸다. 여행·멤버를 바꾸는 동작의 목록 무효화는 `revalidatePath("/", "layout")`.
 - **배포 주소 접속**: 이 세션의 네트워크 정책은 `*.vercel.app` 을 막는다(#122). 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 은 2026-12-02 에 열렸다(`/`·`/api/auth/get-session` 200, #155 배포 확인). 배포 확인은 Vercel MCP 의 배포 상태(READY)와 `get_runtime_errors` 로 한다. 통계 주소의 프로덕션 호스트만은 네트워크 시크릿(`x-stats-key`)을 넣으면 열린다(#139).
 - **마이그레이션 SQL 을 적용 전에 확인(#89)**: #139 부터는 `dev` 에 `npm run db:migrate` 로 적용해 보고 `npm run db:reset:dev` 로 되돌린다. 아래 PGlite 방법은 데이터를 바꾸는 쿼리 동작을 따로 볼 때 쓴다. Neon 커넥터는 이 저장소에서 deny 로 막혀 있다(#139). scratchpad 에 `@electric-sql/pglite`(0.2.x, Postgres 16)를 깔고 `drizzle/*.sql` 을 journal 순서로(`--> statement-breakpoint` 로 나눠) 적용한 뒤, `@/db` 만 PGlite 로 바꾼 require 훅으로 앱의 실제 쿼리 함수를 돌린다(`server-only` 는 빈 모듈로). #122 에서 쓴 더 짧은 방법: `npm install --no-save @electric-sql/pglite` 후 scratchpad 의 tsconfig `paths` 로 `@/db` → PGlite db 파일, `@/*` → `src/*` 를 잇고 `TSX_TSCONFIG_PATH=<그 tsconfig> node --conditions=react-server --import tsx run.mts`(`react-server` 조건이면 `server-only` 가 빈 모듈). 하네스 파일은 `.mts`(top-level await), PGlite 인스턴스는 `globalThis` 로 하나만 만든다(경로 별칭으로 모듈이 두 번 불릴 수 있음). #141 에서 쓴 방법: scratchpad(`/tmp`)에 두면 `drizzle-orm` 등 `node_modules` 를 못 찾으니 저장소 안 git 무시 폴더(`.superpowers/…`)에 두고, tsconfig `paths` 대신 `module.registerHooks` 동기 훅으로 `@/db` → PGlite 파일, `@/*` → `src/*` 를 잇는다. `node --conditions=react-server --import tsx --import ./register.mjs run.mts` 순서여야 내 훅이 먼저 돈다(뒤에 등록한 훅이 먼저; 반대면 tsx 가 프로젝트 tsconfig 로 `@/db` 를 실제 Neon 파일로 푼다). "Cannot find package '@/db'" 는 별칭 문제가 아니라 아직 없는 `@/db/queries/<새 파일>` 일 수 있다. 데이터를 바꾸는 CTE·FK cascade·부분 색인 `ON CONFLICT` 동작을 적용 전에 볼 수 있다.
-- **롤백 금지선**(`CLAUDE.md` '마이그레이션 PR'): 아래 배포보다 이전 배포로 Instant Rollback 하지 않고, 고친 코드를 새로 배포한다.
+- **롤백 금지선**(`.claude/rules/migrations.md`): 아래 배포보다 이전 배포로 Instant Rollback 하지 않고, 고친 코드를 새로 배포한다.
   - 마이그레이션 0008(#89, 머지 커밋 `7ff21c0`): 옛 코드가 `budget_items.owner_user_id` 를 몰라 남의 내 돈 지출이 모두에게 보인다.
 - **머지된 작업 브랜치 다시 쓰기**: auto 모드에서 `--force-with-lease` push 가 막힐 수 있다(#97). 그때는 새 main 위 커밋에 옛 원격 브랜치를 merge 해 일반 push 한다(squash 로 이미 들어간 내용이라 PR diff 는 새 변경만).
 - **나라·지명(#100)**: 지명 표를 다시 만들려면 `cities15000.zip` 을 받아(`download.geonames.org`, 이 환경의 허용 호스트에 있음) `node scripts/build-place-names.mjs <txt>` 뒤 `npx biome format --write src/lib/place-names.ts`. 한 글자 이름·흔한 낱말("나라")은 스크립트가 버리고, GeoNames 에 없는 여행지·흔한 나라 이름(호주·터키·한국)은 스크립트의 `EXTRA` 에 더한다. 출처 표기는 나라 칸 아래.
@@ -151,7 +151,7 @@
   - Google 단위는 ISO·행안부를 그대로 따르지 않는다(2026-12-01: 전북은 "전북특별자치도", 광주·전남 통합과 영종구는 아직 반영 안 됨, 군위는 Geocoding 이 경상북도). 이름은 표가 정하고 구조는 Google 을 따른다.
   - 마이그레이션 전 화면 확인: 운영 DB 에 새 칸이 없으면 로그인한 화면을 띄울 수 없어 '#97 DB 없이 화면 확인' 방식으로 실제 `fetchRegionIds` 결과를 임시 라우트에 그려 봤다.
 - **프로덕션 접근·개발 브랜치(#139)**:
-  - 세션 DB 는 `dev`(구조만 복사). 구조만 복사한 브랜치에는 적용 기록(`drizzle.__drizzle_migrations`)이 없어 `db:migrate` 가 0000 부터 다시 돌다 실패한다 → `npm run db:reset:dev`. 브랜치를 만들면 프로덕션 비밀번호가 복사되니 `neondb_owner` 비밀번호를 재설정한다(`CLAUDE.md` '환경').
+  - 세션 DB 는 `dev`(구조만 복사). 구조만 복사한 브랜치에는 적용 기록(`drizzle.__drizzle_migrations`)이 없어 `db:migrate` 가 0000 부터 다시 돌다 실패한다 → `npm run db:reset:dev`. 브랜치를 만들면 프로덕션 비밀번호가 복사되니 `neondb_owner` 비밀번호를 재설정한다.
   - 이 세션의 프록시는 WebSocket upgrade 를 통과시키지 않는다(HTTP 는 됨). 그래서 `drizzle-kit migrate`·`neon-serverless` Pool/Client 는 세션에서 안 되고, `scripts/migrate.mjs` 는 Neon HTTP 트랜잭션 하나(첫 문장 `pg_advisory_xact_lock`)로 적용한다. 마이그레이션 SQL 은 문장마다 `--> statement-breakpoint` 로 나뉘어 있어야 한다(HTTP 는 한 쿼리에 문장 하나).
   - 프로덕션 마이그레이션 적용 확인은 Vercel 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 배포 모드는 호스트 대신 "프로덕션" 만 찍는다.
   - 통계: `curl -s https://trip-planner-beta-pink.vercel.app/api/internal/stats`(열쇠는 이 호스트의 네트워크 시크릿 `x-stats-key`. 세션에서는 늘 붙어 열쇠 없는 경우를 시험할 수 없다). 값은 한국 시간 그날 0시 이전에 생긴 행 기준이고 날짜마다 한 번 계산해 둔다(`'use cache: remote'`). 오늘 생긴 것은 내일 보인다. remote 캐시는 배포마다 비워져 그날 다시 계산되며, 그때 그날 지우거나 고친 행(여행 지우기, 나라·분류 바꾸기, 만료 세션 정리)은 반영될 수 있다. 활동한 사람은 0시 전에 만든 세션이 그 기간에 쓰인 사람 수다(Better Auth 가 `session.updated_at` 을 하루에 한 번 늘림). 오래 쉬던 사람이 그날 돌아오면 다시 계산할 때 반영될 수 있고, 로그아웃·만료로 지워진 세션은 빠진다.
