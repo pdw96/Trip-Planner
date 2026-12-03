@@ -126,6 +126,8 @@ GCP 자원을 만드는 방법:
 
 **운영자가 DB 에 들어가는 길은 하나**: GCP 콘솔의 Cloud SQL Studio(또는 같은 IAM 사용자로 Cloud SQL Auth Proxy + psql). 운영자 Google 계정을 **IAM 데이터베이스 사용자**로 만들고, 비밀번호 사용자(앱·소유자)의 비밀번호는 운영자도 쓰지 않는다(Studio 로그인은 IAM 으로).
 
+- 구현 때 바꿈(2026-12-03, 사용자 결정): **Auth Proxy + psql 만** 쓰고 Studio 는 쓰지 않는다. 첫 적용에서 Studio 로그인 기록(`cloudsql.instances.login`)에 `requestMetadata.callerIp` 가 없어 접속지를 남기지 못했다. 규칙과 점검은 `docs/access-log-review.md`.
+
 - 운영자 IAM DB 사용자에게는 데이터 조회·수정에 필요한 권한(`public` 스키마의 읽기·쓰기)만 주고 `cloudsqlsuperuser` 에는 넣지 않는다. 그래서 자기 `pgaudit.log` 를 끄려면 기본 사용자(`postgres`)가 필요하다(설계자 판단).
 - 기본 사용자 `postgres` 의 비밀번호는 만들 때 무작위로 정하고 어디에도 저장하지 않는다. 다시 쓰려면 비밀번호를 재설정해야 하고, 재설정은 Admin Activity 로그에 남아 점검에서 본다.
 
@@ -137,7 +139,7 @@ GCP 자원을 만드는 방법:
 |---|---|
 | 식별자 | pgAudit 줄의 DB 사용자(= 운영자 Google 이메일), Cloud Audit Logs 의 `principalEmail` |
 | 접속일시 | 로그 항목 시각 |
-| 접속지 정보 | Cloud Audit Logs 의 `callerIp`(Studio·Admin API 호출, IAM 로그인). pgAudit 줄의 클라이언트 주소는 Studio 경유면 Google 내부 주소일 수 있다 |
+| 접속지 정보 | Cloud Audit Logs 의 `callerIp`(Admin API 호출, IAM 로그인). pgAudit 줄의 클라이언트 주소는 Studio 경유면 Google 내부 주소일 수 있다. → Studio 로그인에는 `callerIp` 가 없었다(2026-12-03). Auth Proxy 접속의 `postgres.log` `host=`·로그인 `callerIp` 를 전환 날 확인한다(런북 11단계) |
 | 처리한 정보주체 정보 | pgAudit 의 SQL 문(값 제외라 `WHERE id = $1` 형이면 대상이 안 보일 수 있다 — Studio 에서 직접 친 리터럴은 문장에 남는다. 부족하면 §8-4) |
 | 수행업무 | pgAudit 의 문장 종류(READ/WRITE/DDL)와 문장, 로그인·로그아웃 |
 
@@ -150,7 +152,7 @@ GCP 자원을 만드는 방법:
 - 비용: 사람 사용자만 기록하므로 양이 매우 적다. Cloud Logging 무료 범위 안으로 본다(빌더 확인).
 
 **점검**(제8조②): 기준을 `docs/access-log-review.md`(새 문서)에 적는다 — 주기(매월 1회 + 운영자가 DB 에 들어간 직후), 방법(로그 탐색기 저장 쿼리로 수동 점검), 점검 기준(안내서 비정상 행위 예시: 운영자 외 계정, 업무시간 밖, 낯선 IP, 대량 조회·다운로드·삭제), 사후조치(사유 기록, 필요하면 비밀번호·권한 교체, 유출이면 신고).
-- **pgAudit 를 거치지 않는 소유자 조작도 점검 기준에 넣는다**(사용자 결정): Cloud SQL 내보내기·가져오기·복제·백업 복원, 사용자 생성·비밀번호 재설정, 플래그 변경(pgAudit·로그), 서비스 계정 키 생성·가장(impersonation), IAM 정책 변경, 로그 싱크·제외 필터·버킷 변경. lien 해제·프로젝트 삭제 요청도 넣는다. 모두 Admin Activity 감사 로그(`_Required` 400일, 끌 수 없음)에 남는다. 서비스 계정 가장처럼 Data Access 에만 남는 것은 빌더가 확인해 필요한 Data Access 로그(IAM)를 켠다. 점검 결과는 같은 문서에 날짜·결과 한 줄씩(내용 없이). 1인 운영이라 "별도 부서 점검"은 할 수 없음을 적는다.
+- **pgAudit 를 거치지 않는 소유자 조작도 점검 기준에 넣는다**(사용자 결정): Cloud SQL 내보내기·가져오기·복제·백업 복원, 사용자 생성·비밀번호 재설정, 플래그 변경(pgAudit·로그), 서비스 계정 키 생성·가장(impersonation), IAM 정책 변경, 로그 싱크·제외 필터·버킷 변경. lien 해제·프로젝트 삭제 요청도 넣는다. 모두 Admin Activity 감사 로그(`_Required` 400일, 끌 수 없음)에 남는다. → 확인(2026-12-03): Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required` 에 보이지 않았다. 접속기록 버킷의 Data Access 쪽을 전환 날 본다(`docs/access-log-review.md` '알려진 빈틈'). 서비스 계정 가장처럼 Data Access 에만 남는 것은 빌더가 확인해 필요한 Data Access 로그(IAM)를 켠다. 점검 결과는 같은 문서에 날짜·결과 한 줄씩(내용 없이). 1인 운영이라 "별도 부서 점검"은 할 수 없음을 적는다.
 
 ### 5.7 이전 절차 (운영자 콘솔 작업 위주)
 
@@ -184,6 +186,7 @@ GCP 자원을 만드는 방법:
 
 - 위치: `infra/`(새 폴더). **위험 경로에 `infra/**` 를 더한다** — `.github/scripts/human-gate.mjs` 를 고치는 일이라 그 PR 자체도 `human-approved` 가 필요하다.
 - 범위: GCP 프로젝트 안의 자원 — Cloud SQL 인스턴스(플래그·백업·IAM 인증), IAM DB 사용자(운영자·앱 서비스 계정), 서비스 계정과 Workload Identity 풀·공급자(Vercel 프로덕션만), Data Access 감사 로그 설정, 로그 버킷(400일·잠금)·싱크, 프로젝트 lien, 예산 알림, MCP 쓰기 도구 거부 정책, 읽기 전용 신원의 IAM 바인딩(§5.11). 프로젝트·결제 계정 연결과 상태 버킷은 처음 한 번 운영자가 만든다(Terraform 이 자기 상태 버킷을 만들 수는 없음).
+- **GCP 프로젝트는 둘**(구현 때 정함, 2026-12-03 사용자와 확인): 지도 API·앱 Google 로그인이 있는 기존 프로젝트와 별도로 DB 프로젝트를 만들었다. 결제 계정은 하나. 이유: ① OAuth 동의 화면은 프로젝트당 하나라, 앱 Google 로그인(프로덕션 게시)과 세션 커넥터(테스트 상태, 읽기 전용 계정만)를 함께 둘 수 없다. ② 잠근 접속기록 버킷과 lien 이 지도 API 프로젝트를 묶지 않게. ③ 세션 신원의 권한과 접속기록 범위를 DB 로 한정. ④ 브라우저에 드러나는 지도 키와 회원 DB 를 떼어 둠. Cloud SQL 인스턴스와 잠근 버킷은 다른 프로젝트로 옮길 수 없어 이제 합치지 않는다.
 - 범위 밖: 데이터 이전(§5.7)과 DB 안의 권한·`ALTER ROLE … SET pgaudit.log`(SQL. 운영자가 Studio 에서 실행하고 그 실행도 기록된다 — Terraform 으로 할지는 빌더가 정함), 기본 사용자 비밀번호(콘솔에서 무작위로).
 - **적용은 운영자**: Cloud Shell 에서 `terraform plan` → 출력을 세션에 붙여 줌(회원 데이터 없음) → 세션이 검토 → `terraform apply`. 세션과 CI 는 GCP 자격이 없어 적용하지 못한다.
 - **공개 저장소**: 프로젝트 ID·번호, 인스턴스 이름, 운영자·읽기 전용 계정 이메일, Vercel 팀 이름처럼 프로덕션을 가리키는 값은 변수로 두고, 값 파일(`*.tfvars`)과 백엔드 설정 값은 커밋하지 않는다(`.gitignore`). 저장소에는 `*.tfvars.example`(자리표시만).

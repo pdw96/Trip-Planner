@@ -1,0 +1,89 @@
+# 접속기록 점검 기준 (#146)
+
+「개인정보의 안전성 확보조치 기준」 제8조②: 개인정보처리시스템의 접속기록이 위·변조, 도난, 분실되지 않도록 정기적으로 점검한다. 주기·방법·기준·사후조치를 여기 적는다(제4조① 단서로 내부 관리계획은 생략하지만 제8조②에는 예외가 없다). 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6.
+
+- **대상**: 프로덕션 DB(Cloud SQL 서울)에 사람이 접속한 것과, 기록을 거치지 않고 데이터에 닿을 수 있는 소유자 조작(내보내기·복원·사용자·플래그·IAM·로그 설정 등).
+- **기록이 있는 곳**: GCP 프로젝트의 로그 버킷 `access-log`(서울, 400일, 잠금 — 보관 기간을 줄이거나 지울 수 없다), Admin Activity 는 `_Required`(400일, 끌 수 없음)에도. 앱(서비스 계정)의 접속은 사람 접속이 아니라 싱크에서 뺀다.
+- **1인 운영**: 운영자가 점검 대상이자 점검자다. 안내서의 "별도 부서 점검"은 할 수 없다. 대신 세션(읽기 전용 커넥터)이 버킷 잠금·보관 기간과 Admin Activity 를 함께 본다. 세션은 접속기록 버킷의 내용(운영자가 친 SQL)은 읽지 못한다.
+- 이 파일에는 내용(SQL 문장, IP, 이메일, 회원 정보)을 적지 않는다. 저장소가 공개다.
+
+## 접속 규칙
+
+- 운영자의 DB 접속은 **Cloud SQL Auth Proxy + psql**(Cloud Shell 또는 운영자 PC)로만 한다. Cloud SQL Studio 는 쓰지 않는다(2026-12-03 사용자 결정): Studio 로그인 기록(`cloudsql.instances.login`)에는 `requestMetadata.callerIp` 가 없어 접속지를 남기지 못한다. Studio 를 써야 했으면 점검 기록에 사유를 적는다.
+- `gcloud sql connect` 는 쓰지 않는다(승인된 네트워크를 잠시 더한다).
+- 기본 사용자 `postgres` 는 쓰지 않는다(비밀번호를 아무도 모름). 쓸 일이 생기면(`cloudsqlsuperuser` 가 필요한 설정) 콘솔에서 무작위로 재설정해 쓰고, 끝나면 다시 무작위로 재설정하고, 점검 기록에 사유를 적는다.
+- 접속하면 같은 날 '접속 직후 점검'을 한 줄 남긴다(사유는 이슈 번호처럼 내용 없이).
+
+## 필수 항목 5개
+
+제2조제3호. 전환 날 실제 기록으로 칸 이름을 확인한다(런북 11단계). 확인 전에는 아래가 예정이다.
+
+| 항목 | 어디서 |
+|---|---|
+| 식별자 | IAM 로그인 `authenticationInfo.principalEmail`, pgAudit `protoPayload.request.user`(`SET ROLE` 뒤 문장은 앱 역할로 나올 수 있다 — 그때는 `request.databaseSessionId` 로 로그인 기록과 잇는다) |
+| 접속일시 | 각 항목의 `timestamp`(초 단위 이상) |
+| 접속지 | `postgres.log` 의 `connection authorized` 줄 `host=`(Auth Proxy 접속이면 클라이언트 IP 를 담는지 확인 중), IAM 로그인의 `requestMetadata.callerIp`(Studio 에는 없음) |
+| 처리한 정보주체 | pgAudit `request.statement`(값은 남지 않는다: `pgaudit.log_parameter = off`. 직접 친 리터럴은 문장에 남는다) |
+| 수행업무 | pgAudit `request.command`·`request.auditClass`(READ·WRITE·DDL 등), 로그인·로그아웃(`connection authorized`·`disconnection`) |
+
+## 주기
+
+- **매월 1회**(매월 첫 평일).
+- **운영자가 DB 에 접속한 직후**(같은 날).
+- 전환 날(런북 11단계)에 첫 점검.
+
+## 방법
+
+GCP 콘솔 → 로깅 → 로그 탐색기 → 범위 수정 → 로그 뷰 `access-log` / `_AllLogs`. 기간을 지난 점검 이후로 두고 아래 쿼리를 저장해 쓴다. 메서드 이름은 2026-12-03 의 실제 Admin Activity 로 맞췄다(`google.cloud.lien.v1.Liens.CreateLien`, `google.logging.v2.ConfigServiceV2.UpdateSink`, `cloudsql.instances.update` 등). 모르는 이름은 부분 일치(`:`)로 둔다.
+
+**Q1. 운영자 DB 접속**(pgAudit 문장, IAM 로그인, 로그인·로그아웃):
+
+```
+protoPayload.methodName=("cloudsql.instances.query" OR "cloudsql.instances.login")
+OR (logName:"cloudsql.googleapis.com%2Fpostgres.log" AND textPayload:("connection authorized" OR "disconnection"))
+```
+
+**Q2. 소유자 조작**(pgAudit 를 거치지 않고 데이터에 닿거나 기록을 바꿀 수 있는 것):
+
+```
+protoPayload.methodName:("cloudsql.instances.export" OR "cloudsql.instances.import" OR "cloudsql.instances.clone"
+  OR "cloudsql.instances.restoreBackup" OR "cloudsql.instances.update" OR "cloudsql.instances.patch"
+  OR "cloudsql.users" OR "cloudsql.backupRuns" OR "SetIamPolicy" OR "CreateServiceAccountKey"
+  OR "GenerateAccessToken" OR "ConfigServiceV2" OR "WorkloadIdentityPool")
+```
+
+**Q3. 기록 자체를 없앨 수 있는 것**(lien·프로젝트·버킷):
+
+```
+protoPayload.methodName:("DeleteLien" OR "DeleteProject" OR "DeleteBucket" OR "UpdateBucket" OR "DeleteSink" OR "UpdateSink" OR "CreateExclusion")
+```
+
+세션(읽기 전용 커넥터)이 매월 함께 보는 것: 접속기록 버킷의 `locked = true`·보관 400일(`get_bucket`), `_Required` 의 Q2·Q3 (싱크가 바뀌어 접속기록 버킷에 안 들어온 것이 있는지 대조), 인스턴스 플래그(`pgaudit.log = none`, `pgaudit.log_parameter = off`, `log_connections`·`log_disconnections` on, `cloudsql.enable_pgaudit` on)와 승인된 네트워크 없음(`get_instance`).
+
+알려진 빈틈: Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required`(Admin Activity)에 남지 않았다(2026-12-03, 세션 확인). 접속기록 버킷의 Data Access 쪽에 남는지 런북 11단계에서 본다. 남지 않으면 `postgres` 사용은 Q1 의 `connection authorized … user=postgres` 줄로만 보인다(초기 설정 뒤에는 0줄이어야 한다).
+
+## 점검 기준 (이상으로 보는 것)
+
+안내서의 비정상 행위 예시를 이 앱에 맞춘 것. 하나라도 있으면 사후조치.
+
+1. 운영자 IAM 사용자가 아닌 사람 계정의 접속(`postgres` 포함), 모르는 IAM 로그인.
+2. 접속 직후 점검 기록이 없는 접속(기억에 없는 접속).
+3. Studio 접속(로그인에 `callerIp` 없음)이나 평소와 다른 접속지.
+4. 대량 조회·내보내기: 회원 테이블 전체 조회(조건 없는 `SELECT`), `COPY … TO`, Q2 의 내보내기·복제·백업 복원.
+5. 사유 없는 수정·삭제(`UPDATE`·`DELETE`·DDL). 데이터 수정은 미리 준비한 SQL 로만 한다(`CLAUDE.md` '프로덕션 접근').
+6. Q2 의 IAM 변경·서비스 계정 키·가장(사람이 한 것), Q3 전부.
+7. 기록 공백: 접속했는데 Q1 이 0줄, 버킷 잠금·보관 기간·플래그가 위와 다름.
+
+## 사후조치
+
+- 사유가 있는 것: 점검 기록에 사유(이슈 번호 등)를 적고 끝.
+- 사유를 모르는 것: 원인을 확인한다 — 누가(계정), 무엇으로(Cloud Shell·PC·Studio), 무엇을(Q1 문장 종류). 계정이 남의 손에 있을 수 있으면 Google 계정 비밀번호 변경·세션 로그아웃, IAM 역할·Cloud SQL 사용자 회수, 필요하면 `infra/` 로 권한을 다시 적용하고 `docs/access-rights.md` 에 적는다.
+- 기록이 빠졌으면: 싱크·플래그를 `infra/` 대로 되돌리는 적용을 하고, 빠진 기간을 점검 기록에 적는다.
+- 개인정보 유출이 의심되면 개인정보 보호법 제34조(유출 등의 통지·신고)에 따라 정보주체 통지와 신고를 검토한다.
+
+## 점검 기록
+
+날짜 · 구분(월간 / 접속 직후 / 전환) · 결과(이상 없음 / 이상 N건) · 조치. 내용(문장·IP·회원)은 적지 않는다.
+
+| 날짜 | 구분 | 결과 | 조치 |
+|---|---|---|---|
