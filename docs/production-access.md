@@ -27,3 +27,4 @@
 - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. 회원 데이터가 있다.
 - Neon 개발 브랜치 `dev` 는 #146 에서 세션 안 로컬 Postgres 로 바꿨다. 이전이 끝나면 Neon 프로젝트와 함께 지운다.
 - `preview/*` 브랜치가 생기면 프로덕션 데이터 복사본이다(Neon 통합의 Preview 를 끄면 생기지 않는다, #139).
+- 비밀번호 교체: Vercel Storage → Neon DB → Settings → **Rotate Secrets** 뒤 바로 프로덕션 Redeploy(지금 배포는 옛 값을 들고 있어 그 사이 DB 에 못 붙는다).
