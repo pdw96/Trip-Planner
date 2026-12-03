@@ -141,6 +141,7 @@
   - IAM 거부 정책은 만들 수 없다: Deny Admin(`roles/iam.denyAdmin`)은 조직에만 줄 수 있고, `iam.denypolicies.create` 는 커스텀 역할에 넣을 수 없으며 Owner 에도 없다. 이 프로젝트는 조직이 없다. → `readonly_mcp_deny`·`google_iam_deny_policy` 를 지우고, `mcp.toolUser` 를 **읽기 도구 이름 허용 목록 조건**(`resource.service` + `api.getAttribute('mcp.googleapis.com/tool.name', '')`, 허용 정책에서 쓸 수 있는 속성)으로만 준다. 거부 목록보다 좁고, 새 도구는 저절로 거부된다.
   - Cloud SQL MCP 의 SQL 도구는 `execute_sql`·`execute_sql_readonly` 둘이고, 인스턴스가 `ALLOW_DATA_API` 여야 하며 `cloudsql.instances.executeSql`·`login` 이 필요하다. 읽기 전용 계정에는 둘 다 없고, 인스턴스는 `data_api_access = "DISALLOW_DATA_API"` 를 적어 둔다(비워도 같음). Cloud Logging MCP 도구 6개는 모두 읽기.
   - claude.ai 연결: Google Auth Platform 웹 클라이언트, 리디렉션 `https://claude.ai/api/mcp/auth_callback`. 외부·테스트 상태에 테스트 사용자를 읽기 전용 계정만 두면 다른 계정이 연결되지 않는 대신 갱신 토큰이 7일마다 만료된다(Google OAuth 문서).
+  - 조직으로 옮기는 안(2026-12-03 사용자 결정: 지금은 안 옮김): 운영자 gmail 이 본인 도메인 Cloud Identity 조직의 조직 관리자이고, 조직 정책(기본 보안 6개)에 이 프로젝트를 막는 것은 없다. 옮기면 Deny Admin 을 스스로 받아 거부 정책을 프로젝트 전체(운영자 포함)에 걸 수 있지만 '조직 없음'으로는 고객지원 없이 되돌릴 수 없다. 도메인 슈퍼 관리자 계정(admin.google.com)에 지금 들어가지 못한다 — 그 계정도 조직 관리자를 가질 수 있으니 옮기기 전에 복구하고 2단계 인증을 켠다.
   - Step 2 의 deny 는 이름을 미리 정해(`GCP SQL` → `mcp__GCP_SQL__*`) 같은 PR 에 넣었다. 연결 뒤 세션이 실제 도구 이름과 대조한다.
 - [ ] **Step 3:** 커넥터가 클라우드 세션에 뜨지 않으면 신원 바인딩을 Terraform 에서 빼는 PR 을 내고 "운영자가 결과를 붙여 줌"으로 간다. `docs/access-rights.md` 에 결과.
 

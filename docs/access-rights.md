@@ -59,5 +59,5 @@
 - 2026-12-03 · `infra/` 첫 적용(#168, 고침 #171·#172): Cloud SQL 인스턴스, IAM DB 사용자(운영자·앱 서비스 계정), 앱 서비스 계정 역할, Vercel Production Workload Identity, 읽기 전용 계정 역할·결제 보기, Data Access 감사 로그(cloudsql·iam), 접속기록 버킷·싱크, lien, 예산 · #146 · 사용자(Cloud Shell), 세션이 plan 요약 검토
 - 2026-12-03 · Cloud SQL 초기 설정: `postgres` 비밀번호 무작위 재설정 → DB·`public` 소유자를 앱 역할로, 운영자에 앱 역할 멤버십, 운영자 `pgaudit.log = all` → `postgres` 비밀번호 다시 무작위 재설정 · `infra/README.md` · 사용자(Cloud SQL Studio), 세션 안내. 운영자의 `RESET pgaudit.log` 거부, `SHOW pgaudit.log` = `all` 확인
 - 2026-12-03 · 접속기록 버킷 잠금(400일, 되돌릴 수 없음) · 기록이 들어오는 것과 `cloudsqladmin` 잡음이 빠진 것을 확인한 뒤 · 사용자, 세션 안내
-- 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`cloud.google.com` 를 잠시 추가했다가 같은 날 제거 · #146 Task 7 원격 MCP·IAM 공식 문서 확인 · 세션 제안, 사용자 승인(승인 카드)
+- 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`cloud.google.com` 를 잠시 추가했다가 같은 날 제거, 이어서 `docs.cloud.google.com` 을 다시 잠시 추가했다가 제거 · #146 Task 7 원격 MCP·IAM·프로젝트 조직 이전 공식 문서 확인 · 세션 제안, 사용자 승인(승인 카드)
 - 2026-12-03 · (이 PR, 운영자 적용 전) 읽기 전용 계정에 `roles/mcp.toolUser` 를 읽기 도구 이름 허용 목록 조건으로 추가, 거부 정책 변수 제거, 인스턴스 `data_api_access` 명시, `.claude/settings.json` 에 `GCP SQL` 쓰기 도구 deny · 세션용 GCP 커넥터(설계 §5.11, 거부 정책은 조직 없이 불가) · 세션 작성, 적용은 운영자
