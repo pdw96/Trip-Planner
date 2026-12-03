@@ -17,6 +17,9 @@ resource "google_sql_database_instance" "main" {
     deletion_protection_enabled = true
 
     backup_configuration {
+      # 백업을 인스턴스와 같은 서울에 둔다. 비우면 가까운 멀티 리전(asia)에 저장돼 회원 데이터 사본이 한국 밖에 생긴다(#146).
+      # 주문형 백업(gcloud sql backups create)도 --location 을 주지 않으면 멀티 리전이라 런북에서 지정한다.
+      location                       = var.region
       enabled                        = true
       point_in_time_recovery_enabled = true
       transaction_log_retention_days = 7

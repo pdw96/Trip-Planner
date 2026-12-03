@@ -10,9 +10,10 @@ Neon(싱가포르) 프로덕션 DB 를 Cloud SQL(서울)로 옮기고 앱을 그
 ## 0. 전날까지 (운영자 + 세션)
 
 1. **Vercel OIDC**: Vercel 프로젝트 → Settings → Security → "Secure Backend Access with OIDC Federation" 이 **Enabled**, Issuer Mode 가 **Team** 인지 본다(Terraform 의 Workload Identity 공급자가 `oidc.vercel.com/<팀>` 발급자만 받는다). 꺼져 있으면 전환 빌드가 Cloud SQL 에 붙지 못한다. 세션의 Vercel 도구로는 이 설정이 보이지 않는다.
-2. **Cloud SQL 백업**: 콘솔 → Cloud SQL → 인스턴스 → 백업 탭에 성공한 자동 백업이 있는지. 만든 직후의 첫 자동 백업은 `STATUS_ATTEMPT_FAILED` 였다(2026-12-03 System Event, 세션 확인). 성공한 백업이 하나도 없으면 전환하지 않고 원인을 먼저 본다(6단계의 주문형 백업이 실패해도 같다).
-3. **main 머지 멈춤**: 전환이 끝날 때까지 PR 머지를 하지 않는다. 열린 PR 의 자동 머지를 끈다. 쓰기 멈춤 중에 마이그레이션 PR 이 머지되면 읽기 전용 Neon 에 적용하려다 빌드가 실패한다.
-4. **세션**: 새 세션에 "#146 전환 진행" 을 맡긴다. 세션은 시작할 때 통계 주소 숫자를 받아 둔다.
+2. **백업 위치**: 콘솔 → Cloud SQL → 인스턴스 → 백업 탭의 설정 "위치" 가 `asia-northeast3` 인지(#146 백업 위치 PR 적용 뒤). "멀티 리전: 기본값" 이면 전환하지 않는다 — 회원 데이터 백업이 한국 밖(asia 멀티 리전)에 생긴다.
+3. **Cloud SQL 백업**: 콘솔 → Cloud SQL → 인스턴스 → 백업 탭에 성공한 자동 백업이 있는지. 2026-12-03 의 첫 자동 백업(시점 복원을 켜며 만든 것)은 콘솔에 성공으로 보였고, System Event 에는 그 시간대가 `STATUS_ATTEMPT_FAILED` 로 찍혔다. 콘솔의 백업 목록 상태로 판단한다. 성공한 백업이 하나도 없으면 전환하지 않고 원인을 먼저 본다(6단계의 주문형 백업이 실패해도 같다).
+4. **main 머지 멈춤**: 전환이 끝날 때까지 PR 머지를 하지 않는다. 열린 PR 의 자동 머지를 끈다. 쓰기 멈춤 중에 마이그레이션 PR 이 머지되면 읽기 전용 Neon 에 적용하려다 빌드가 실패한다.
+5. **세션**: 새 세션에 "#146 전환 진행" 을 맡긴다. 세션은 시작할 때 통계 주소 숫자를 받아 둔다.
 
 ## 1. 도구 준비 (Cloud Shell)
 
@@ -132,12 +133,12 @@ psql -XAtc "SELECT datcollate FROM pg_database WHERE datname = current_database(
 ## 6. 백업과 덤프 파일 지우기
 
 ```sh
-gcloud sql backups create --instance="${CONN##*:}" --description="cutover #146"
-gcloud sql backups list --instance="${CONN##*:}" --limit=3   # 방금 것이 SUCCESSFUL, 유형 ON_DEMAND
+gcloud sql backups create --instance="${CONN##*:}" --location=asia-northeast3 --description="cutover #146"
+gcloud sql backups list --instance="${CONN##*:}" --limit=3   # 방금 것이 SUCCESSFUL, 유형 ON_DEMAND, 위치 asia-northeast3
 rm -f dump.sql && unset NEON_URL
 ```
 
-백업이 실패하면 전환하지 않는다(0단계 2). **주문형 백업은 자동 백업 보관 개수(7개)에 들지 않아 지울 때까지 남는다.** 전환 뒤 자동 백업이 세 번 성공하면 콘솔 백업 탭에서 이 백업을 지우고 세션에 알린다(처리방침 #142 에 적을 '백업에 남는 기간'을 자동 백업 7일로 지키려고). `proxy.log`·`*-counts.txt` 에는 값이 없지만 끝나면 `~/cutover` 를 통째로 지운다(11단계 뒤).
+백업이 실패하면 전환하지 않는다(0단계 3). **주문형 백업은 자동 백업 보관 개수(7개)에 들지 않아 지울 때까지 남는다.** 전환 뒤 자동 백업이 세 번 성공하면 콘솔 백업 탭에서 이 백업을 지우고 세션에 알린다(처리방침 #142 에 적을 '백업에 남는 기간'을 자동 백업 7일로 지키려고). `proxy.log`·`*-counts.txt` 에는 값이 없지만 끝나면 `~/cutover` 를 통째로 지운다(11단계 뒤).
 
 ## 7. Vercel 전환
 
@@ -161,7 +162,7 @@ rm -f dump.sql && unset NEON_URL
 
 ## 8. 확인 (세션 + 운영자)
 
-- 세션: 새 배포 READY, `get_runtime_errors` 에 DB 연결 오류 없음, 통계 주소 숫자가 0단계 4 와 같음(`totals` 등. 그날 다시 계산되는 칸은 세션이 구분한다), 커넥터로 인스턴스 상태·플래그.
+- 세션: 새 배포 READY, `get_runtime_errors` 에 DB 연결 오류 없음, 통계 주소 숫자가 0단계 5 와 같음(`totals` 등. 그날 다시 계산되는 칸은 세션이 구분한다), 커넥터로 인스턴스 상태·플래그.
 - 운영자(실제 앱, 프로덕션 주소): 로그아웃 → Google 로그인(쓰기: 세션 생성) → 여행 하나 열기 → 장소나 메모 하나 고쳤다 되돌리기.
 - 둘 다 되면 전환 끝. 세션에 "앱 확인 끝". Neon 은 읽기 전용 그대로 둔다(되돌리기 창 동안 쓰기가 그쪽으로 새지 않게. Task 9 에서 지운다).
 
