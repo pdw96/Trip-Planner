@@ -74,10 +74,12 @@
 
 ## 기록이 들어오는지 확인한 뒤 잠그기 (운영자)
 
-1. 시험 두 가지:
-   - 운영자 IAM 사용자로 Studio 에서 `SELECT count(*) FROM pg_tables;`
-   - Cloud Shell: `gcloud auth print-access-token --impersonate-service-account=<출력 gcp_service_account_email>` (서비스 계정 가장 시험 — 운영자에게 Token Creator 가 없으면 거부돼도 거부 기록이 남는지 본다)
-2. 로그 탐색기 → 범위를 `access-log` 버킷으로 → 둘 다 보이는지. 세션에는 **칸 이름만**(식별자·시각·IP·문장·종류가 어느 칸인지) 알려 준다.
+1. 시험: 운영자 IAM 사용자로 Studio 에서 `SELECT count(*) FROM pg_tables;`
+2. 로그 탐색기(로깅 → 로그 스토리지 → `access-log` → 로그 보기) → 세 가지가 보이는지. 세션에는 **칸 이름만**(식별자·시각·IP·문장·종류가 어느 칸인지) 알려 준다.
+   - `"pg_tables"`: pgAudit 기록(`cloudsql.instances.query`, `protoPayload.request.user`·`statement`·`command`·`auditClass`).
+   - `protoPayload.methodName="cloudsql.instances.login"`: IAM 로그인. pgAudit 와 `request.databaseSessionId` 로 이어진다.
+   - `textPayload:"connection authorized" OR textPayload:"disconnection"`: 로그인·로그아웃. `cloudsqladmin`(Google 상태 점검, 30초마다)은 싱크에서 뺀다.
+   - 첫 적용(2026-12-03)에서 본 것: 위 셋은 들어오고, Studio 로그인 기록에는 `requestMetadata.callerIp` 가 없다(접속지는 계획 Task 8 에서 정한다). 권한이 없어 **거부된** 서비스 계정 가장(`print-access-token --impersonate-service-account`)은 프로젝트 어디에도 감사 기록이 생기지 않는다. 성공한 가장은 먼저 Token Creator 를 주는 IAM 변경(Admin Activity)이 필요해 그쪽이 버킷에 남는다.
 3. `terraform.tfvars` 에 `log_bucket_locked = true` → `terraform apply`. **잠금은 되돌릴 수 없다.**
 
 ## 지키는 것
