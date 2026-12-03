@@ -4,6 +4,9 @@ paths:
   - "src/app/**/actions.ts"
   - "src/app/**/*-actions.ts"
   - "src/app/**/trip-lists.ts"
+  - "src/app/**/route.ts"
+  - "src/app/trips/day-route-loader.ts"
+  - "src/app/trips/**/budget-data.ts"
 ---
 
 # 쿼리와 Server Action
@@ -29,4 +32,4 @@ const { listTrips } = await import("@/db/queries/trips");
 console.log(await listTrips("e2e-test-nobody")); process.exit(0);'
 ```
 
-(`react-server` 조건이라 `server-only` 가 빈 모듈, `@/` 는 tsx 가 tsconfig 로 푼다. 2026-12-03 확인). 시험 행은 `browser-check` 스킬의 테스트 계정 방식으로 넣고 지운다. 다 보면 `npm run db:reset:dev`. 예전의 PGlite 하네스는 쓰지 않는다.
+(`react-server` 조건이라 `server-only` 가 빈 모듈, `@/` 는 tsx 가 tsconfig 로 푼다. 2026-12-03 확인). 시험 행은 `browser-check` 스킬의 테스트 계정 방식으로 넣고 지운다. 다 보면 `npm run db:reset:dev`. 코드 주석의 "PGlite 로 확인" 은 로컬 DB 가 없던 때의 방법이다. `tsx` 는 package.json 에 없는 전이 의존성(drizzle-kit 아래)이라 사라지면 이 방법이 깨진다.

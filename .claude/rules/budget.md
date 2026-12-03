@@ -6,6 +6,9 @@ paths:
   - "src/app/trips/budget-actions.ts"
   - "src/app/trips/**/budget-*"
   - "src/app/trips/**/money-fields.tsx"
+  - "src/app/trips/schedule-actions.ts"
+  - "src/app/trips/**/schedule-item-form.tsx"
+  - "src/db/queries/schedule-items.ts"
 ---
 
 # 예산·지출(#14)
@@ -15,7 +18,7 @@ paths:
 - 금액은 통화 최소 단위 정수(`bigint`, 10^12 미만), 환율은 `numeric(20,10)` "현지 1 = 예산 몇". 돈 계산은 `src/lib/budget.ts` 하나(환율 곱은 BigInt, 행마다 반올림). 통화 목록·자릿수·100 단위 표시(엔·동·루피아)도 거기. tsconfig 대상이 ES2017 이라 BigInt 글자(`10n`) 대신 `BigInt(10)`.
 - 예상은 그 여행의 예정 환율, 실제는 행에 저장한 결제일 환율로 바꾼다. 환율 결정은 `decideRate` 하나. 받기 실패는 예정 환율(`planned`)로 저장하고 다시 저장할 때 다시 받는다. 환율은 `api.frankfurter.dev`(클라우드 환경 허용 호스트).
 - 실제 지출은 완료된 일정에만 있다. 서버는 실제가 있는 일정의 일반 완료 풀기와 미완료 일정의 실제 쓰기를 거절한다. 일정 고치기 양식의 실제 칸은 양식이 보낸 표시(`actualShown=1`) **와** 지금 DB 상태(완료 또는 실제 있음)가 모두 맞을 때만 읽는다(낡은 양식이 실제를 지우거나 되살림).
-- 통화 바꾸기 규칙(설계 §5.2)은 `upsertTripBudget` 한 문 안에서 확인한다.
+- 통화 바꾸기 규칙(설계 §5.2)은 `upsertTripBudget` 한 문 안에서 확인한다. 설정 저장과 금액 쓰기가 동시에 일어나는 경쟁은 막지 못한다(#120).
 - 카드 양식은 저장 동작 안에서 닫는다(`budget-forms.tsx` 의 `closingOnSave`). 저장으로 카드 모양이 바뀌면 양식이 새 자리에서 다시 그려져 effect 로는 닫히지 않는다.
 - 지도 첫 탭은 여행 중이면 "오늘"이다. 예산이 없으면 N일차 탭에는 카드가 없어 [전체] 를 눌러야 "예산 정하기" 가 보인다.
 - 제어 `<select>` 는 검증 오류 뒤 React 양식 reset 으로 첫 항목으로 돌아갈 수 있다(`.claude/rules/ui.md`). 예산 설정 양식은 확인 안 함(#120).

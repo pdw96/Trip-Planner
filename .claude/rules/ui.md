@@ -5,6 +5,7 @@ paths:
   - "src/app/ui/**"
   - "src/lib/day-line.ts"
   - "src/lib/sheet-drag.ts"
+  - "src/app/**/sheet-dialog.ts"
 ---
 
 # 화면 코드

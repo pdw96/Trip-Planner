@@ -22,14 +22,14 @@
 
 - 끝난 이슈의 내용·이유: 그 이슈를 닫은 PR 본문(`git log` 의 `(#PR)`). 고치지 않은 지적은 PR 본문 "남은 지적"과 #120.
 - 설계: `docs/superpowers/specs/`, 구현 계획: `docs/superpowers/plans/`, 운영 절차: `docs/runbooks/`, 프로덕션 접근과 막는 장치: `docs/production-access.md`.
-- 경로 규칙(`.claude/rules/`): `migrations`(스키마·마이그레이션), `queries`(쿼리·Server Action 권한 조건), `budget`(돈·환율), `ui`(화면 코드), `maps`(지도·장소·동선·외부 API), `github-and-deps`(워크플로·의존성·tsconfig·Biome). 스킬: `browser-check`(로그인한 화면 확인), `dependabot-pr`.
+- 경로 규칙(`.claude/rules/`): `migrations`(스키마·마이그레이션), `logging`(로그 거르개), `queries`(쿼리·Server Action 권한 조건), `budget`(돈·환율), `ui`(화면 코드), `maps`(지도·장소·동선·외부 API), `github-and-deps`(워크플로·의존성·tsconfig·Biome). 스킬: `browser-check`(로그인한 화면 확인), `dependabot-pr`.
 
 ## 알아 둘 것
 
 - **롤백 금지선**(`.claude/rules/migrations.md`): 아래 배포보다 이전 배포로 Instant Rollback 하지 않고, 고친 코드를 새로 배포한다.
   - 마이그레이션 0008(#89, 머지 커밋 `7ff21c0`): 옛 코드가 `budget_items.owner_user_id` 를 몰라 남의 내 돈 지출이 모두에게 보인다.
 - **Dependabot ignore**: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
-- **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다).
+- **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다). 초대 비밀값이 잠깐 남는 곳(요청 로그, 로그인 중 Better Auth `verification` 행 최대 10분, 옛 `/invite/<토큰>` 링크의 경로)은 공유 설계 §5.3 의 6 과 `/invite#<토큰>` 변경(#149) — #142 에 적을 때 지금 코드로 다시 본다.
 - **배포**:
   - Vercel 무료 한도는 계정 전체(다른 프로젝트 포함) 하루 배포 100회. 걸리면 실패로 뜨고 24시간 뒤 풀린다. `vercel.json` 이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 그래서 PR 에는 미리보기가 없고 `next build` 는 CI `check` 가 확인한다.
   - 프리뷰는 DB 접속 정보를 받지 않는다. 모듈 최상위에서 환경 변수를 요구하면 프리뷰 빌드가 멈추니, `src/db/index.ts` 처럼 첫 사용 때 확인한다(`src/lib/lazy-proxy.ts`). 로컬 재현: `env -u DATABASE_URL VERCEL_ENV=preview npx next build`. Vercel 의 `ignoreCommand` 환경에는 `origin` 리모트가 없다(#153).
