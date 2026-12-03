@@ -64,3 +64,4 @@
 - 2026-12-03 · `infra/` 적용(#174): 읽기 전용 계정에 `roles/mcp.toolUser`(읽기 도구 이름 허용 목록 조건), 인스턴스 `data_api_access` 명시 · #146 Task 7 · 사용자(Cloud Shell). 세션이 커넥터로 Admin Activity 의 `SetIamPolicy`(조건 포함)를 확인
 - 2026-12-03 · DB 프로젝트에 Google Auth Platform 동의 화면(외부·테스트, 테스트 사용자 = 읽기 전용 계정)과 OAuth 웹 클라이언트(AI 에이전트용 표시) 생성, claude.ai 사용자 지정 커넥터 `GCP SQL`·`GCP Logging` 을 읽기 전용 계정으로 연결, claude.ai 에서 `GCP SQL` 쓰기·SQL 도구 차단 · 세션용 읽기 전용 커넥터(설계 §5.11) · 사용자, 세션 안내·확인
 - 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`support.google.com` 를 잠시 추가했다가 같은 날 제거 · OAuth 클라이언트 'AI 에이전트용' 설정 공식 도움말 확인 · 사용자 요청, 세션이 추가·제거(승인 카드)
+- 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com` 을 잠시 추가했다가 같은 날 제거 · #146 시점 복원(PITR) 트랜잭션 로그 저장 위치 공식 문서 확인 · 사용자 요청, 세션이 추가·제거(승인 카드)
