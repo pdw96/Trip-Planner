@@ -54,13 +54,12 @@ Neon 콘솔 → 프로젝트 → Connect → 브랜치 `main`, **Connection pool
 
 ```sh
 read -rs NEON_URL   # 붙여 넣고 Enter. 화면에 안 보인다.
-FREEZE_AT=$(psql "$NEON_URL" -XAtc 'SELECT now()')
 psql "$NEON_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 SELECT format('ALTER DATABASE %I SET default_transaction_read_only = on', current_database()) \gexec
--- 이미 열린 연결(앱의 풀)은 옛 설정이라 끊는다. 새 연결은 읽기 전용으로 열린다.
-SELECT count(pg_terminate_backend(pid)) AS terminated FROM pg_stat_activity
-WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid();
 SQL
+# 이 시각 뒤에 열린 연결은 모두 읽기 전용이다. 그 전에 열린 연결(앱의 풀)은 옛 설정이라 끊는다.
+FREEZE_AT=$(psql "$NEON_URL" -XAtc 'SELECT now()')
+psql "$NEON_URL" -XAtc "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid() AND backend_start < '$FREEZE_AT'"
 ```
 
 확인 두 가지:
@@ -68,8 +67,9 @@ SQL
 ```sh
 psql "$NEON_URL" -X -c 'CREATE TEMP TABLE ro_check ()'
 # → ERROR: cannot execute CREATE TABLE in a read-only transaction 이 나와야 한다
-psql "$NEON_URL" -XAtc "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = current_user AND pid <> pg_backend_pid() AND backend_start < '$FREEZE_AT'"
-# → 0 (멈춤 전에 열린 연결이 남지 않음)
+psql "$NEON_URL" -XAtc "SELECT usename = current_user AS same_role, count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < '$FREEZE_AT' GROUP BY 1"
+# → 아무 줄도 없어야 한다(멈춤 전에 열린 연결이 역할과 상관없이 남지 않음).
+#   f 줄이 있으면 앱이 다른 역할로 붙어 있을 수 있다 — 멈추고 세션에 숫자를 알린다.
 ```
 
 세션에 "멈춤 끝" 을 알린다. 지금부터 앱의 저장·로그인은 실패하고 읽기는 된다.
@@ -108,7 +108,7 @@ echo "복원 종료 코드 $?"              # → 0. 아니면 한 트랜잭션�
 # ANALYZE 는 통계를 새로 만든다. 시스템 표의 "permission denied to analyze" 경고는 숨긴다(앱 역할이 소유자가 아니라 건너뜀).
 ```
 
-로컬 Postgres 16 에서 같은 명령(앱 역할이 DB·`public` 소유자, 운영자가 앱 역할 멤버이고 슈퍼유저 아님)으로 미리 해 봤다(2026-12-03 세션): 모든 테이블·색인·시퀀스와 두 스키마가 앱 역할 소유, 행 수 같음. 9단계 3의 비우기도 같은 방식으로 확인했다(`public` 이 앱 역할 소유로 다시 생김).
+로컬 Postgres 16 에서 같은 명령(앱 역할이 DB·`public` 소유자, 운영자가 앱 역할 멤버이고 슈퍼유저 아님)으로 미리 해 봤다(2026-12-03 세션): 모든 테이블·색인·시퀀스와 두 스키마가 앱 역할 소유, 행 수 같음. 9단계 3의 비우기도 확인했다: `public` 에 슈퍼유저 소유 함수(pgaudit 대신)를 두고 비우면 테이블·시퀀스 0, 함수는 남음, 다시 복원 성공. 2단계의 멈춤·확인 명령도 같은 날 로컬에서 돌려 봤다.
 
 ## 5. 확인 (Cloud SQL)
 
@@ -133,11 +133,11 @@ psql -XAtc "SELECT datcollate FROM pg_database WHERE datname = current_database(
 
 ```sh
 gcloud sql backups create --instance="${CONN##*:}" --description="cutover #146"
-gcloud sql backups list --instance="${CONN##*:}" --limit=3   # 방금 것이 SUCCESSFUL
+gcloud sql backups list --instance="${CONN##*:}" --limit=3   # 방금 것이 SUCCESSFUL, 유형 ON_DEMAND
 rm -f dump.sql && unset NEON_URL
 ```
 
-백업이 실패하면 전환하지 않는다(0단계 2). `proxy.log`·`*-counts.txt` 에는 값이 없지만 끝나면 `~/cutover` 를 통째로 지운다(11단계 뒤).
+백업이 실패하면 전환하지 않는다(0단계 2). **주문형 백업은 자동 백업 보관 개수(7개)에 들지 않아 지울 때까지 남는다.** 전환 뒤 자동 백업이 세 번 성공하면 콘솔 백업 탭에서 이 백업을 지우고 세션에 알린다(처리방침 #142 에 적을 '백업에 남는 기간'을 자동 백업 7일로 지키려고). `proxy.log`·`*-counts.txt` 에는 값이 없지만 끝나면 `~/cutover` 를 통째로 지운다(11단계 뒤).
 
 ## 7. Vercel 전환
 
@@ -169,7 +169,7 @@ rm -f dump.sql && unset NEON_URL
 
 전환 뒤 Cloud SQL 에 들어간 쓰기는 잃는다. 그래서 짧게만 쓴다. 그 뒤로는 Cloud SQL 에서 고친다.
 
-1. **앱**: 급하면 Vercel → Deployments → 전환 전 Production 배포 → **Instant Rollback**(그 배포는 Neon 설정으로 빌드돼 있다). 이어서 환경 변수 `DB_CONNECTION` 을 지운다(남겨 두면 다음 main 배포가 다시 Cloud SQL 로 간다). 빌드가 실패해 전환되지 않은 경우는 `DB_CONNECTION` 만 지운다.
+1. **앱**: 급하면 Vercel → Deployments → 전환 전 Production 배포 → **Instant Rollback**(그 배포는 Neon 설정으로 빌드돼 있다). 이어서 환경 변수 `DB_CONNECTION` 을 지운다(남겨 두면 다음 main 배포가 다시 Cloud SQL 로 간다). Instant Rollback 뒤에는 새 Production 배포가 저절로 프로덕션 주소에 붙지 않는다 — 고친 배포는 Deployments 에서 **Promote** 해야 나간다(세션은 READY 만 보고 끝났다고 하지 않는다). 빌드가 실패해 전환되지 않은 경우는 `DB_CONNECTION` 만 지운다.
 2. **Neon 쓰기 풀기**(읽기 전용 세션에서는 `ALTER DATABASE` 도 막혀 먼저 그 세션만 풀어야 한다):
 
    ```sh
@@ -187,10 +187,16 @@ rm -f dump.sql && unset NEON_URL
 3. **Cloud SQL 비우기**(회원 데이터를 두 곳에 두지 않는다. 다시 시도할 때도 이 상태에서 4단계부터). 4단계의 프록시·변수(`PGHOST`·`APP_ROLE` 등)가 있는 셸에서, 없으면 4단계 앞부분을 다시 한다:
 
    ```sh
-   psql -X -v ON_ERROR_STOP=1 --single-transaction -c "SET ROLE \"$APP_ROLE\"" -c 'DROP SCHEMA drizzle CASCADE' -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public'
+   psql -X -v ON_ERROR_STOP=1 --single-transaction <<SQL
+   SET ROLE "$APP_ROLE";
+   DROP SCHEMA drizzle CASCADE;
+   SELECT format('DROP TABLE IF EXISTS public.%I CASCADE', tablename) FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user \gexec
+   SQL
+   psql -XAtc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', 'drizzle') AND c.relkind IN ('r', 'S')"   # → 0
+   psql -XAtc "SELECT extname FROM pg_extension WHERE extname = 'pgaudit'"   # → pgaudit
    ```
 
-   `public` 은 앱 역할로 다시 만들어 소유자가 그대로다. 6단계 백업과 자동 백업에는 보관 기간(7일) 동안 남는다 — 지우려면 콘솔 백업 탭에서 6단계 백업을 지운다.
+   `public` 스키마는 지우지 않는다. `CREATE EXTENSION pgaudit` 이 그 함수를 `public` 에 두어, 스키마를 CASCADE 로 지우면 소유자(앱 역할)가 pgaudit 까지 지워 접속기록이 조용히 끊긴다. 그래서 앱 역할 소유 테이블만 지우고(시퀀스는 테이블과 함께 지워짐) pgaudit 이 남았는지 본다. 자동 백업에는 보관 개수(7개, 하루 1번) 동안 남고, 6단계 주문형 백업은 지울 때까지 남으니 콘솔 백업 탭에서 지운다.
 4. 세션에 알리고, 세션이 PR 댓글·`docs/access-rights.md` 에 남긴다.
 
 ## 10. 24시간 뒤: Neon 통합 해제
