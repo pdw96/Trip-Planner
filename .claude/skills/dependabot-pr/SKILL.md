@@ -1,6 +1,6 @@
 ---
 name: dependabot-pr
-description: Dependabot PR 을 맡았을 때(사용자가 "Dependabot PR #N" 을 맡기거나, Dependabot PR 의 CI 실패·ignore·올림 수정을 다룰 때) 이 저장소의 처리 절차.
+description: 'Dependabot PR 을 맡았을 때(사용자가 "Dependabot PR #N" 을 맡기거나, Dependabot PR 의 CI 실패·ignore·올림 수정을 다룰 때) 이 저장소의 처리 절차.'
 ---
 
 <!-- 주 1회 Dependabot PR 을 맡을 때만 필요한 절차라 CLAUDE.md 에서 옮겼다(2026-12-03 회고, 공식 권고: 여러 단계 절차는 스킬로). 묶음·함정은 docs/status.md '알아 둘 것' 의 'Dependabot(#65)'. -->
