@@ -55,6 +55,8 @@ export const RISKY_PREFIXES = Object.freeze([
   ".github/",
   ".claude/",
   "src/app/api/internal/",
+  // #146: GCP 자원(Cloud SQL, 접속기록 버킷·잠금, IAM, Workload Identity)을 정하는 Terraform. 운영자가 적용한다.
+  "infra/",
 ]);
 
 // 저장소 루트의 vercel.* (vercel.json·vercel.ts·vercel.js·vercel.mjs·vercel.cjs·vercel.mts 등)는 빌드 명령을 바꿀 수 있다(#139).

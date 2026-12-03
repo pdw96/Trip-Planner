@@ -1,0 +1,3 @@
+# backend.hcl 로 복사해 채운다. 커밋하지 않는다. terraform init -backend-config=backend.hcl
+bucket = "<Terraform 상태 버킷 이름>"
+prefix = "trip-planner"
