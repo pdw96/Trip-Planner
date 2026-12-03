@@ -3,6 +3,10 @@ paths:
   - "drizzle/**"
   - "src/db/schema.ts"
   - "drizzle.config.ts"
+  - "scripts/migrate.mjs"
+  - "scripts/db-reset-dev.mjs"
+  - "src/lib/db-target.ts"
+  - "src/lib/db-connect.ts"
 ---
 
 # 마이그레이션 PR

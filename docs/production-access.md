@@ -14,11 +14,11 @@
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
 | GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`_Default` 로그는 읽지 못함 |
-| GitHub(코드) | `main` ruleset, 위험 경로 `human-approved`, 앱 코드는 PR 리뷰 |
+| GitHub(코드) | `main` ruleset, 위험 경로는 사람 승인(`human-approved`), 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
 
 ## 남는 것
 
-- Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(리뷰로 다룬다, 구조로는 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
+- Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(AI 리뷰와 위험 경로 승인으로 다룬다, 사람이 앱 코드를 읽지 않고 구조로도 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
 - Vercel 읽기 전용 묶음에는 환경 변수 값을 읽는 도구(`get_project_env`)가 남아 있다. DB 접속 정보와 비밀 키는 모두 Sensitive 라 값이 돌아오지 않는다.
 
 ## Neon (프로덕션 DB, #146 전환 전까지)
