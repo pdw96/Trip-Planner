@@ -23,8 +23,9 @@ resource "google_sql_database_instance" "main" {
       enabled                        = true
       point_in_time_recovery_enabled = true
       transaction_log_retention_days = 7
+      # 공식 문서(Backup options)는 보관 백업 수를 로그 보관 일수보다 하나 많게 권한다. 같으면 로그가 6~7일치만 남는다.
       backup_retention_settings {
-        retained_backups = 7
+        retained_backups = 8
       }
     }
 
