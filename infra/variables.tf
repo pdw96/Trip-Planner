@@ -74,4 +74,8 @@ variable "budget_amount_usd" {
   type        = number
   default     = 25
   description = "크레딧 적용 전 금액 기준 예산(크레딧 $10 + 추가 상한 $15)"
+  validation {
+    condition     = var.budget_amount_usd == floor(var.budget_amount_usd) && var.budget_amount_usd > 0
+    error_message = "budget_amount_usd 는 양의 정수여야 합니다(Billing Budgets 의 units 는 정수)."
+  }
 }

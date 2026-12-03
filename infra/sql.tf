@@ -25,7 +25,8 @@ resource "google_sql_database_instance" "main" {
       }
     }
 
-    # 공개 IP 만 두고 승인된 네트워크는 없다. 앱은 Cloud SQL 커넥터(IAM 인증 mTLS)로만 붙는다.
+    # 공개 IP 만 두고 승인된 네트워크는 없다 — 인터넷에서 바로 붙을 길이 없고, 앱은 Cloud SQL 커넥터(IAM 인증 mTLS),
+    # 운영자는 Cloud SQL Studio·Auth Proxy 로만 붙는다. 승인된 네트워크를 더하는 변경은 리뷰에서 막는다(README).
     ip_configuration {
       ipv4_enabled = true
       ssl_mode     = "ENCRYPTED_ONLY"
@@ -55,6 +56,15 @@ resource "google_sql_database_instance" "main" {
     database_flags {
       name  = "log_disconnections"
       value = "on"
+    }
+    # 오류 로그에 DETAIL·HINT(값이 든 Key (email)=(…) 등)와 실패한 문장을 남기지 않는다(#149 원칙).
+    database_flags {
+      name  = "log_error_verbosity"
+      value = "terse"
+    }
+    database_flags {
+      name  = "log_min_error_statement"
+      value = "panic"
     }
   }
 

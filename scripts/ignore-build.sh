@@ -16,4 +16,4 @@ else
   [ "$base" != "$VERCEL_GIT_COMMIT_SHA" ] || exit 1
 fi
 
-git diff --quiet "$base" HEAD -- . ':!docs' ':(exclude,glob)*.md' ':!.claude' ':!.github' ':!*.test.mjs' || exit 1
+git diff --quiet "$base" HEAD -- . ':!docs' ':(exclude,glob)*.md' ':!.claude' ':!.github' ':!*.test.mjs' ':!infra' || exit 1

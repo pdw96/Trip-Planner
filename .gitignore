@@ -43,8 +43,16 @@ next-env.d.ts
 
 # terraform (#146): 프로덕션을 가리키는 값·상태는 커밋하지 않는다
 /infra/.terraform/
-/infra/*.tfvars
+*.tfvars
+*.tfvars.json
 /infra/backend.hcl
 /infra/plan.out
 *.tfstate
 *.tfstate.*
+.terraform.tfstate.lock.info
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+crash.log
+crash.*.log

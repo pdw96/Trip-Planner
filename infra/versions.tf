@@ -16,4 +16,7 @@ terraform {
 provider "google" {
   project = var.project_id
   region  = var.region
+  # Cloud Shell 의 사용자 자격으로 Billing Budgets 등 할당량 프로젝트가 필요한 API 를 부를 때 이 프로젝트를 쓴다.
+  user_project_override = true
+  billing_project       = var.project_id
 }

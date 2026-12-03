@@ -16,14 +16,19 @@
 
 ```sh
 git clone https://github.com/pdw96/Trip-Planner && cd Trip-Planner/infra
+gcloud config set project <GCP 프로젝트 ID>
+# 새 프로젝트는 Terraform 이 다른 API 를 켜기 전에 이 셋이 먼저 켜져 있어야 한다.
+gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com
 cp terraform.tfvars.example terraform.tfvars   # 값 채우기, log_bucket_locked = false
 cp backend.hcl.example backend.hcl             # 상태 버킷 이름
 terraform init -backend-config=backend.hcl
-terraform plan -out=plan.out                   # 출력 전체를 세션에 붙여 준다(회원 데이터 없음). 세션이 검토
+terraform plan -out=plan.out
+# 세션에는 plan 전체가 아니라 자원 주소와 동작만 붙여 준다(프로젝트 ID·이메일·결제 계정 같은 값이 빠지게).
+terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'
 terraform apply plan.out
 ```
 
-세션이 `plan` 에서 보는 것: 지우는 자원 0, 비밀 값 없음, 인스턴스 `edition = ENTERPRISE`·`db-f1-micro`·서울, 버킷 400일, lien, 예산 $25.
+세션이 요약에서 보는 것: `delete` 0, 만들 자원 목록이 이 폴더와 같음. 값(edition·tier·지역·보관 기간)은 코드가 정하므로 저장소의 `*.tf` 로 검토한다.
 
 ## DB 초기 설정 (운영자, Cloud SQL Studio)
 
@@ -52,6 +57,11 @@ terraform apply plan.out
    - Cloud Shell: `gcloud auth print-access-token --impersonate-service-account=<출력 gcp_service_account_email>` (서비스 계정 가장 시험 — 운영자에게 Token Creator 가 없으면 거부돼도 거부 기록이 남는지 본다)
 2. 로그 탐색기 → 범위를 `access-log` 버킷으로 → 둘 다 보이는지. 세션에는 **칸 이름만**(식별자·시각·IP·문장·종류가 어느 칸인지) 알려 준다.
 3. `terraform.tfvars` 에 `log_bucket_locked = true` → `terraform apply`. **잠금은 되돌릴 수 없다.**
+
+## 지키는 것
+
+- 인스턴스에 **승인된 네트워크를 더하지 않는다.** 공개 IP 는 있지만 승인된 네트워크가 없어 인터넷에서 바로 붙을 길이 없다(커넥터·Studio·Auth Proxy 만). 더하는 PR 은 리뷰에서 막는다.
+- 읽기 전용 신원은 인스턴스 설정, 로그 설정, Admin Activity(`_Required`) 만 읽는다. `_Default`(postgres.log·Data Access)와 접속기록 버킷은 읽지 못한다 — 오류 줄이나 운영자가 친 SQL 에 회원 값이 섞일 수 있어서다.
 
 ## 나중에 바꾸기
 

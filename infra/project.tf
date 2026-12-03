@@ -15,6 +15,8 @@ resource "google_project_service" "apis" {
     "logging.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com",
+    "serviceusage.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
@@ -26,6 +28,7 @@ resource "google_resource_manager_lien" "access_log" {
   restrictions = ["resourcemanager.projects.delete"]
   origin       = "trip-planner-access-log"
   reason       = "접속기록 400일 보관(안전성 확보조치 기준 제8조, #146)"
+  depends_on   = [google_project_service.apis]
 }
 
 # Data Access 감사 로그: pgAudit(cloudsql) 와 서비스 계정 가장(iamcredentials GenerateAccessToken).
@@ -38,6 +41,7 @@ resource "google_project_iam_audit_config" "cloudsql" {
   audit_log_config {
     log_type = "DATA_WRITE"
   }
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_audit_config" "iamcredentials" {
@@ -46,6 +50,7 @@ resource "google_project_iam_audit_config" "iamcredentials" {
   audit_log_config {
     log_type = "DATA_READ"
   }
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_billing_budget" "monthly" {
