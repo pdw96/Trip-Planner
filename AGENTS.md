@@ -14,7 +14,7 @@ Trace each changed path through its callers and tests. Write findings in Korean.
 
 - **Trip access.** In Server Actions and Route Handlers, identify the caller from the server session. Check that each read and write enforces the caller's role and that each schedule, place, or wallet ID belongs to the authorized trip.
 - **Sharing and deletion.** For invitations, departures, and account deletion, check owner and member behavior against the feature spec. Verify which records survive and which schedules and budgets remaining members can see.
-- **Migrations.** Review the schema, generated SQL, and migration journal together. Production migrates before the new build goes live. Check the old code against the new database both during deployment and after rollback once new data exists.
+- **Migrations.** Review the schema, generated SQL, and migration journal together. Production migrates before the new build goes live. Check the old code against the new database both during deployment and after rollback once new data exists. The full migration rules are in [.claude/rules/migrations.md](.claude/rules/migrations.md); read them when a PR touches `drizzle/` or `src/db/schema.ts`.
 - **Approvals and disclosure.** Check risky paths against the [human gate](.github/scripts/human-gate.mjs) and production permission changes against the [access log](docs/access-rights.md). Report exposed secrets or member data through [SECURITY.md](SECURITY.md).
 
 State which checks ran and what remains unverified. Use the Node.js version, commands, and build-only test values in the [CI workflow](.github/workflows/ci.yml).

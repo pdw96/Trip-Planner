@@ -15,7 +15,7 @@ paths:
 
 프로덕션 적용은 머지 뒤 Vercel 프로덕션 빌드(`vercel-build` → `scripts/migrate.mjs --deploy`)가 한다. 머지 = 적용이다.
 
-- 순서: PR 전에 세션이 로컬 개발 DB 에 `npm run db:migrate` 로 적용해 본다 → 사람이 SQL 을 보고 `human-approved` → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
+- 순서: PR 전에 세션이 로컬 개발 DB 에 `npm run db:migrate` 로 적용해 본다 → 사람이 PR 본문의 쉬운 말 판정(무엇이 바뀌는지, 파괴적인지, 옛 코드와 새 DB 위험)을 보고 `human-approved`(사용자는 SQL 을 읽지 않으니 판정을 SQL 없이도 알 수 있게 쓴다) → Codex 결과를 본 뒤 자동 머지(squash) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY·런타임 오류를 확인해 PR 댓글로 남긴다.
 - PR 본문에 SQL 전문과 파괴적 여부 판정을 적는다.
 - 마지막 적용보다 날짜가 이른데 적용되지 않은 마이그레이션이 있으면(두 마이그레이션 PR 이 만든 순서와 다르게 머지됨) 빌드가 멈춘다. 늦게 머지한 PR 의 마이그레이션을 지우고 `npm run db:generate` 로 다시 만든다. 그래서 마이그레이션 PR 은 하나씩 머지한다.
 - 빌드가 실패하면 옛 배포가 그대로 돈다. 마이그레이션은 적용됐는데 `next build` 가 실패하면 고칠 때까지 옛 코드 + 새 DB 다. 트랜잭션 안에서 실패한 마이그레이션은 되돌려진다.

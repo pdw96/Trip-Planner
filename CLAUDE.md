@@ -67,8 +67,8 @@
 - PR 전: `npm run lint`, `npm run typecheck`, UI 변경은 `run` 스킬과 Playwright·next-devtools MCP 로 브라우저 확인, `/code-review`. 인증·소유권 코드를 건드렸으면 `/security-review` 도.
 - PR 본문에 `Closes #N`. 위험 경로를 건드렸으면 맨 위에 "사람 확인 필요" 와 이유.
 - `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다. 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
-- 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적는다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
-- `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 마이그레이션 PR 의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
+- 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적고, 머지 뒤 프로덕션 빌드 로그의 `migrate:` 줄·READY·런타임 오류를 PR 댓글로 남긴다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
+- `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 옛 배포로 되돌리면 보안·데이터 손상이 생기는 마이그레이션을 머지하면 그 줄을 더한다. 마이그레이션 PR 의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
 - Dependabot PR 은 `dependabot-pr` 스킬(`.claude/skills/dependabot-pr/SKILL.md`)을 따른다.
 
 **리뷰 종료 기준.** 횟수가 아니라 결과로 멈춘다.
@@ -78,7 +78,7 @@
 - 막지 않는 지적은 맞으면 고친다. 고치지 않은 것은 PR 본문 "남은 지적"에 적고, 열린 '남은 지적 모음' 이슈(지금 #120, 없으면 만든다)에 PR 링크와 한 줄로 더한다.
 - Codex 지적을 고쳐 커밋을 올렸으면 막든 막지 않든 PR 에 `@codex review` 로 마지막 커밋 기준 재리뷰를 요청하고, 그 결과를 본 뒤 자동 머지를 켠다(사용자 요청, 2026-11-21). 끝낼지는 위 기준(막는 지적 0건)으로 정한다.
 
-**위험 경로.** 위험 경로를 바꾼 PR 은 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다. 기준은 `.github/scripts/human-gate.mjs` 의 `isRisky`(`RISKY_FILES`·`RISKY_PREFIXES`·루트 `vercel.*`) 하나뿐이고, 이 파일에는 목록을 옮기지 않는다. 작업 전에 그 스크립트로 PR 이 위험 경로를 건드리는지 본다. 승인 뒤 위험 경로를 다시 바꾸면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
+**위험 경로.** 위험 경로를 바꾼 PR 은 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다. 기준은 `.github/scripts/human-gate.mjs` 의 `isRisky`(`RISKY_FILES`·`RISKY_PREFIXES`·루트 `vercel.*`) 하나뿐이고, 이 파일에는 목록을 옮기지 않는다. 브랜치가 건드린 위험 경로는 `node -e 'import("./.github/scripts/human-gate.mjs").then(m=>console.log(m.riskyFiles("origin/main","HEAD",".")))'` 로 본다. 승인 뒤 위험 경로를 다시 바꾸면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
 
 **Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
