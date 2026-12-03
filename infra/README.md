@@ -92,10 +92,10 @@
 - **세션 설정**: 저장소 `.claude/settings.json` 이 `GCP SQL` 커넥터의 쓰기·SQL 실행 도구를 deny 한다(세션 안 장치). 그래서 커넥터 이름은 아래 그대로 쓴다.
 
 1. 이 PR 머지 뒤 `git pull` → 적용 4·5(`plan` 요약을 세션에 → `apply`). 예상: `update google_sql_database_instance.main`(`data_api_access` 를 적어 둠, 동작 같음), `create google_project_iam_member.readonly_mcp[0]`. `terraform.tfvars` 에 `readonly_mcp_deny` 줄이 있으면 지운다(변수를 없앴다).
-2. 콘솔 → **Google Auth Platform**(처음이면 시작하기):
+2. 콘솔 프로젝트 선택기를 **Terraform 을 적용한 DB 프로젝트**로 바꾼 뒤 → **Google Auth Platform**(처음이면 시작하기). 앱의 Google 로그인용 프로젝트(지도 API 와 같은 곳)의 동의 화면·클라이언트는 건드리지 않는다 — 바꾸면 회원 로그인 화면이 바뀌거나 막힌다:
    - 브랜딩: 앱 이름(예: `trip-planner-session`), 지원 이메일은 운영자.
    - 대상: **외부**, 게시 상태 **테스트** 그대로, 테스트 사용자에 **읽기 전용 계정만** 더한다. 테스트 상태에서는 테스트 사용자만 로그인할 수 있어 다른 계정이 연결되는 것을 줄인다(프로젝트 Owner 도 막히는지는 확인하지 않았다). 대신 갱신 토큰이 7일마다 만료돼 그때 커넥터를 다시 연결한다.
-   - 클라이언트 → 클라이언트 만들기: 유형 **웹 애플리케이션**, 승인된 리디렉션 URI `https://claude.ai/api/mcp/auth_callback`. 클라이언트 보안 비밀은 claude.ai 에만 넣는다(세션·저장소에 붙이지 않는다). 한 번만 보이니 잃으면 새로 만든다.
+   - 클라이언트 → 클라이언트 만들기: 유형 **웹 애플리케이션**, 승인된 리디렉션 URI `https://claude.ai/api/mcp/auth_callback`, **"AI 기반 에이전트에 이 클라이언트 사용" 체크**(Google 도움말 "Configure OAuth Clients for AI Agents": MCP 전용 클라이언트에 켜라고 하고, 범위·권한은 늘지 않는다). 클라이언트 보안 비밀은 claude.ai 에만 넣는다(세션·저장소에 붙이지 않는다). 한 번만 보이니 잃으면 새로 만든다.
 3. claude.ai → 설정 → 커넥터 → 사용자 지정 커넥터 추가, 두 번(같은 클라이언트 ID·보안 비밀, 고급 설정에 넣음):
 
    | 이름 | 원격 MCP 서버 URL |
@@ -104,7 +104,9 @@
    | `GCP Logging` | `https://logging.googleapis.com/mcp` |
 
    연결할 때 Google 계정 선택 화면에서 **읽기 전용 계정**을 고른다. 운영자 계정으로 연결됐으면 바로 연결을 끊는다(운영자는 Owner 라 IAM 허용 목록이 걸리지 않는다).
-4. 새 세션을 열어 "#146 Task 7 커넥터 확인" 을 맡긴다. 세션은 도구 목록을 표로 정리하고, 연결된 계정이 읽기 전용 계정인지(Admin Activity 의 호출 주체) 본 뒤 인스턴스 설정 읽기 성공, `execute_sql_readonly`·쓰기 도구 거부, `_Default`·접속기록 버킷 로그 조회 거부를 확인한다. 하나라도 데이터가 보이면 커넥터를 끊는다.
+   연결한 뒤 claude.ai 의 `GCP SQL` 도구 권한에서 쓰기·SQL 도구(`.claude/settings.json` deny 와 같은 11개)를 **차단**으로 둔다. 다른 대화·세션에서도 막힌다.
+4. 새 세션을 열어 "#146 Task 7 커넥터 확인" 을 맡긴다. 도구는 프로젝트 ID 를 인자로 받는다(저장소에는 적지 않는다 — 운영자가 세션에 알려 준다). 세션은 도구 목록을 표로 정리하고, 연결된 계정이 읽기 전용 계정인지(Admin Activity 의 호출 주체) 본 뒤 인스턴스 설정 읽기 성공, `execute_sql_readonly`·쓰기 도구 거부, `_Default`·접속기록 버킷 로그 조회 거부를 확인한다. 하나라도 데이터가 보이면 커넥터를 끊는다.
+   - 첫 확인(2026-12-03): 세션에는 `GCP SQL` 읽기 도구 4개와 `GCP Logging` 6개만 뜬다(쓰기·SQL 도구는 claude.ai 차단·settings deny 로 빠짐). `list_instances`·`get_instance`·`list_users`·`list_buckets` 성공(`dataApiAccess = DISALLOW_DATA_API`, 승인된 네트워크 없음, 읽기 전용 계정은 DB 사용자 아님). `_Default`·접속기록 버킷 뷰는 `Permission denied for all log views`, 프로젝트 단위 `data_access` 조회는 0건, `_Required` 의 Admin Activity 는 읽힘 — Owner 였다면 `_Default` 가 읽혔을 것이라 연결된 계정이 읽기 전용 계정임도 함께 확인된다. 허용 목록 조건식은 IAM 이 받아들였다(Admin Activity 의 `SetIamPolicy` 에 조건 그대로).
 
 ## 지키는 것
 

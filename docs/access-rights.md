@@ -61,3 +61,6 @@
 - 2026-12-03 · 접속기록 버킷 잠금(400일, 되돌릴 수 없음) · 기록이 들어오는 것과 `cloudsqladmin` 잡음이 빠진 것을 확인한 뒤 · 사용자, 세션 안내
 - 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`cloud.google.com` 를 잠시 추가했다가 같은 날 제거, 이어서 `docs.cloud.google.com` 을 다시 잠시 추가했다가 제거 · #146 Task 7 원격 MCP·IAM·프로젝트 조직 이전 공식 문서 확인 · 세션 제안, 사용자 승인(승인 카드)
 - 2026-12-03 · (이 PR, 운영자 적용 전) 읽기 전용 계정에 `roles/mcp.toolUser` 를 읽기 도구 이름 허용 목록 조건으로 추가, 거부 정책 변수 제거, 인스턴스 `data_api_access` 명시, `.claude/settings.json` 에 `GCP SQL` 쓰기 도구 deny · 세션용 GCP 커넥터(설계 §5.11, 거부 정책은 조직 없이 불가) · 세션 작성, 적용은 운영자
+- 2026-12-03 · `infra/` 적용(#174): 읽기 전용 계정에 `roles/mcp.toolUser`(읽기 도구 이름 허용 목록 조건), 인스턴스 `data_api_access` 명시 · #146 Task 7 · 사용자(Cloud Shell). 세션이 커넥터로 Admin Activity 의 `SetIamPolicy`(조건 포함)를 확인
+- 2026-12-03 · DB 프로젝트에 Google Auth Platform 동의 화면(외부·테스트, 테스트 사용자 = 읽기 전용 계정)과 OAuth 웹 클라이언트(AI 에이전트용 표시) 생성, claude.ai 사용자 지정 커넥터 `GCP SQL`·`GCP Logging` 을 읽기 전용 계정으로 연결, claude.ai 에서 `GCP SQL` 쓰기·SQL 도구 차단 · 세션용 읽기 전용 커넥터(설계 §5.11) · 사용자, 세션 안내·확인
+- 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`support.google.com` 를 잠시 추가했다가 같은 날 제거 · OAuth 클라이언트 'AI 에이전트용' 설정 공식 도움말 확인 · 사용자 요청, 세션이 추가·제거(승인 카드)
