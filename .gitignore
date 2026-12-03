@@ -40,3 +40,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# terraform (#146): 프로덕션을 가리키는 값·상태는 커밋하지 않는다
+/infra/.terraform/
+/infra/*.tfvars
+/infra/backend.hcl
+/infra/plan.out
+*.tfstate
+*.tfstate.*

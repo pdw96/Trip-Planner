@@ -101,6 +101,18 @@ test("isRisky: 로그 거르개는 위험, 그 시험은 아니다 (#159)", () =
   assert.equal(isRisky("src/lib/log-scrub.test.mjs"), false);
 });
 
+test("isRisky: infra/ 의 Terraform 은 위험 (#146)", () => {
+  for (const f of [
+    "infra/sql.tf",
+    "infra/README.md",
+    "infra/modules/x/main.tf",
+  ]) {
+    assert.equal(isRisky(f), true, f);
+  }
+  assert.equal(isRisky("docs/infra.md"), false);
+  assert.equal(isRisky("src/infra/x.ts"), false);
+});
+
 test("isRisky: DB 연결 모듈은 위험, 그 시험은 아니다 (#146)", () => {
   assert.equal(isRisky("src/lib/db-connect.ts"), true);
   assert.equal(isRisky("src/lib/db-connect.test.mjs"), false);
