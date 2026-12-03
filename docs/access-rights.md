@@ -2,13 +2,13 @@
 
 「개인정보의 안전성 확보조치 기준」(개인정보보호위원회고시) 제5조③: 접근 권한의 부여·변경·말소 내역을 기록하고 최소 3년간 보관한다. 이 파일과 그 git 기록이 보관 수단이다(지우거나 고쳐 쓰지 않고 줄을 더한다). 설계: `docs/superpowers/specs/2026-12-01-operator-access-design.md` §5.10.
 
-- 대상: Neon 프로덕션 브랜치 `main`, Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
+- 대상: Neon 프로덕션 브랜치 `main`, Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`), GCP 프로젝트(서울 Cloud SQL·접속기록 버킷, #146 전환 대상).
 - **접속 정보·비밀번호·열쇠 값·프로덕션 호스트 이름은 적지 않는다.** 저장소가 공개다.
 - 권한을 바꾸는 일(커넥터 허용 목록, 환경 변수, 역할·비밀번호, 통합 설정)을 하거나 안내하면 같은 PR 이나 바로 뒤의 docs PR 로 "변경 내역"에 한 줄을 더하고 "지금 권한"을 고친다. 사용자가 혼자 바꾼 것은 다음 세션이 사용자에게 듣고 적는다.
 
 ## 지금 권한
 
-2026-12-02 기준.
+2026-12-03 기준.
 
 | 주체 | 대상 | 권한 | 근거 |
 |---|---|---|---|
@@ -22,6 +22,12 @@
 | 앱 서버(Vercel Production) | Neon `main` | 소유자 역할(`DATABASE_URL`) | 앱 동작 |
 | Vercel Production 빌드 | Neon `main` | 소유자 역할(`DATABASE_URL_UNPOOLED`)로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
 | Vercel Preview 빌드 | Neon `main` | 없음(통합 연결이 Production 만) | 설계 §5.7 |
+| 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
+| 운영자 | Cloud SQL `trip_planner`(아직 회원 데이터 없음) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
+| (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
+| 앱 서비스 계정 | Cloud SQL | `cloudsql.client`·`cloudsql.instanceUser`, DB·`public` 스키마 소유자. Vercel Production OIDC(이 Vercel 프로젝트의 Production 토큰만)로만 가장 | 전환 뒤 앱 동작. 아직 Vercel 에 설정 안 함 |
+| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기. 접속기록 버킷·`_Default` 는 못 읽음 | 설계 §5.11. 커넥터는 아직 연결 안 함(#146 Task 7) |
+| Claude 세션 | GCP 프로젝트 | 없음(자격 없음) | Task 7 에서 읽기 전용 계정 커넥터로 |
 
 ## 변경 내역
 
@@ -49,3 +55,7 @@
 - 2026-12-03 · Trip-Planner 클라우드 환경: 허용 호스트에 `releases.hashicorp.com`·`registry.terraform.io` 추가, 설정 스크립트에 Terraform CLI 1.17.3 설치(SHA256 확인) 추가 · `infra/` Terraform 의 `fmt`·`validate`(#146 Task 6). 세션에는 GCP 자격이 없어 적용은 못 한다 · 세션 제안, 사용자 승인(승인 카드)
 - 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.github.com`·`github.blog` 를 잠시 추가했다가 같은 날 제거 · GitHub `pull_request_target` 기본 차단과 Actions 정책 공식 문서 확인(#168 `human-gate` startup_failure) · 사용자 요청, 세션이 추가·제거(승인 카드)
 - 2026-12-03 · 저장소 Settings → Actions → Policies 에 이벤트 정책 추가: 대상 `.github/workflows/human-gate.yml`, `pull_request_target` 허용 · GitHub 이 2026-12-02 부터 공개 저장소의 `pull_request_target` 을 기본으로 막아 위험 경로 게이트가 돌지 않았다 · 사용자. 세션이 이후 `human-gate` 통과(#168)로 확인
+- 2026-12-03 · GCP 프로젝트 생성·결제 계정(후불, Google Developer Program 크레딧) 연결, Terraform 상태 버킷(서울, 버전 관리), 세션용 읽기 전용 Google 계정(2단계 인증, GCP 프로젝트·결제 없음) 생성 · #146 Task 3 준비 · 사용자, 세션 안내
+- 2026-12-03 · `infra/` 첫 적용(#168, 고침 #171·#172): Cloud SQL 인스턴스, IAM DB 사용자(운영자·앱 서비스 계정), 앱 서비스 계정 역할, Vercel Production Workload Identity, 읽기 전용 계정 역할·결제 보기, Data Access 감사 로그(cloudsql·iam), 접속기록 버킷·싱크, lien, 예산 · #146 · 사용자(Cloud Shell), 세션이 plan 요약 검토
+- 2026-12-03 · Cloud SQL 초기 설정: `postgres` 비밀번호 무작위 재설정 → DB·`public` 소유자를 앱 역할로, 운영자에 앱 역할 멤버십, 운영자 `pgaudit.log = all` → `postgres` 비밀번호 다시 무작위 재설정 · `infra/README.md` · 사용자(Cloud SQL Studio), 세션 안내. 운영자의 `RESET pgaudit.log` 거부, `SHOW pgaudit.log` = `all` 확인
+- 2026-12-03 · 접속기록 버킷 잠금(400일, 되돌릴 수 없음) · 기록이 들어오는 것과 `cloudsqladmin` 잡음이 빠진 것을 확인한 뒤 · 사용자, 세션 안내
