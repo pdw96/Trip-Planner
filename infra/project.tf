@@ -32,6 +32,8 @@ resource "google_resource_manager_lien" "access_log" {
 }
 
 # Data Access 감사 로그: pgAudit(cloudsql) 와 서비스 계정 가장(iamcredentials GenerateAccessToken).
+# iamcredentials 는 서비스 단위로 따로 켤 수 없고 IAM API(iam.googleapis.com)로 켠다(Service Account Credentials audit logging).
+# 기록 자체의 serviceName 은 iamcredentials.googleapis.com 이라 싱크(logging.tf)는 그 이름으로 거른다.
 resource "google_project_iam_audit_config" "cloudsql" {
   project = var.project_id
   service = "cloudsql.googleapis.com"
@@ -44,9 +46,9 @@ resource "google_project_iam_audit_config" "cloudsql" {
   depends_on = [google_project_service.apis]
 }
 
-resource "google_project_iam_audit_config" "iamcredentials" {
+resource "google_project_iam_audit_config" "iam" {
   project = var.project_id
-  service = "iamcredentials.googleapis.com"
+  service = "iam.googleapis.com"
   audit_log_config {
     log_type = "DATA_READ"
   }
@@ -64,8 +66,9 @@ resource "google_billing_budget" "monthly" {
 
   amount {
     specified_amount {
-      currency_code = "USD"
-      units         = tostring(var.budget_amount_usd)
+      # Budget API 는 결제 계정 통화와 다른 currency_code 를 거부한다(지금 결제 계정은 원화).
+      currency_code = "KRW"
+      units         = tostring(var.budget_amount_krw)
     }
   }
 
