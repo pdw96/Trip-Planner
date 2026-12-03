@@ -47,3 +47,5 @@
 - 2026-12-02 · Trip-Planner 클라우드 환경 허용 호스트에 `cloud.google.com`·`docs.cloud.google.com` 를 잠시 추가했다가 같은 날 제거 · #146 비용 관문(Cloud SQL 가격, PostgreSQL 18 지원, Cloud Logging 보관 요금) 공식 문서 확인 · 세션 제안, 사용자 승인(승인 카드). 제거 뒤 허용 목록이 추가 전과 같음 확인
 - 2026-12-02 · Trip-Planner 클라우드 환경: 설정 스크립트에 로컬 Postgres 16 준비(클러스터·`trip_planner` DB·로컬 비밀번호) 추가, `DATABASE_URL` 을 Neon `dev` 에서 `127.0.0.1` 로컬 DB 로 교체 · 세션 개발 DB 를 컨테이너 안으로(#146 Task 4). 세션이 Neon 개발 브랜치에도 붙지 않게 · 세션 제안, 사용자 승인(승인 카드)
 - 2026-12-03 · Trip-Planner 클라우드 환경: 허용 호스트에 `releases.hashicorp.com`·`registry.terraform.io` 추가, 설정 스크립트에 Terraform CLI 1.17.3 설치(SHA256 확인) 추가 · `infra/` Terraform 의 `fmt`·`validate`(#146 Task 6). 세션에는 GCP 자격이 없어 적용은 못 한다 · 세션 제안, 사용자 승인(승인 카드)
+- 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.github.com`·`github.blog` 를 잠시 추가했다가 같은 날 제거 · GitHub `pull_request_target` 기본 차단과 Actions 정책 공식 문서 확인(#168 `human-gate` startup_failure) · 사용자 요청, 세션이 추가·제거(승인 카드)
+- 2026-12-03 · 저장소 Settings → Actions → Policies 에 이벤트 정책 추가: 대상 `.github/workflows/human-gate.yml`, `pull_request_target` 허용 · GitHub 이 2026-12-02 부터 공개 저장소의 `pull_request_target` 을 기본으로 막아 위험 경로 게이트가 돌지 않았다 · 사용자. 세션이 이후 `human-gate` 통과(#168)로 확인
