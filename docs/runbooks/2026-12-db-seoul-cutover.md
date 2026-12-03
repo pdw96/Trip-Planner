@@ -121,7 +121,7 @@ psql -XAtc "SELECT count(*) FROM pg_namespace WHERE nspname IN ('public', 'drizz
 psql -XAtc "SET ROLE \"$APP_ROLE\"; SELECT count(*) FROM drizzle.__drizzle_migrations"
 # 마이그레이션 기록이 저장소와 맞음 → 전환 빌드가 "migrate: 적용할 것 없음" 을 낸다
 psql -XAtc "SELECT count(*), max(created_at) FROM drizzle.__drizzle_migrations"
-jq '.entries | length, .entries[-1].when' ~/Trip-Planner/drizzle/meta/_journal.json   # → 같은 두 숫자
+jq '(.entries | length), .entries[-1].when' ~/Trip-Planner/drizzle/meta/_journal.json   # → 같은 두 숫자
 psql -XAtc "SELECT datcollate FROM pg_database WHERE datname = current_database()"
 ```
 
