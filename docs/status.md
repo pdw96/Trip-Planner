@@ -40,6 +40,7 @@
 - **도구**:
   - 법령은 법제처 MCP(`klaw_mcp`)의 `get_article` 로 받아 그 본문만 인용한다. 고시(행정규칙)는 조회되지 않으니 공식 안내서·law.go.kr 링크로 적고 사람 확인으로 넘긴다.
   - 라이브러리 문서는 Context7 계정 커넥터(`version` 에 package.json 버전). Next 는 `node_modules/next/dist/docs` 가 먼저. npm 최신은 `npm view <패키지> dist-tags` 로 `rc` 같은 태그도 본다.
+  - Google Cloud 문서(`cloud.google.com` → `docs.cloud.google.com`)는 세션 네트워크가 막는다. Context7 의 `/websites/cloud_google_logging` 처럼 받는다. Terraform provider 동작은 문서보다 소스(`raw.githubusercontent.com/hashicorp/terraform-provider-google/…`)가 정확하다 — `_Default` 싱크·버킷 넘겨받기를 거기서 확인했다(#197).
   - 모든 검사가 이미 통과한 PR 은 GitHub 가 자동 머지 켜기를 거절한다("clean status"). 리뷰 종료 기준을 채웠으면 바로 squash 머지한다(#42).
   - 머지된 작업 브랜치를 다시 쓸 때 auto 모드에서 `--force-with-lease` 가 막힐 수 있다. 새 main 위 커밋에 옛 원격 브랜치를 merge 해 일반 push 한다(#97).
   - 검사를 `| tail` 로 보면 종료 코드가 가려진다. 커밋 전 `npm run lint` 는 출력을 파일로 보내고 종료 코드를 따로 본다(#15).
