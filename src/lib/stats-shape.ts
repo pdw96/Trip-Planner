@@ -26,7 +26,7 @@ export type FeatureKey =
 export type StatsRaw = {
   totals: StatsTotalsRaw;
   weeklySignups: { week: string; users: number }[];
-  activeUsers: { last7Days: number; last30Days: number };
+  activeUsers: { last7Days: number };
   featureUsage: Count<FeatureKey>;
   tripLength: { days: string; trips: number }[];
   tripCountries: { country: string | null; trips: number }[];
@@ -113,7 +113,8 @@ export function shapeStats(
       avgPlacesPerTrip: ratio(raw.totals.places, raw.totals.trips),
     },
     weeklySignups: raw.weeklySignups,
-    activeUsers: raw.activeUsers,
+    // 30일 숫자는 뺐다(#194: 끝난 세션을 지우면 사실상 7일 남짓이 된다). 옛 캐시 값이 섞여도 7일만 내보낸다.
+    activeUsers: { last7Days: raw.activeUsers.last7Days },
     featureUsage,
     tripLength: raw.tripLength,
     tripCountries: raw.tripCountries,

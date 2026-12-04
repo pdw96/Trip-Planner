@@ -1,8 +1,13 @@
 import { cacheLife } from "next/cache";
+import { loadPurgeSummary } from "@/db/queries/purge";
 import { loadStatsRaw } from "@/db/queries/stats";
 import { placeRegionLabel } from "@/lib/region-lookup";
 import { keyMatches, kstDate } from "@/lib/stats-guard";
-import { type StatsResponse, shapeStats } from "@/lib/stats-shape";
+import {
+  type PurgeSummary,
+  type StatsResponse,
+  shapeStats,
+} from "@/lib/stats-shape";
 
 // 앱 개선용 집계 숫자(#139 설계 §5.2). 로그인한 사람이 아니라 기계가 부르는 주소라 getCurrentUser() 대신
 // x-stats-key 머리글을 STATS_API_KEY 와 비교한다(CLAUDE.md 예외). 틀리거나 열쇠가 설정되지 않았으면 404 로
@@ -13,8 +18,13 @@ export async function GET(request: Request) {
   ) {
     return new Response(null, { status: 404 });
   }
-  const stats = await getDailyStats(kstDate(new Date()));
-  return Response.json(stats, { headers: { "Cache-Control": "no-store" } });
+  // 정리 기록(#194 설계 §5.4)은 하루 캐시 밖에서 읽는다. 마지막 실행 시각이 늘 최신이어야 정리가 멈춘 것을 알아본다.
+  const [stats, purge] = await Promise.all([
+    getDailyStats(kstDate(new Date())),
+    loadPurgeSummary(),
+  ]);
+  const body: StatsResponse & { purge: PurgeSummary } = { ...stats, purge };
+  return Response.json(body, { headers: { "Cache-Control": "no-store" } });
 }
 
 // Next 가 만드는 기본 OPTIONS(204, Allow 머리글)로 주소가 드러나지 않게 한다.

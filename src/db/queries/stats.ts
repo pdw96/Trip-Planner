@@ -9,7 +9,9 @@ import type { StatsRaw } from "@/lib/stats-shape";
 //   숫자가 바뀌지 않는다. 그날 지우거나 고친 행(여행 지우기, 나라·분류 바꾸기, 만료 세션 정리)은 다시 계산하면 반영된다.
 // - 활동한 사람 = 0시 전에 만든 세션이 0시 - N일 뒤에 쓰인(updated_at, Better Auth 가 하루에 한 번 늘림) 서로 다른 사람.
 //   한 세션을 몇 주씩 쓰므로 세션을 만든 날로는 셀 수 없다. 오래 쉬던 사람이 그날 돌아오면 다시 계산할 때 반영될 수 있고,
-//   로그아웃·만료로 지워진 세션은 빠지는 근삿값이다.
+//   로그아웃·만료로 지워진 세션은 빠지는 근삿값이다. 끝난 세션은 매시간 정리로 지워지므로(#194) 7일만 센다
+//   (30일은 사실상 7일 남짓이 되어 뺐다). 0시 계산 전에 정리가 돌면 '0시 - 7일'과 '정리 시각 - 7일' 사이에
+//   마지막으로 쓰인 세션(몇 시간 분)이 빠질 수 있다.
 // - 여행 = 기록이 아닌 여행(detached_at IS NULL). 장소·일정·지출·멤버 등은 그 여행들에 딸린 것만 센다.
 // - 숙소 = 장소가 정해진 trip_bases 행(place_id NULL 은 "이날부터 숙소 없음" 표시라 세지 않는다).
 // - 주는 월요일 시작(한국 시간), 퍼널은 가입한 달(한국 시간) 코호트.
@@ -83,11 +85,6 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
           SELECT count(DISTINCT user_id) FROM session
           WHERE created_at AT TIME ZONE 'UTC' < (SELECT cutoff FROM c)
             AND updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '7 days'
-        ),
-        'last30Days', (
-          SELECT count(DISTINCT user_id) FROM session
-          WHERE created_at AT TIME ZONE 'UTC' < (SELECT cutoff FROM c)
-            AND updated_at AT TIME ZONE 'UTC' >= (SELECT cutoff FROM c) - interval '30 days'
         )
       ),
       'featureUsage', json_build_object(

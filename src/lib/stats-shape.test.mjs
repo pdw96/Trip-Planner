@@ -17,7 +17,7 @@ function raw(overrides = {}) {
       { week: "2026-11-02", users: 2 },
       { week: "2026-11-30", users: 1 },
     ],
-    activeUsers: { last7Days: 1, last30Days: 2 },
+    activeUsers: { last7Days: 1 },
     featureUsage: {
       members: 1,
       inviteLink: 0,
@@ -128,4 +128,13 @@ test("shapeStats output has no id-like fields", () => {
   for (const word of ["PlaceId", "userId", "tripId", "email", '"c1"', '"r1"']) {
     assert.ok(!json.includes(word), word);
   }
+});
+
+test("activeUsers has only last7Days (#194: 30-day count removed)", () => {
+  const out = shapeStats(
+    raw({ activeUsers: { last7Days: 1, last30Days: 2 } }),
+    () => "x",
+    "2026-12-05",
+  );
+  assert.deepEqual(out.activeUsers, { last7Days: 1 });
 });
