@@ -17,6 +17,7 @@ resource "google_project_service" "apis" {
     "billingbudgets.googleapis.com",
     "cloudbilling.googleapis.com",
     "serviceusage.googleapis.com",
+    "storage.googleapis.com",
   ])
   service            = each.value
   disable_on_destroy = false
@@ -49,6 +50,20 @@ resource "google_project_iam_audit_config" "cloudsql" {
 resource "google_project_iam_audit_config" "iam" {
   project = var.project_id
   service = "iam.googleapis.com"
+  audit_log_config {
+    log_type = "DATA_READ"
+  }
+  depends_on = [google_project_service.apis]
+}
+
+# 회원 접속기록 버킷(member-access.tf)의 운영자 읽기 감사(#164). DATA_READ 만 켠다.
+# 앱의 쓰기(DATA_WRITE)는 켜지 않아 기록이 쌓이지 않는다. 읽기는 앱에 권한이 없어 운영자만 남는다.
+# 이 설정은 프로젝트의 모든 버킷에 걸리지만, 싱크(logging.tf)는 이 버킷 것만 접속기록 버킷으로 보낸다.
+# 다른 버킷(예: 이 프로젝트에 있으면 Terraform 상태) 읽기는 `_Default` → default-seoul(30일)에 남는다.
+# 객체 이름에 회원 데이터가 없어 해롭지 않다.
+resource "google_project_iam_audit_config" "storage" {
+  project = var.project_id
+  service = "storage.googleapis.com"
   audit_log_config {
     log_type = "DATA_READ"
   }

@@ -49,6 +49,15 @@ export const RISKY_FILES = Object.freeze([
   // #159: 서버 로그 거르개. 처리방침의 "로그에 회원 내용이 남지 않는다"를 지키고, instrumentation 은 외부 오류 수집(위탁·국외 이전)이 붙는 자리다.
   "src/instrumentation.ts",
   "src/lib/log-scrub.ts",
+  // #164: 프로덕션 Cloud SQL 의 OIDC 인증(db-connect.ts 에서 옮김). 프로덕션이 어떻게 접속하는지 정한다.
+  "src/lib/gcp-auth.ts",
+  // #164: 회원 접속기록. memberAccessLog 시행일이 IP 수집을 시작하고, 기록 칸·파일 이름·버킷 쓰기·탈퇴 순서(기록 뒤 삭제)를 정한다.
+  "src/lib/member-access.ts",
+  "src/lib/member-access-store.ts",
+  "src/lib/member-access-gate.ts",
+  "src/lib/member-access-record.ts",
+  "src/lib/privacy-versions.ts",
+  "src/app/account/actions.ts",
 ]);
 
 export const RISKY_PREFIXES = Object.freeze([

@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
+import { scheduleAccessRecord } from "@/lib/member-access";
+import { pickClientIp } from "@/lib/member-access-record";
 
 export type CurrentUser = {
   id: string;
@@ -23,6 +25,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await readSession();
   if (!session) return null;
   const { id, name, image } = session.user;
+  // 개인정보 처리방침의 접속 기록(#164, 설계 §5.2). 시행일 전·프로덕션 밖에서는 아무것도 하지 않고, 쓰기는 응답 뒤(after)라
+  // 화면을 기다리게 하지 않는다. IP 는 after 안에서 headers() 를 못 부르므로(Server Component) 여기서 읽어 넘긴다.
+  const h = await headers();
+  scheduleAccessRecord(
+    id,
+    pickClientIp((n) => h.get(n)),
+    new Date(),
+  );
   return { id, name, image: image ?? null };
 });
 

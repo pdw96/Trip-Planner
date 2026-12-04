@@ -23,3 +23,8 @@ output "gcp_service_account_email" {
   description = "GCP_SERVICE_ACCOUNT_EMAIL"
   value       = google_service_account.app.email
 }
+
+output "member_access_bucket" {
+  description = "MEMBER_ACCESS_BUCKET"
+  value       = google_storage_bucket.member_access.name
+}

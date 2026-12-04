@@ -108,6 +108,23 @@
 4. 새 세션을 열어 "#146 Task 7 커넥터 확인" 을 맡긴다. 도구는 프로젝트 ID 를 인자로 받는다(저장소에는 적지 않는다 — 운영자가 세션에 알려 준다). 세션은 도구 목록을 표로 정리하고, 연결된 계정이 읽기 전용 계정인지(Admin Activity 의 호출 주체) 본 뒤 인스턴스 설정 읽기 성공, `execute_sql_readonly`·쓰기 도구 거부, `_Default`·접속기록 버킷 로그 조회 거부를 확인한다. 하나라도 데이터가 보이면 커넥터를 끊는다.
    - 첫 확인(2026-12-03): 세션에는 `GCP SQL` 읽기 도구 4개와 `GCP Logging` 6개만 뜬다(쓰기·SQL 도구는 claude.ai 차단·settings deny 로 빠짐). `list_instances`·`get_instance`·`list_users`·`list_buckets` 성공(`dataApiAccess = DISALLOW_DATA_API`, 승인된 네트워크 없음, 읽기 전용 계정은 DB 사용자 아님). `_Default`·접속기록 버킷 뷰는 `Permission denied for all log views`, 프로젝트 단위 `data_access` 조회는 0건, `_Required` 의 Admin Activity 는 읽힘 — Owner 였다면 `_Default` 가 읽혔을 것이라 연결된 계정이 읽기 전용 계정임도 함께 확인된다. 허용 목록 조건식은 IAM 이 받아들였다(Admin Activity 의 `SetIamPolicy` 에 조건 그대로).
 
+## 회원 접속기록 버킷 (운영자, #164)
+
+회원 접속기록(회원 번호·IP·시각, 대체로 10분에 한 줄)과 탈퇴 회원 이메일(설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md` §5.5, 운영 문서 `docs/runbooks/member-access-requests.md`)을 `member-access.tf` 의 Cloud Storage 버킷에 93일 둔다. 앱은 쓰기만 하고(`roles/storage.objectCreator`) 읽기·삭제 권한이 없다. 읽기는 프로젝트 소유자(운영자)만 한다: 버킷 IAM 정책을 `member-access.tf` 가 통째로 정해(authoritative) Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기(편의 값)를 지운다. **콘솔에서 이 버킷 권한에 역할을 손으로 더하면 다음 `apply` 가 되돌린다**(바꿀 것은 `member-access.tf` 에서). 운영자가 읽으면 Storage DATA_READ 감사가 남고 싱크가 `access-log` 버킷으로 보낸다(`logging.tf` 필터의 `storage.googleapis.com` 줄).
+
+1. **PR 머지 전**: 로그 탐색기에서 `logging.tf` 의 Storage 필터를 그대로 넣어 본다(`resource.labels.bucket_name` 은 아직 없는 버킷 이름 `<프로젝트 ID>-member-access`). 이 버킷 말고 다른 버킷 읽기가 걸리지 않아야 한다. 적용 전에는 버킷도 DATA_READ 도 없어 어떤 필터든 0건이라, 이 단계는 질의 문법만 확인한다. 실제 안전장치는 `resource.labels.bucket_name` 이 이 버킷 이름과 정확히 같은지(`=`, 부분 일치 아님) 보는 것이다. 잠근 `access-log` 버킷은 400일 동안 지울 수 없어, 필터가 넓으면 잘못 들어온 기록도 못 지운다.
+2. 머지 뒤 `git pull` → 적용 4·5(`plan` 요약을 세션에 → `apply`). 예상(`delete` 0): `create google_storage_bucket.member_access`, `create google_storage_bucket_iam_policy.member_access`(정책을 만드는 `data.google_iam_policy.member_access` 는 읽기라 집계에 안 들어간다), `create google_project_iam_audit_config.storage`, `create google_project_service.apis["storage.googleapis.com"]`, `update google_logging_project_sink.access_log`(필터).
+3. 확인(콘솔 → Cloud Storage → 버킷):
+   - 보호 → 보존 정책 93일, **잠금 아님**. 수명 주기 규칙 `Delete` 나이 93일. 소프트 삭제 정책 없음(0). 객체 버전 관리 꺼짐. 공개 접근 방지 적용, 균일한 버킷 수준 액세스.
+   - 권한 → 주 구성원이 아래 둘뿐이다. 그 밖의 항목(`projectEditor`·`projectViewer`, 개인 계정, 다른 서비스 계정)이 있으면 안 된다.
+     - 앱 서비스 계정(`trip-planner-app`): `Storage 객체 생성자` 하나.
+     - `projectOwner:<프로젝트 ID>`: `기존 버킷 소유자`(Storage Legacy Bucket Owner)·`기존 객체 소유자`(Storage Legacy Object Owner).
+   - IAM 및 관리자 → 감사 로그 → Cloud Storage 에 **데이터 읽기**만 켜짐(데이터 쓰기·관리자 읽기 꺼짐).
+4. 출력 `member_access_bucket` 을 Vercel Production 에 `MEMBER_ACCESS_BUCKET` 으로 넣는다(비밀은 아니지만 Sensitive 로 넣어도 된다). 환경 변수는 새 배포부터 들어가므로 Redeploy 한다.
+5. 기록이 한 건 이상 쌓인 뒤 운영자가 콘솔에서 이 버킷의 객체를 한 번 나열해 본다. 몇 분 뒤 로그 탐색기 → `access-log` 로그 뷰에서 `protoPayload.serviceName="storage.googleapis.com"` 으로 그 읽기가 남았는지 본다. 세션에는 남았는지만 알린다(내용은 붙이지 않는다). 앱의 쓰기는 남지 않는 것이 정상이다. 같은 뷰에서 `protoPayload.serviceName="storage.googleapis.com"` 로 조회한 결과의 버킷이 모두 이 버킷인지도 확인한다(다른 버킷이 보이면 필터가 넓은 것이니 세션에 알린다).
+
+프로젝트 전체 Storage DATA_READ 는 이 프로젝트의 다른 버킷(예: Terraform 상태가 이 프로젝트에 있으면 그 버킷) 읽기도 `_Default` → `default-seoul`(30일)에 남긴다. 객체 이름에 회원 데이터가 없어 해롭지 않다.
+
 ## 기본 로그 버킷을 서울로 (#197)
 
 Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세계 어느 데이터센터에나 둘 수 있음)이고 위치를 바꿀 수 없다. 처리방침은 운영자 접속기록 등을 서울에 둔다고 적으므로, 서울 버킷 `default-seoul`(30일)을 만들고 `_Default` 싱크의 목적지를 그리로 바꾼다(`logging.tf`, Cloud Logging 안내 'Regionalize your logs' 와 같은 방법). 이미 global 에 쌓인 로그는 옮길 수 없어 `_Default` 버킷 보관을 1일로 줄여 지운다 — 줄이면 Google 이 7일 유예 뒤 지운다. 유예 중에는 조회되지 않고, 보관을 다시 늘리면 되살릴 수 있다. 유예가 끝나면 되살릴 수 없다.

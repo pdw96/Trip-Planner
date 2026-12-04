@@ -1,4 +1,5 @@
 import { type ReactNode, Suspense } from "react";
+import { PrivacyNotice } from "@/app/ui/privacy-notice";
 import { getCurrentUser } from "@/lib/session";
 import { TabBar } from "./tab-bar";
 
@@ -8,6 +9,9 @@ import { TabBar } from "./tab-bar";
 export default function TabsLayout({ children }: { children: ReactNode }) {
   return (
     <>
+      <Suspense fallback={null}>
+        <PrivacyNotice />
+      </Suspense>
       <Suspense fallback={null}>
         <TabNav placement="top" />
       </Suspense>
