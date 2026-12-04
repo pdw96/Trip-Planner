@@ -15,10 +15,10 @@ export const metadata: Metadata = { title: "개인정보 처리방침 · Trip Pl
 
 const version = PRIVACY_VERSIONS.find((v) => v.effective === "2026-12-12");
 
-// 시행일이 지나면 "지난 판"·"시행 예정" 표시가 바뀌므로 /privacy 처럼 시간 기반 캐시.
+// 시행일이 지나면 "지난 판"·"시행 예정" 표시가 바뀌므로 /privacy 와 같은 짧은 시간 기반 캐시(넘어가는 시점은 /privacy 주석).
 async function PrivacyVersion() {
   "use cache";
-  cacheLife("hours");
+  cacheLife({ stale: 300, revalidate: 300, expire: 3600 });
   if (!version) throw new Error("privacy version 2026-12-12 missing");
   const now = new Date();
   const Body = PRIVACY_BODIES["2026-12-12"];

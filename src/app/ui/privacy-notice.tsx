@@ -2,7 +2,7 @@ import Link from "next/link";
 import { upcomingPrivacyVersion } from "@/lib/privacy-versions";
 import { getCurrentUser } from "@/lib/session";
 
-// 새 처리방침 판의 시행 7일 전부터 로그인한 회원에게 탭 화면 위에 보이는 한 줄(#164).
+// 새 처리방침 판이 예정 판으로 목록(PRIVACY_VERSIONS)에 오른 날부터 로그인한 회원에게 탭 화면 위에 보이는 한 줄(#164).
 // 예정 판이 없으면 아무것도 그리지 않는다. 닫기 버튼은 없다(시행일이 지나면 저절로 사라진다).
 // getCurrentUser() 가 connection() 을 먼저 기다리므로 그 뒤에는 new Date() 를 쓸 수 있다.
 export async function PrivacyNotice() {
