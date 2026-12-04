@@ -105,3 +105,17 @@ test("첫 판의 시행일 전에는 첫 판이 시행 중이고 예정 판은 �
   assert.equal(upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now), null);
   assert.equal(memberAccessLogActiveIn(PRIVACY_VERSIONS, now), false);
 });
+
+test("예정 판이 둘이면 시행일이 가장 가까운 판", () => {
+  assert.equal(
+    upcomingPrivacyVersionIn(LIST, new Date("2026-12-15T00:00:00Z"))?.effective,
+    "2026-12-20",
+  );
+});
+
+test("시행 중인 판이 아직 없으면(첫 판 시행일 전) 가장 오래된 판을 돌려준다", () => {
+  assert.equal(
+    privacyVersionAtIn(LIST, new Date("2026-12-04T00:00:00Z")).effective,
+    "2026-12-12",
+  );
+});

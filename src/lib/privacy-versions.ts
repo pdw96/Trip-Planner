@@ -37,10 +37,14 @@ export function upcomingPrivacyVersionIn<T extends PrivacyVersionEntry>(
   // 시행 중인 판(privacyVersionAtIn)보다 앞선 판만 "예정"이다. 첫 판의 시행일 전에는 첫 판이
   // 시행 중인 판으로 쓰이므로(보여 줄 판이 그것뿐) 예정 판으로 또 세지 않는다.
   const inForce = privacyVersionAtIn(list, now);
-  return (
-    list.find((v) => v.effective > today && v.effective > inForce.effective) ??
-    null
-  );
+  // 가장 가까운 예정 판 = 시행일이 가장 작은 판.
+  let nearest: T | null = null;
+  for (const v of list) {
+    if (v.effective > today && v.effective > inForce.effective) {
+      if (nearest === null || v.effective < nearest.effective) nearest = v;
+    }
+  }
+  return nearest;
 }
 
 export function memberAccessLogActiveIn(
@@ -59,7 +63,7 @@ export function privacyVersionAt(now: Date): {
   return { effective: v.effective, until: v.until };
 }
 
-// 아직 시행 전인 판(있으면 목록 맨 앞의 하나).
+// 아직 시행 전인 판(있으면 시행일이 가장 가까운 하나).
 export function upcomingPrivacyVersion(
   now: Date,
 ): { effective: PrivacyEffective } | null {
