@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LoggableError } from "./log-scrub.ts";
-import { memberAccessStoreConfig, putRecord } from "./member-access-store.ts";
+import {
+  memberAccessStoreConfig,
+  putRecord,
+  UPLOAD_TIMEOUT_MS,
+} from "./member-access-store.ts";
 
 const CONFIG = {
   bucket: "bkt-x",
@@ -28,8 +32,34 @@ test("putRecord posts media upload with generation precondition", async () => {
       },
       data: '{"a":1}',
       headers: { "Content-Type": "application/json" },
+      timeout: 10_000,
     },
   ]);
+});
+
+test("putRecord: 업로드 요청에 10초 timeout 을 건다", async () => {
+  let seen;
+  await putRecord(CONFIG, "obj.json", "{}", {
+    request: async (opts) => {
+      seen = opts.timeout;
+    },
+  });
+  assert.equal(seen, UPLOAD_TIMEOUT_MS);
+  assert.equal(UPLOAD_TIMEOUT_MS, 10_000);
+});
+
+test("putRecord: 토큰 교환을 포함한 요청이 끝나지 않으면 전체 상한에서 LoggableError 로 실패한다", async () => {
+  await assert.rejects(
+    putRecord(CONFIG, "obj.json", "{}", {
+      request: () => new Promise(() => {}),
+      deadlineMs: 20,
+    }),
+    (e) => {
+      assert.ok(e instanceof LoggableError);
+      assert.equal(e.message, "[member-access] 업로드 실패");
+      return true;
+    },
+  );
 });
 
 test("putRecord failure is a LoggableError without the original message", async () => {
