@@ -12,16 +12,16 @@
 
 | 주체 | 대상 | 권한 | 근거 |
 |---|---|---|---|
-| 운영자(앱 주인) | Neon `main`(콘솔) | 소유자. DB 는 읽기 전용(`default_transaction_read_only = on`, 2026-12-04) | 전환 전 원본. 되돌리기 창(24시간) 뒤 통합 해제, Task 9 에서 프로젝트 삭제 |
+| 운영자(앱 주인) | Neon `main`(콘솔) | 소유자. DB 는 읽기 전용(`default_transaction_read_only = on`, 2026-12-04) | 전환 전 원본. Vercel 통합 연결은 2026-12-04 해제, Task 9 에서 프로젝트 삭제 |
 | 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
 | Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
 | Claude 세션 | 세션 컨테이너 안 로컬 Postgres(개발 DB) | 소유자(세션 `DATABASE_URL`, 127.0.0.1) | 회원 데이터 없음. Neon `dev` 브랜치는 #146 이전 뒤 삭제 예정 |
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
-| 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수(`DATABASE_URL` 등)는 되돌리기용으로 아직 남음(쓰이지 않음) |
+| 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수는 2026-12-04 연결 해제로 없어짐 |
 | Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
-| Vercel Preview 빌드 | Neon `main` | 없음(통합 연결이 Production 만) | 설계 §5.7 |
+| Vercel Preview 빌드 | Neon `main`·Cloud SQL | 없음(Neon 통합 연결 해제, Workload Identity 는 Production 토큰만 받음) | 설계 §5.7 |
 | 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
@@ -68,3 +68,4 @@
 - 2026-12-04 · Neon `main` DB 를 읽기 전용으로(`ALTER DATABASE … SET default_transaction_read_only = on`), 멈춤 전 연결 끊기(0개, `neon_auth` 내부 연결 1개는 옮길 테이블에 쓰기 권한 없음 확인) · #146 전환 쓰기 멈춤 · 사용자(Cloud Shell), 세션 안내
 - 2026-12-04 · 운영자가 Cloud SQL 에 Auth Proxy(IAM)로 접속해 `SET ROLE` 로 복원(14개 테이블, 행 수 Neon 과 같음), 주문형 백업 1개(서울) · #146 전환. 접속·문장은 접속기록 버킷에 운영자로 남음(`docs/access-log-review.md` 점검 기록) · 사용자, 세션 안내
 - 2026-12-04 · Vercel Production 에 `DB_CONNECTION`·`CLOUD_SQL_INSTANCE`·`CLOUD_SQL_DATABASE`·`CLOUD_SQL_IAM_USER`·`GCP_WIF_AUDIENCE`·`GCP_SERVICE_ACCOUNT_EMAIL`(모두 Sensitive, Production 만) 추가, 재배포 · 앱·마이그레이션을 Cloud SQL 로(#146). Neon 통합 변수는 되돌리기 창 동안 남김 · 사용자. 세션이 변수 이름·대상·Sensitive, 빌드의 `migrate: 적용할 것 없음`, READY, 통계 숫자 같음, 런타임 오류 없음, 운영자의 로그인·쓰기 확인
+- 2026-12-04 · Vercel Storage 의 Neon DB 에서 `trip-planner` 프로젝트 연결 해제(저장소·Neon 프로젝트는 남김) · 런북 10단계, 프로덕션 접속 정보(Neon 비밀번호가 든 `DATABASE_URL` 등 19개)를 Vercel 에서 없앰. 사용자 결정으로 24시간을 기다리지 않고 전환 약 2시간 뒤에 함(데이터는 Cloud SQL 시점 복구·주문형 백업·읽기 전용 Neon 이 지킴, 되돌리기는 Neon 접속 문자열을 다시 넣어야 함) · 사용자. 세션이 Production 변수에서 19개가 사라진 것 확인

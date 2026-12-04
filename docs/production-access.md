@@ -9,8 +9,8 @@
 | 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 세션 안 로컬 Postgres |
 | Neon 커넥터 | 이 저장소의 `.claude/settings.json` deny(`mcp__Neon`, `mcp__Neon__*`). 계정 연결은 다른 프로젝트용(읽기 전용). **세션 안 장치**라 세션이 그 파일을 고치면 풀린다 — 그래서 `.claude/**` 는 위험 경로이고, 세션은 이 deny 를 지우거나 우회하지 않는다. 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
 | Vercel 커넥터 | 같은 곳에서 "쓰기/삭제 도구" 묶음 차단(배포 만들기·프로모트·롤백, 환경 변수·프로젝트 수정, 샌드박스). 읽기 전용(배포·빌드 로그·런타임 오류)은 허용 |
-| Vercel 의 DB 접속 정보 | Cloud SQL(2026-12-04 부터 프로덕션)에는 비밀번호가 없다: 앱은 Vercel Production OIDC → Workload Identity → 앱 서비스 계정 IAM 로그인으로만 붙고, 그 신원은 이 프로젝트의 Production 토큰만 받는다(`infra/iam.tf`). Vercel 변수는 식별자뿐(Sensitive). 옛 Neon 접속 정보는 Storage "Production environment only" 로 Production 에만, 대시보드·CLI 에서도 읽히지 않음(되돌리기 창 뒤 통합 해제) |
-| push 로 일어나는 프리뷰 빌드 | Neon 통합의 연결 환경을 Production 만으로(프리뷰 빌드는 DB 접속 정보를 받지 않음) |
+| Vercel 의 DB 접속 정보 | Cloud SQL(2026-12-04 부터 프로덕션)에는 비밀번호가 없다: 앱은 Vercel Production OIDC → Workload Identity → 앱 서비스 계정 IAM 로그인으로만 붙고, 그 신원은 이 프로젝트의 Production 토큰만 받는다(`infra/iam.tf`). Vercel 변수는 식별자뿐(Sensitive). 옛 Neon 접속 정보는 Storage "Production environment only" 로 Production 에만, 대시보드·CLI 에서도 읽히지 않았고, 2026-12-04 통합 연결 해제로 Vercel 에서 없어짐 |
+| push 로 일어나는 프리뷰 빌드 | DB 접속 정보를 받지 않음: Neon 통합은 Production 만 연결했다가 2026-12-04 해제, Cloud SQL 신원(Workload Identity)은 Production 토큰만 받음 |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
 | GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`_Default` 로그는 읽지 못함 |

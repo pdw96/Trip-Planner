@@ -223,6 +223,8 @@ rm -f dump.sql && unset NEON_URL
 
 ## 10. 24시간 뒤: Neon 통합 해제
 
+> 2026-12-04 실행: 사용자 결정으로 24시간을 기다리지 않고 전환 약 2시간 뒤에 했다(런타임 오류 없음 확인 뒤). 이 통합은 Vercel 마켓플레이스 저장소라 **Storage → Neon DB → Projects → `trip-planner` 연결 해제** 로 끊었다. "Delete Database/Store"·"Uninstall Integration" 은 Neon DB 자체를 지울 수 있어 누르지 않는다(삭제는 Task 9). Production 변수에서 Neon 변수 19개가 사라졌다.
+
 Vercel → Integrations → Neon → Manage → 이 프로젝트 연결 해제. 세션이 환경 변수 목록에서 Neon 변수(`DATABASE_URL`·`PG*`·`POSTGRES_*`·`NEON_PROJECT_ID`)가 사라진 것을 확인하고, 다음 Production 배포(또는 Redeploy 한 번)가 READY 인지 본다. Neon 프로젝트 삭제는 Task 9(1주 뒤).
 
 ## 11. 접속기록 확인 (전환 날, 운영자)
