@@ -62,6 +62,36 @@ test("putRecord: 토큰 교환을 포함한 요청이 끝나지 않으면 전체
   );
 });
 
+test("putRecord: waitFor 가 끝나지 않아도 전체 상한에서 LoggableError 로 실패하고 업로드는 보내지 않는다", async () => {
+  let called = false;
+  await assert.rejects(
+    putRecord(CONFIG, "access/x.json", "{}", {
+      request: async () => {
+        called = true;
+        return {};
+      },
+      waitFor: new Promise(() => {}),
+      deadlineMs: 20,
+    }),
+    (error) =>
+      error instanceof LoggableError &&
+      error.message === "[member-access] 업로드 실패",
+  );
+  assert.equal(called, false);
+});
+
+test("putRecord: waitFor 가 거부돼도 업로드는 진행한다", async () => {
+  let called = false;
+  await putRecord(CONFIG, "access/x.json", "{}", {
+    request: async () => {
+      called = true;
+      return {};
+    },
+    waitFor: Promise.reject(new Error("sts")),
+  });
+  assert.equal(called, true);
+});
+
 test("putRecord failure is a LoggableError without the original message", async () => {
   await assert.rejects(
     putRecord(CONFIG, "obj/secret-name.json", "{}", {

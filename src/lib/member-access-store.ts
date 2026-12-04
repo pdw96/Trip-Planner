@@ -21,8 +21,12 @@ export type PutRequest = {
   timeout: number;
 };
 
+type RequestFn = (opts: PutRequest) => Promise<unknown>;
+
 export type PutDeps = {
-  request: (opts: PutRequest) => Promise<unknown>;
+  request?: RequestFn;
+  // 업로드 전에 기다릴 일(warmUploadAuth 의 토큰 받기). 기다리는 시간도 전체 상한 안에 든다. 거부해도 업로드는 진행한다.
+  waitFor?: Promise<unknown>;
   // 시험이 전체 상한을 줄일 때만 쓴다.
   deadlineMs?: number;
 };
@@ -30,8 +34,8 @@ export type PutDeps = {
 // 멈춘 GCS·STS 호출이 응답 뒤 작업(after)이나 탈퇴 버튼을 함수 최대 실행 시간까지 붙잡지 않게 하는 상한.
 // UPLOAD_TIMEOUT_MS 는 업로드 요청 자체(gaxios `timeout`, node_modules/gaxios/build/cjs/src/common.d.ts)에 건다.
 // 그 앞의 토큰 교환은 이 값이 닿지 않는다: google-auth-library 의 StsCredentials 는 따로 만든 Gaxios 를 쓴다
-// (node_modules/google-auth-library/build/src/auth/oauth2common.js). 그래서 토큰 교환까지 포함한 전체를
-// UPLOAD_DEADLINE_MS 로 한 번 더 묶는다(넘으면 실패로 보고, 늦게 끝난 업로드는 새 객체 하나가 더 생길 뿐이다).
+// (node_modules/google-auth-library/build/src/auth/oauth2common.js). 그래서 토큰 교환(요청 중 미리 받아 둔
+// warmUploadAuth 를 기다리는 시간 포함)까지 전체를 UPLOAD_DEADLINE_MS 로 한 번 더 묶는다(넘으면 실패로 보고, 늦게 끝난 업로드는 새 객체 하나가 더 생길 뿐이다).
 export const UPLOAD_TIMEOUT_MS = 10_000;
 const UPLOAD_DEADLINE_MS = 30_000;
 
@@ -69,7 +73,7 @@ function defaultClient(config: MemberAccessStoreConfig): AuthClient {
   return cached.client;
 }
 
-function defaultRequest(config: MemberAccessStoreConfig): PutDeps["request"] {
+function defaultRequest(config: MemberAccessStoreConfig): RequestFn {
   const client = defaultClient(config);
   return (opts) =>
     client.request({
@@ -115,8 +119,9 @@ export async function putRecord(
         deps?.deadlineMs ?? UPLOAD_DEADLINE_MS,
       );
     });
-    await Promise.race([
-      request({
+    const upload = (async () => {
+      await deps?.waitFor?.catch(() => undefined);
+      return request({
         url: `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(config.bucket)}/o`,
         method: "POST",
         params: {
@@ -127,9 +132,9 @@ export async function putRecord(
         data: body,
         headers: { "Content-Type": "application/json" },
         timeout: UPLOAD_TIMEOUT_MS,
-      }),
-      deadline,
-    ]);
+      });
+    })();
+    await Promise.race([upload, deadline]);
   } catch {
     throw new LoggableError("[member-access] 업로드 실패");
   } finally {

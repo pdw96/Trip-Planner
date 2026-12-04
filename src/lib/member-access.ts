@@ -48,18 +48,15 @@ export function scheduleAccessRecord(
     // GCP 접근 토큰은 요청 중에 받기 시작한다(이유는 warmUploadAuth 주석). 이 Promise 는 거부하지 않는다.
     const ready = warmUploadAuth(config);
     after(() =>
-      ready
-        .then(() =>
-          putRecord(
-            config,
-            recordObjectName("access", now, randomUUID()),
-            accessRecordBody(userId, ip, now),
-          ),
-        )
-        .catch(() => {
-          dedupe.release(userId, ip);
-          accessFailed();
-        }),
+      putRecord(
+        config,
+        recordObjectName("access", now, randomUUID()),
+        accessRecordBody(userId, ip, now),
+        { waitFor: ready }, // ready 를 기다리는 시간도 putRecord 의 30초 상한 안에 든다
+      ).catch(() => {
+        dedupe.release(userId, ip);
+        accessFailed();
+      }),
     );
   } catch {
     // after 를 걸 수 없는 문맥이면 화면을 깨지 않고 다음 접속에서 다시 쓰게 둔다.
