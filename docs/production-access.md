@@ -14,7 +14,7 @@
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
 | GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그와 회원 접속기록 버킷(Cloud Storage, #164)은 읽지 못함 |
-| 회원 접속기록 버킷(Cloud Storage, #164) | 세션 읽기 전용 계정에 이 버킷 권한이 없다(Storage 역할 없음). 앱 서비스 계정은 이 버킷에 파일을 만들기만 한다(`roles/storage.objectCreator`, 보기·지우기 없음). 읽기는 운영자(프로젝트 소유자)만 하고, 그 읽기는 접속기록 버킷에 남는다 |
+| 회원 접속기록 버킷(Cloud Storage, #164) | 세션 읽기 전용 계정에 이 버킷 권한이 없다(Storage 역할 없음). 앱 서비스 계정은 이 버킷에 파일을 만들기만 한다(`roles/storage.objectCreator`, 보기·지우기 없음). 읽기는 운영자(프로젝트 소유자)만 하고, 그 읽기는 접속기록 버킷에 남는다. 버킷 IAM 정책을 Terraform 이 통째로 정해(authoritative) Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기를 지운다 — 프로젝트 Viewer·Editor 역할로는 못 읽는다 |
 | GitHub(코드) | `main` ruleset, 위험 경로는 사람 승인(`human-approved`), 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
 
 ## 남는 것
@@ -39,4 +39,4 @@
 
 - 처리방침 새 판 시행일부터 로그인한 회원의 접속(회원 번호·IP·시각, 대체로 10분에 한 줄)과 탈퇴(회원 번호·이메일)를 파일 하나씩으로 남긴다. 서울 Cloud Storage 버킷 `<프로젝트 ID>-member-access`(Terraform 출력 `member_access_bucket`, `infra/member-access.tf`). 그 판이 시행되기 전에는 비어 있다. 설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md`.
 - 보존 93일(잠그지 않음) — 그 전에는 운영자도 지우지 못한다. 93일 뒤 자동 삭제, 소프트 삭제·버전 관리 꺼짐.
-- 누가 무엇을: 앱 서비스 계정은 이 버킷에만 만들기(`roles/storage.objectCreator`). 세션 읽기 전용 계정은 권한 없음 — 세션은 이 기록을 읽지 않는다. 운영자는 수사 요청·회원 요구 때만 읽고(`docs/runbooks/member-access-requests.md`), 그 읽기는 Storage DATA_READ 감사로 접속기록 버킷(400일 잠금)에 남아 월간 점검에서 본다(`docs/access-log-review.md` Q4).
+- 누가 무엇을: 앱 서비스 계정은 이 버킷에만 만들기(`roles/storage.objectCreator`). 프로젝트 Viewer·Editor 도 이 버킷은 못 읽는다(버킷 IAM 정책이 authoritative, 주 구성원은 앱 서비스 계정과 `projectOwner` 둘뿐. 콘솔에서 손으로 더한 역할은 다음 `apply` 가 되돌린다). 세션 읽기 전용 계정은 권한 없음 — 세션은 이 기록을 읽지 않는다. 운영자는 수사 요청·회원 요구 때만 읽고(`docs/runbooks/member-access-requests.md`), 그 읽기는 Storage DATA_READ 감사로 접속기록 버킷(400일 잠금)에 남아 월간 점검에서 본다(`docs/access-log-review.md` Q4).

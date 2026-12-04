@@ -140,6 +140,7 @@ F 의 근거(원문: Cloud Storage「IAM roles for Cloud Storage」): Storage Ob
 - 버킷 `deletion_policy`/`force_destroy` 는 실수로 지워지지 않는 쪽으로 둔다(빌더가 Terraform 문서로 정함).
 - 앱 서비스 계정: 이 버킷에만 `roles/storage.objectCreator`(§5.3).
 - 세션 읽기 전용 계정: 이 버킷 권한 없음. 운영자는 프로젝트 소유자라 콘솔·Cloud Shell 로 읽는다.
+- 버킷 IAM 정책은 Terraform 이 통째로 정한다(authoritative, 최종 리뷰에서 더함). 균일한 버킷 수준 접근의 새 버킷에는 Google 이 편의 값으로 프로젝트 뷰어에게 `legacyBucketReader`·`legacyObjectReader`, 편집자·소유자에게 `legacyBucketOwner`·`legacyObjectOwner` 를 붙인다(원문: 「IAM roles for Cloud Storage」 Modifiable behavior, "you can later edit your bucket IAM policies ... to remove or change the access"). 그래서 주 구성원을 앱 서비스 계정(`objectCreator`)과 `projectOwner`(`legacyBucketOwner`·`legacyObjectOwner`) 둘로만 두어 프로젝트 Viewer·Editor 는 읽지 못하게 한다.
 - **운영자 읽기 기록**: 이 버킷은 회원 개인정보를 담으므로 「안전성 확보조치 기준」의 개인정보처리시스템으로 보고, 운영자가 읽은 기록을 운영자 접속기록 버킷(400일 잠금)에 남긴다(Claude 판단, 고시 제8조).
   - `storage.googleapis.com` 의 Data Access 감사 로그 중 **DATA_READ 만** 켠다(`infra/project.tf` 의 기존 `google_project_iam_audit_config` 와 같은 모양). DATA_WRITE 는 켜지 않는다(앱이 쓸 때마다 줄이 생김).
   - `access_log` 싱크 필터에 **이 버킷 이름에 대한 읽기만** 더한다(`resource.labels.bucket_name`). Terraform 상태 버킷 등 다른 버킷 읽기가 잠금 버킷에 쌓이지 않게 한다. 필터는 적용 전에 운영자가 로그 탐색기에서 같은 조건으로 미리 걸러 보아 확인한다 — 잠금 버킷에 한 번 들어간 줄은 400일 동안 지울 수 없다.
