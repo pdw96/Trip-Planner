@@ -108,10 +108,30 @@
 4. 새 세션을 열어 "#146 Task 7 커넥터 확인" 을 맡긴다. 도구는 프로젝트 ID 를 인자로 받는다(저장소에는 적지 않는다 — 운영자가 세션에 알려 준다). 세션은 도구 목록을 표로 정리하고, 연결된 계정이 읽기 전용 계정인지(Admin Activity 의 호출 주체) 본 뒤 인스턴스 설정 읽기 성공, `execute_sql_readonly`·쓰기 도구 거부, `_Default`·접속기록 버킷 로그 조회 거부를 확인한다. 하나라도 데이터가 보이면 커넥터를 끊는다.
    - 첫 확인(2026-12-03): 세션에는 `GCP SQL` 읽기 도구 4개와 `GCP Logging` 6개만 뜬다(쓰기·SQL 도구는 claude.ai 차단·settings deny 로 빠짐). `list_instances`·`get_instance`·`list_users`·`list_buckets` 성공(`dataApiAccess = DISALLOW_DATA_API`, 승인된 네트워크 없음, 읽기 전용 계정은 DB 사용자 아님). `_Default`·접속기록 버킷 뷰는 `Permission denied for all log views`, 프로젝트 단위 `data_access` 조회는 0건, `_Required` 의 Admin Activity 는 읽힘 — Owner 였다면 `_Default` 가 읽혔을 것이라 연결된 계정이 읽기 전용 계정임도 함께 확인된다. 허용 목록 조건식은 IAM 이 받아들였다(Admin Activity 의 `SetIamPolicy` 에 조건 그대로).
 
+## 기본 로그 버킷을 서울로 (#197)
+
+Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세계 어느 데이터센터에나 둘 수 있음)이고 위치를 바꿀 수 없다. 처리방침은 운영자 접속기록 등을 서울에 둔다고 적으므로, 서울 버킷 `default-seoul`(30일)을 만들고 `_Default` 싱크의 목적지를 그리로 바꾼다(`logging.tf`, Cloud Logging 안내 'Regionalize your logs' 와 같은 방법). 이미 global 에 쌓인 로그는 옮길 수 없어 `_Default` 버킷 보관을 1일로 줄여 지운다 — 줄이면 Google 이 7일 유예 뒤 지운다. 유예 중에는 조회되지 않고, 보관을 다시 늘리면 되살릴 수 있다. 유예가 끝나면 되살릴 수 없다.
+
+1. 이 PR 머지 뒤 `git pull` → 적용 4(`plan` 요약을 세션에). 예상(`delete` 0):
+   - `create google_logging_project_bucket_config.default_seoul`
+   - `create google_logging_project_sink.default`(이미 있는 `_Default` 싱크를 넘겨받아 목적지를 바꾼다)
+   - `create google_logging_project_bucket_config.default_global`(이미 있는 `_Default` 버킷을 넘겨받아 보관 30일 → 1일)
+2. 세션 확인 뒤 적용 5(`terraform apply plan.out`). 이어서 `terraform plan` 을 한 번 더 해 `No changes.` 인지 본다(남는 차이가 있으면 그 줄만 세션에).
+3. 확인(운영자, 콘솔 → 로깅):
+   - 로그 라우터 → `_Default` 싱크의 대상이 `…/locations/asia-northeast3/buckets/default-seoul`.
+   - 로그 스토리지 → `default-seoul` 리전 `asia-northeast3`·보관 30일, `_Default` 보관 1일.
+   - 몇 분 뒤 로그 탐색기 → 범위 수정 → 로그 뷰 `default-seoul` / `_AllLogs` 에 새 항목이 들어오는지(앱이 DB 에 붙으면 `postgres.log` 가 생긴다). 세션에는 들어왔는지만 알린다(내용은 붙이지 않는다).
+4. 세션은 읽기 전용 커넥터의 `get_bucket` 으로 두 버킷의 위치·보관 기간을 다시 본다. 싱크 설정은 커넥터 도구에 없어 운영자 확인(3)으로 갈음한다.
+
+이 적용은 다음 월간 점검의 Q3 에 `CreateBucket`·`UpdateSink`·`UpdateBucket` 으로 나온다(`docs/access-log-review.md` 점검 기록에 #197 사유로 적는다).
+
+남는 global: `_Required`(Admin Activity·System Event, 400일, 바꿀 수 없음 — 운영자·서비스 계정의 관리 조작이고 회원 값은 들어가지 않는다고 본다), 로그 탐색기의 최근·저장한 쿼리(조직 없는 프로젝트는 위치를 정할 수 없다). 그래서 로그 탐색기 필터에 회원 값(이메일 등)을 직접 쓰지 않는다.
+
 ## 지키는 것
 
 - 인스턴스에 **승인된 네트워크를 더하지 않는다.** 공개 IP 는 있지만 승인된 네트워크가 없어 인터넷에서 바로 붙을 길이 없다(커넥터·Studio·Auth Proxy 만). 더하는 PR 은 리뷰에서 막는다.
-- 읽기 전용 신원은 인스턴스 설정, 로그 설정, Admin Activity(`_Required`) 만 읽는다. `_Default`(postgres.log·Data Access)와 접속기록 버킷은 읽지 못한다 — 오류 줄이나 운영자가 친 SQL 에 회원 값이 섞일 수 있어서다.
+- 읽기 전용 신원은 인스턴스 설정, 로그 설정, Admin Activity(`_Required`) 만 읽는다. `default-seoul`(#197 부터 postgres.log·Data Access 가 가는 곳)·`_Default` 와 접속기록 버킷은 읽지 못한다 — 오류 줄이나 운영자가 친 SQL 에 회원 값이 섞일 수 있어서다.
+- 로그를 담는 버킷은 서울(`var.region`)에 만든다. `_Default` 싱크를 global 로 되돌리거나 다른 싱크가 global 버킷으로 보내게 하는 PR 은 리뷰에서 막는다(처리방침과 어긋난다, #197).
 
 ## 나중에 바꾸기
 

@@ -82,7 +82,7 @@ echo "Q2·Q3 메서드:"; q 'protoPayload.methodName:("export" OR "import" OR "c
 
 세션(읽기 전용 커넥터)이 매월 함께 보는 것: 접속기록 버킷의 `locked = true`·보관 400일(`get_bucket`), `_Required` 의 Q2·Q3 (싱크가 바뀌어 접속기록 버킷에 안 들어온 것이 있는지 대조), 인스턴스 플래그(`pgaudit.log = none`, `pgaudit.log_parameter = off`, `log_connections`·`log_disconnections` on, `cloudsql.enable_pgaudit` on)와 승인된 네트워크 없음(`get_instance`).
 
-Cloud SQL 사용자 조작(`cloudsql.users.*`: 생성·`postgres` 비밀번호 재설정 등)은 Admin Activity(`_Required`)가 아니라 Data Access 로 남고, 접속기록 버킷에 들어온다(2026-12-03 확인: 싱크 생성 뒤의 `update`·`get`·`list` 가 프로젝트 범위와 버킷에서 같았다). 세션 커넥터는 Data Access 를 읽지 못하니 이 항목은 운영자가 Q2 로 본다. 싱크가 생기기 전의 첫 Terraform 적용분(사용자 생성)만 `_Default`(30일)에 남고 버킷에는 없다 — 회원 데이터를 옮기기 전이다. 로그 탐색기에서 범위를 '프로젝트'로 두면 `_Default` 와 `access-log` 를 함께 세어 같은 기록이 두 번 세어진다. 점검은 로그 뷰 `access-log` 로 한다.
+Cloud SQL 사용자 조작(`cloudsql.users.*`: 생성·`postgres` 비밀번호 재설정 등)은 Admin Activity(`_Required`)가 아니라 Data Access 로 남고, 접속기록 버킷에 들어온다(2026-12-03 확인: 싱크 생성 뒤의 `update`·`get`·`list` 가 프로젝트 범위와 버킷에서 같았다). 세션 커넥터는 Data Access 를 읽지 못하니 이 항목은 운영자가 Q2 로 본다. 싱크가 생기기 전의 첫 Terraform 적용분(사용자 생성)은 global `_Default` 에만 있었고 버킷에는 없다 — 회원 데이터를 옮기기 전이다. #197 적용 뒤 `_Default` 보관을 1일로 줄여 약 8일 안에 지워진다(사용자 결정). 로그 탐색기에서 범위를 '프로젝트'로 두면 `default-seoul`(#197 전에는 `_Default`)과 `access-log` 를 함께 세어 같은 기록이 두 번 세어진다. 점검은 로그 뷰 `access-log` 로 한다.
 
 ## 점검 기준 (이상으로 보는 것)
 

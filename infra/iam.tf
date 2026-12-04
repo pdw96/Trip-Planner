@@ -49,7 +49,7 @@ resource "google_service_account_iam_member" "app_wif" {
 }
 
 # 세션용 읽기 전용 신원(설계 §5.11): 인스턴스 설정·로그 설정·관리 기록(Admin Activity)·비용만.
-# roles/logging.viewer 는 _Default 의 postgres.log(오류 줄에 회원 값이 섞일 수 있음)까지 읽어 쓰지 않는다.
+# roles/logging.viewer 는 default-seoul(#197 전에는 _Default)의 postgres.log(오류 줄에 회원 값이 섞일 수 있음)까지 읽어 쓰지 않는다.
 # 로그 항목은 _Required 버킷(Admin Activity·System Event, 400일)의 뷰로만 읽고, Data Access(pgAudit)·접속기록 버킷·DB 로그인은 주지 않는다.
 resource "google_project_iam_custom_role" "log_config_viewer" {
   count       = var.readonly_email == "" ? 0 : 1
