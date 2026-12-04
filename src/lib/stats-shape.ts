@@ -46,6 +46,18 @@ export type StatsRaw = {
   }[];
 };
 
+// 만료 세션 정리 기록(#194 설계 §5.4). src/db/queries/purge.ts 의 loadPurgeSummary 가 만든다.
+export type PurgeSummary = {
+  lastRunAt: string | null;
+  daily: {
+    date: string;
+    runs: number;
+    sessionsDeleted: number;
+    verificationsDeleted: number;
+    sessionsCleared: number;
+  }[];
+};
+
 export type StatsResponse = Omit<
   StatsRaw,
   "totals" | "featureUsage" | "placeRegions"
