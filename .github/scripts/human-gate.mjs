@@ -42,6 +42,8 @@ export const RISKY_FILES = Object.freeze([
   "src/lib/db-connect.ts",
   "src/lib/stats-guard.ts",
   "src/db/queries/stats.ts",
+  // #194: 만료 세션 정리 쿼리. 조건을 잘못 고치면 쓰던 회원 세션이 지워지거나 IP 가 남는다.
+  "src/db/queries/purge.ts",
   // #153: vercel.json 의 ignoreCommand 가 부르는 스크립트. 프로덕션 빌드에서 가장 먼저 돌고 배포 여부를 정한다.
   "scripts/ignore-build.sh",
   // #159: 서버 로그 거르개. 처리방침의 "로그에 회원 내용이 남지 않는다"를 지키고, instrumentation 은 외부 오류 수집(위탁·국외 이전)이 붙는 자리다.

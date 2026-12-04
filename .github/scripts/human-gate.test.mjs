@@ -101,6 +101,11 @@ test("isRisky: 로그 거르개는 위험, 그 시험은 아니다 (#159)", () =
   assert.equal(isRisky("src/lib/log-scrub.test.mjs"), false);
 });
 
+test("isRisky: 만료 세션 정리 쿼리는 위험 (#194)", () => {
+  assert.equal(isRisky("src/db/queries/purge.ts"), true);
+  assert.equal(isRisky("src/app/api/internal/purge/route.ts"), true);
+});
+
 test("isRisky: infra/ 의 Terraform 은 위험 (#146)", () => {
   for (const f of [
     "infra/sql.tf",

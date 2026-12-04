@@ -469,3 +469,18 @@ export const budgetItems = pgTable(
 );
 
 export type BudgetItem = typeof budgetItems.$inferSelect;
+
+// 만료 세션 정리 기록(#194 설계 §5.3). 매시간 정리(/api/internal/purge)가 돌 때마다 한 행을 쓴다(0건이어도).
+// 「표준 개인정보 보호지침」 제10조③(파기 기록)·④(결과 확인)를 위한 것이라 개수와 시각만 두고 회원을 알아볼 값은 넣지 않는다.
+// 개인정보가 아니어서 보관 기간을 따로 두지 않는다(하루 24행).
+export const purgeRuns = pgTable(
+  "purge_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ranAt: timestamp("ran_at", { withTimezone: true }).defaultNow().notNull(),
+    sessionsDeleted: integer("sessions_deleted").notNull(),
+    verificationsDeleted: integer("verifications_deleted").notNull(),
+    sessionsCleared: integer("sessions_cleared").notNull(),
+  },
+  (t) => [index("purge_runs_ran_at_idx").on(t.ranAt)],
+);

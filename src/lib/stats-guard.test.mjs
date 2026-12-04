@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyMatches, kstDate } from "./stats-guard.ts";
+import { bearerToken, keyMatches, kstDate } from "./stats-guard.ts";
 
 test("kstDate uses Asia/Seoul", () => {
   assert.equal(kstDate(new Date("2026-12-01T15:30:00Z")), "2026-12-02");
@@ -25,4 +25,14 @@ test("keyMatches rejects different key", () => {
 
 test("keyMatches accepts same key", () => {
   assert.equal(keyMatches("secret", "secret"), true);
+});
+
+test("bearerToken extracts token", () => {
+  assert.equal(bearerToken("Bearer abc"), "abc");
+});
+
+test("bearerToken rejects others", () => {
+  for (const h of [null, "", "Bearer ", "bearer abc", "Basic abc", "abc"]) {
+    assert.equal(bearerToken(h), null);
+  }
 });
