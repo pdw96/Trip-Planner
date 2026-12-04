@@ -152,7 +152,7 @@
 - Create: `docs/runbooks/2026-12-db-seoul-cutover.md`(운영자 순서, 접속 정보 자리는 비움), `docs/access-log-review.md`(점검 기준과 점검 기록 표)
 - Modify: `CLAUDE.md`(스택·환경의 Neon 프로덕션 문단, 프로덕션 접근 표), `docs/access-rights.md`(지금 권한 표)
 
-- [ ] **Step 1:** 런북 작성 — 설계 §5.7 1~7 을 명령으로. 핵심 값: 쓰기 멈춤 `ALTER DATABASE neondb SET default_transaction_read_only = on` + 연결 재시작, `pg_dump --schema=public --schema=drizzle --no-owner --no-privileges`(기본 COPY 형식, `--inserts` 금지), 복원은 Cloud Shell 에서 Auth Proxy + `psql` 로 **운영자 IAM 사용자**가 접속해 `SET ROLE "<앱 사용자>"` 한 뒤 실행 — 덤프가 `--no-owner` 라 복원한 객체는 실행 역할 소유가 되므로, 이렇게 해야 `public`·`drizzle` 스키마·테이블·시퀀스가 앱 역할 소유가 된다(Codex #163). pgAudit 기록의 사용자가 운영자로 남는지 확인하고, 안 되면 운영자로 복원한 뒤 `REASSIGN OWNED BY "<운영자>" TO "<앱 사용자>"` 로 넘긴다(그 실행도 기록됨). 이어서 **전환 전에 앱 역할로 확인**: Cloud Shell 에서 앱 서비스 계정을 가장해(기록됨) `drizzle.__drizzle_migrations` 조회와 `node scripts/migrate.mjs` 상당의 "적용할 것 없음", 테이블 하나 `SELECT count(*)`. 테이블별 `count(*)` 대조(숫자만 세션에), 덤프 파일 삭제, Vercel Production 에 `DB_CONNECTION=cloudsql` 과 Terraform 출력 다섯 값(`CLOUD_SQL_INSTANCE`·`CLOUD_SQL_DATABASE`·`CLOUD_SQL_IAM_USER`·`GCP_WIF_AUDIENCE`·`GCP_SERVICE_ACCOUNT_EMAIL`, Sensitive) → Neon 통합 연결 해제 → 재배포. 되돌리기: 24시간 안, Neon 읽기 전용 해제 + `DB_CONNECTION` 삭제 + 통합 재연결 + 재배포.
+- [x] **Step 1:** (#176) 런북 작성 — 설계 §5.7 1~7 을 명령으로. 핵심 값: 쓰기 멈춤 `ALTER DATABASE neondb SET default_transaction_read_only = on` + 연결 재시작, `pg_dump --schema=public --schema=drizzle --no-owner --no-privileges`(기본 COPY 형식, `--inserts` 금지), 복원은 Cloud Shell 에서 Auth Proxy + `psql` 로 **운영자 IAM 사용자**가 접속해 `SET ROLE "<앱 사용자>"` 한 뒤 실행 — 덤프가 `--no-owner` 라 복원한 객체는 실행 역할 소유가 되므로, 이렇게 해야 `public`·`drizzle` 스키마·테이블·시퀀스가 앱 역할 소유가 된다(Codex #163). pgAudit 기록의 사용자가 운영자로 남는지 확인하고, 안 되면 운영자로 복원한 뒤 `REASSIGN OWNED BY "<운영자>" TO "<앱 사용자>"` 로 넘긴다(그 실행도 기록됨). 이어서 **전환 전에 앱 역할로 확인**: Cloud Shell 에서 앱 서비스 계정을 가장해(기록됨) `drizzle.__drizzle_migrations` 조회와 `node scripts/migrate.mjs` 상당의 "적용할 것 없음", 테이블 하나 `SELECT count(*)`. 테이블별 `count(*)` 대조(숫자만 세션에), 덤프 파일 삭제, Vercel Production 에 `DB_CONNECTION=cloudsql` 과 Terraform 출력 다섯 값(`CLOUD_SQL_INSTANCE`·`CLOUD_SQL_DATABASE`·`CLOUD_SQL_IAM_USER`·`GCP_WIF_AUDIENCE`·`GCP_SERVICE_ACCOUNT_EMAIL`, Sensitive) → Neon 통합 연결 해제 → 재배포. 되돌리기: 24시간 안, Neon 읽기 전용 해제 + `DB_CONNECTION` 삭제 + 통합 재연결 + 재배포.
 - 첫 적용(2026-12-03)에서 알게 된 것, 런북에 반영:
   - 운영자에게는 앱 서비스 계정 Token Creator 가 없다(프로젝트 Owner 에도 없음). 위 "앱 서비스 계정을 가장" 은 그 권한을 잠깐 주고(IAM 변경이 Admin Activity 로 버킷에 남음, `docs/access-rights.md` 한 줄) 끝나면 회수하는 단계가 필요하다. 거부된 가장은 감사 기록이 생기지 않는다.
   - Studio 로그인(`cloudsql.instances.login`)에는 `requestMetadata.callerIp` 가 없다. 접속지(제8조)를 무엇으로 남길지 정한다: Auth Proxy 로 붙을 때의 SQL Admin API 기록(`callerIp`), `postgres.log` 의 `host=`, 또는 Studio 를 쓰지 않는 운영 규칙. 고른 근거를 `docs/access-log-review.md` 에.
@@ -162,15 +162,15 @@
   - Neon 통합 해제(사용자 결정): 전환 때가 아니라 되돌리기 창(24시간) 뒤. 되돌리기는 Instant Rollback 또는 `DB_CONNECTION` 삭제 + 재배포.
   - 로컬 Postgres 로 덤프·복원을 미리 해 봄: `--schema=public` 을 주면 `pg_dump` 가 `CREATE SCHEMA public` 을 써 복원이 멈춘다 → 그 한 줄만 뺀다. `SET ROLE` 복원으로 모든 객체가 앱 역할 소유. 읽기 전용 DB 에서 `ALTER DATABASE … RESET` 은 먼저 그 세션의 `default_transaction_read_only = off` 가 필요하다.
   - 세션 확인: 첫 자동 백업 `STATUS_ATTEMPT_FAILED`(System Event) → 런북 0단계에 성공한 백업 확인, 복원 뒤 주문형 백업. Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required` Admin Activity 에 없음 → 운영자가 확인: Data Access 로 접속기록 버킷에 들어옴(싱크 생성 16:46 KST 뒤 24줄이 프로젝트 범위와 같음, 그 전 첫 적용분은 `_Default` 에만). Vercel OIDC 설정은 세션 도구로 안 보여 운영자가 확인.
-- [ ] **Step 2:** `docs/access-log-review.md` — 주기(매월 1회 + 운영자 DB 접속 직후), 로그 탐색기 저장 쿼리 3개(pgAudit 운영자 문장, 소유자 조작 목록 — 설계 §5.6, lien·프로젝트 삭제), 점검 기준(안내서 비정상 행위 예시), 사후조치, "1인 운영이라 별도 부서 점검 불가", 점검 기록 표(날짜·결과·조치, 내용 없이).
+- [x] **Step 2:** (#176) `docs/access-log-review.md` — 주기(매월 1회 + 운영자 DB 접속 직후), 로그 탐색기 저장 쿼리 3개(pgAudit 운영자 문장, 소유자 조작 목록 — 설계 §5.6, lien·프로젝트 삭제), 점검 기준(안내서 비정상 행위 예시), 사후조치, "1인 운영이라 별도 부서 점검 불가", 점검 기록 표(날짜·결과·조치, 내용 없이).
 - [x] **Step 3 (운영자):** (2026-12-04 금 낮에 실행 — 사용자 결정. 쓰기 멈춤 약 32분, 고친 것은 런북의 '실행에서 고침') 평일 새벽에 런북 실행. 세션은 단계마다 확인: Vercel 배포 READY·`get_runtime_errors`·통계 주소 숫자가 전환 전과 같음, Task 7 신원으로 인스턴스 연결 수·플래그.
 - [x] **Step 4:** (2026-12-04, 접속지는 `cloudsql.instances.connect` 의 `callerIp`) 실제 로그로 필수 5항목 확인(운영자가 시험 조회 1번 → 로그 항목의 칸 이름만 세션에 알려 줌). 설계 §5.6 표를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다.
-- [ ] **Step 5:** `CLAUDE.md`·`docs/access-rights.md`·런북을 PR(사람 확인 필요: `CLAUDE.md`). Neon 덤프·복원 기록을 PR 댓글과 권한 기록에.
+- [x] **Step 5:** (#189·#190) `CLAUDE.md`·`docs/access-rights.md`·런북을 PR(사람 확인 필요: `CLAUDE.md`). Neon 덤프·복원 기록을 PR 댓글과 권한 기록에.
 
 ### Task 9: 정리 (전환 1주 뒤)
 
-- [ ] **Step 1 (운영자):** Neon 프로젝트 삭제(백업 포함), Vercel 의 Neon 통합 설치 정리. Neon 커넥터·`.claude/settings.json` Neon deny 는 그대로.
-- [ ] **Step 2:** `docs/access-rights.md` 줄, `CLAUDE.md` 에 남은 Neon 언급 정리(`db:studio` 등), `docs/status.md` '다음 할 일'·'알아 둘 것'(Cloud SQL·Terraform·런북·점검 위치), #147 에 "DB·함수 지역 서울 완료, 남은 것: 위탁·국외 이전 판정(#142)" 댓글, #142 에 §7 내용 댓글. #146 닫기.
+- [x] **Step 1 (운영자):** (2026-12-04, 사용자 결정으로 전환 당일. Neon 의 7일 복구 보관 조건이고 같은 통합에 다른 프로젝트 DB 2개가 있어 통합 설치는 남김 — 런북 12단계) Neon 프로젝트 삭제(백업 포함), Vercel 의 Neon 통합 설치 정리. Neon 커넥터·`.claude/settings.json` Neon deny 는 그대로.
+- [x] **Step 2:** `docs/access-rights.md` 줄, `CLAUDE.md` 에 남은 Neon 언급 정리(`db:studio` 등), `docs/status.md` '다음 할 일'·'알아 둘 것'(Cloud SQL·Terraform·런북·점검 위치), #147 에 "DB·함수 지역 서울 완료, 남은 것: 위탁·국외 이전 판정(#142)" 댓글, #142 에 §7 내용 댓글. #146 닫기.
 
 ---
 

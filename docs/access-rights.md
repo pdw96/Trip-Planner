@@ -2,26 +2,24 @@
 
 「개인정보의 안전성 확보조치 기준」(개인정보보호위원회고시) 제5조③: 접근 권한의 부여·변경·말소 내역을 기록하고 최소 3년간 보관한다. 이 파일과 그 git 기록이 보관 수단이다(지우거나 고쳐 쓰지 않고 줄을 더한다). 설계: `docs/superpowers/specs/2026-12-01-operator-access-design.md` §5.10.
 
-- 대상: GCP 프로젝트(서울 Cloud SQL — 2026-12-04 부터 프로덕션 DB, 백업, 접속기록 버킷), Neon 프로덕션 브랜치 `main`(전환 뒤 읽기 전용, Task 9 에서 삭제), Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
+- 대상: GCP 프로젝트(서울 Cloud SQL — 2026-12-04 부터 프로덕션 DB, 백업, 접속기록 버킷), Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
 - **접속 정보·비밀번호·열쇠 값·프로덕션 호스트 이름은 적지 않는다.** 저장소가 공개다.
 - 프로덕션 회원 데이터와 그것을 다루는 프로덕션 시스템(DB·백업·로그·접속기록, Vercel Production 환경 변수·배포, 통계 주소)에 닿는 권한을 주거나 바꾸거나 거두는 일(그 접속 정보·열쇠, 역할·비밀번호, 그것을 읽거나 바꾸는 계정·커넥터 도구, 세션이 그곳에 닿는 네트워크, 통합 설정)을 하거나 안내하면 같은 PR 이나 바로 뒤의 docs PR 로 "변경 내역"에 한 줄을 더하고 "지금 권한"을 고친다. 회원 데이터에 닿지 않는 변경(문서 사이트를 잠시 여는 허용 호스트, 법령 조회 같은 커넥터, 코드만 있는 GitHub 저장소 설정)은 적지 않는다. 근거: 제5조①~③ 의 기록 대상은 "개인정보처리시스템에 대한 접근 권한"이고, 제2조제1호는 그것을 "데이터베이스시스템 등 개인정보를 처리할 수 있도록 체계적으로 구성한 시스템"으로 정한다(2026-12-03 회고에서 범위를 좁힘. 그 전 줄은 그대로 둔다). 사용자가 혼자 바꾼 것은 다음 세션이 사용자에게 듣고 적는다.
 
 ## 지금 권한
 
-2026-12-04 기준(전환 뒤).
+2026-12-04 기준(전환 뒤, Neon 삭제 뒤).
 
 | 주체 | 대상 | 권한 | 근거 |
 |---|---|---|---|
-| 운영자(앱 주인) | Neon `main`(콘솔) | 소유자. DB 는 읽기 전용(`default_transaction_read_only = on`, 2026-12-04) | 전환 전 원본. Vercel 통합 연결은 2026-12-04 해제, Task 9 에서 프로젝트 삭제 |
-| 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
+| 운영자(앱 주인) | Vercel 프로젝트 | 관리(환경 변수는 모두 Sensitive 라 대시보드·CLI 에서도 값이 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
-| Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
-| Claude 세션 | 세션 컨테이너 안 로컬 Postgres(개발 DB) | 소유자(세션 `DATABASE_URL`, 127.0.0.1) | 회원 데이터 없음. Neon `dev` 브랜치는 #146 이전 뒤 삭제 예정 |
+| Claude 세션 | 세션 컨테이너 안 로컬 Postgres(개발 DB) | 소유자(세션 `DATABASE_URL`, 127.0.0.1) | 회원 데이터 없음 |
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
 | 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수는 2026-12-04 연결 해제로 없어짐 |
 | Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
-| Vercel Preview 빌드 | Neon `main`·Cloud SQL | 없음(Neon 통합 연결 해제, Workload Identity 는 Production 토큰만 받음) | 설계 §5.7 |
+| Vercel Preview 빌드 | Cloud SQL | 없음(Workload Identity 는 Production 토큰만 받음) | 설계 §5.7 |
 | 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
@@ -69,3 +67,4 @@
 - 2026-12-04 · 운영자가 Cloud SQL 에 Auth Proxy(IAM)로 접속해 `SET ROLE` 로 복원(14개 테이블, 행 수 Neon 과 같음), 주문형 백업 1개(서울) · #146 전환. 접속·문장은 접속기록 버킷에 운영자로 남음(`docs/access-log-review.md` 점검 기록) · 사용자, 세션 안내
 - 2026-12-04 · Vercel Production 에 `DB_CONNECTION`·`CLOUD_SQL_INSTANCE`·`CLOUD_SQL_DATABASE`·`CLOUD_SQL_IAM_USER`·`GCP_WIF_AUDIENCE`·`GCP_SERVICE_ACCOUNT_EMAIL`(모두 Sensitive, Production 만) 추가, 재배포 · 앱·마이그레이션을 Cloud SQL 로(#146). Neon 통합 변수는 되돌리기 창 동안 남김 · 사용자. 세션이 변수 이름·대상·Sensitive, 빌드의 `migrate: 적용할 것 없음`, READY, 통계 숫자 같음, 런타임 오류 없음, 운영자의 로그인·쓰기 확인
 - 2026-12-04 · Vercel Storage 의 Neon DB 에서 `trip-planner` 프로젝트 연결 해제(저장소·Neon 프로젝트는 남김) · 런북 10단계, 프로덕션 접속 정보(Neon 비밀번호가 든 `DATABASE_URL` 등 19개)를 Vercel 에서 없앰. 사용자 결정으로 24시간을 기다리지 않고 전환 약 2시간 뒤에 함(데이터는 Cloud SQL 시점 복구·주문형 백업·읽기 전용 Neon 이 지킴, 되돌리기는 Neon 접속 문자열을 다시 넣어야 함) · 사용자. 세션이 Production 변수에서 19개가 사라진 것, 해제 뒤 재배포(`dpl_9HzAt7…`)의 `migrate: 적용할 것 없음`·READY·통계 숫자 같음·런타임 오류 없음 확인
+- 2026-12-04 · Vercel Storage 에서 Neon DB 삭제 = Neon 프로젝트(`main`·`dev` 브랜치, Neon 쪽 백업 포함) 삭제. Neon 은 지운 프로젝트를 7일 복구용으로 보관한다(검색 요약, 원문 미확인 — 12/11 뒤 완전 삭제). Vercel 의 Neon 통합 설치는 그 복구 조건이고 같은 통합에 사용자의 다른 프로젝트 DB 2개가 있어 남김. Neon 커넥터와 `.claude/settings.json` 의 Neon deny 는 다른 프로젝트용으로 그대로 · #146 Task 9. 회원 데이터의 싱가포르 사본을 없앰. 사용자 결정으로 계획(1주 뒤)보다 일찍, 전환 당일에 함(데이터 사본은 Cloud SQL 자동·주문형 백업) · 사용자. 세션 안내

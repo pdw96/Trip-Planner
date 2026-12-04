@@ -24,13 +24,12 @@ updates:
         versions: [">=27"]
     groups:
       # 작은 버전에서도 DB 칸 추가(Better Auth)·마이그레이션 생성 변화(drizzle-kit, 0.x)가 있을 수 있어
-      # 모든 업데이트를 세션이 확인한다. 넷이 서로 엮여(Drizzle 어댑터) 한 PR 로 받는다.
+      # 모든 업데이트를 세션이 확인한다. 셋이 서로 엮여(Drizzle 어댑터) 한 PR 로 받는다.
       auth-db:
         patterns:
           - better-auth
           - drizzle-orm
           - drizzle-kit
-          - "@neondatabase/serverless"
       # 큰 버전이 짝과 따로 오면 둘 다 깨진다. 작은 버전은 npm-minor-and-patch 로 간다.
       react:
         patterns:
@@ -56,7 +55,6 @@ updates:
           - better-auth
           - drizzle-orm
           - drizzle-kit
-          - "@neondatabase/serverless"
           - "@biomejs/biome"
         update-types: [minor, patch]
 

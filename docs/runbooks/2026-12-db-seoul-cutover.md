@@ -240,3 +240,9 @@ Vercel → Integrations → Neon → Manage → 이 프로젝트 연결 해제. 
 - 주문형 백업: `cloudsql.backupRuns.create` 2건. `GenerateAccessToken` 4건은 앱 서비스 계정(Vercel 빌드·함수).
 
 끝나면 `kill %1`(프록시)과 `rm -rf ~/cutover`.
+
+## 12. Neon 삭제 (계획은 1주 뒤, Task 9)
+
+> 2026-12-04 실행: 사용자 결정으로 전환 당일에 했다(데이터 사본은 Cloud SQL 자동·주문형 백업).
+
+**팀** 대시보드(프로젝트 안 Storage 는 연결 해제 뒤 "Connect to a Database" 만 보인다 — 거기서 Connect 를 누르면 Neon 이 다시 연결된다) → **Storage** → `Trip-Planner` → **Settings** → **Delete Database**. Neon 프로젝트(`main`·`dev` 브랜치, Neon 쪽 백업)가 함께 지워진다. Neon 은 지운 프로젝트를 7일 동안 복구할 수 있게 보관하고, Vercel 에서 지운 것은 그 조직의 Vercel 통합이 남아 있어야 복구된다(검색 요약, 원문 미확인). 그래서 **Integrations → Neon → Uninstall 은 하지 않는다**. 같은 통합에 사용자의 다른 프로젝트 DB 2개가 있어 7일 뒤에도 하지 않는다.
