@@ -65,7 +65,7 @@ protoPayload.methodName:("DeleteLien" OR "DeleteProject" OR "DeleteBucket" OR "U
 ```sh
 R="--bucket=access-log --location=asia-northeast3 --view=_AllLogs --freshness=40d --limit=5000"
 T='timestamp>="2026-12-04T05:30:00Z"'
-q() { gcloud logging read "$T AND $1" $R --format="value($2)" 2>/dev/null; }
+q() { gcloud logging read "$T AND $1" $R --format="value($2)" 2>/dev/null | tee /tmp/al-q | cat; [ "$(wc -l < /tmp/al-q)" -lt 5000 ] || echo "!! 5000줄에서 잘림 — T 를 좁혀 다시" >&2; }
 who() { awk '{ if ($0=="") print "비어있음"; else if ($0 ~ /trip-planner-app/) print "앱역할"; else print "사람계정" }' | sort | uniq -c; }
 echo "로그인:"; q 'protoPayload.methodName="cloudsql.instances.login"' protoPayload.authenticationInfo.principalEmail | who
 echo "connect(접속지):"; q 'protoPayload.methodName="cloudsql.instances.connect"' protoPayload.authenticationInfo.principalEmail | who
