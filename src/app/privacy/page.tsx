@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
-import { currentPrivacyVersion } from "@/lib/privacy-versions";
+import { cacheLife } from "next/cache";
+import {
+  privacyVersionAt,
+  upcomingPrivacyVersion,
+} from "@/lib/privacy-versions";
 import { PRIVACY_BODIES } from "./bodies";
 import { PrivacyDocument } from "./privacy-document";
 
@@ -8,12 +12,21 @@ export const ensureStatic = "navigation";
 
 export const metadata: Metadata = { title: "개인정보 처리방침 · Trip Planner" };
 
-export default function PrivacyPage() {
-  const version = currentPrivacyVersion();
+// 시행일이 지나면 판이 바뀌므로 시간 기반 캐시(1시간 안에 새 판으로 넘어간다).
+async function CurrentPrivacy() {
+  "use cache";
+  cacheLife("hours");
+  const now = new Date();
+  const version = privacyVersionAt(now);
+  const upcoming = upcomingPrivacyVersion(now);
   const Body = PRIVACY_BODIES[version.effective];
   return (
-    <PrivacyDocument version={version}>
+    <PrivacyDocument version={version} upcoming={upcoming}>
       <Body />
     </PrivacyDocument>
   );
+}
+
+export default function PrivacyPage() {
+  return <CurrentPrivacy />;
 }

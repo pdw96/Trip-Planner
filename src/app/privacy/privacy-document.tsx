@@ -14,9 +14,13 @@ const linkClass = "underline underline-offset-4";
 // 판 상관없이 같은 틀: 앱 이름, (지난 판이면) 안내 한 줄, 본문, 이전 판 목록.
 export function PrivacyDocument({
   version,
+  upcoming = null,
   children,
 }: {
-  version: { effective: string; until: string | null };
+  // upcoming: 이 판이 아직 시행 전이다(시행 예정 판의 정적 페이지가 쓴다).
+  version: { effective: string; until: string | null; upcoming?: boolean };
+  // 지금 판 화면에서 안내할 시행 예정 판.
+  upcoming?: { effective: string } | null;
   children: React.ReactNode;
 }) {
   const previous = PRIVACY_VERSIONS.filter((v) => v.until !== null);
@@ -25,6 +29,22 @@ export function PrivacyDocument({
       <Link href="/" className="w-fit">
         <AppName />
       </Link>
+      {upcoming && (
+        <p className="text-sm text-sub">
+          {formatDate(upcoming.effective)}부터 바뀌는 처리방침이 있어요.{" "}
+          <Link href={`/privacy/${upcoming.effective}`} className={linkClass}>
+            바뀌는 판 보기
+          </Link>
+        </p>
+      )}
+      {version.upcoming && (
+        <p className="text-sm text-sub">
+          이 판은 {formatDate(version.effective)}부터 적용됩니다.{" "}
+          <Link href="/privacy" className={linkClass}>
+            지금 판 보기
+          </Link>
+        </p>
+      )}
       {version.until !== null && (
         <p className="text-sm text-sub">
           이 판은 {formatDate(version.effective)}부터{" "}
