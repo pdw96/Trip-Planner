@@ -1,5 +1,6 @@
 // 개인정보 처리방침의 접속 기록(#164): 회원이 접속하면(getCurrentUser) 응답 뒤에 접속 파일을, 탈퇴하면 회원 행을 지우기
 // 전에 탈퇴 파일을 버킷에 쓴다. 시행일 전(memberAccessLogActive)이거나 프로덕션이 아니면 아무것도 하지 않는다(설계 §5.2·§5.4).
+// 탈퇴 기록만은 표지 판이 끝난 뒤에도 93일 더 쓴다(memberWithdrawalRecordActive, 남은 접속 파일의 주인을 알 수 있게).
 // 회원 번호·IP·이메일·파일 이름을 로그에 남기지 않는다. 실패는 고정 문구 LoggableError 로만.
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -17,7 +18,10 @@ import {
   putRecord,
   warmUploadAuth,
 } from "@/lib/member-access-store";
-import { memberAccessLogActive } from "@/lib/privacy-versions";
+import {
+  memberAccessLogActive,
+  memberWithdrawalRecordActive,
+} from "@/lib/privacy-versions";
 
 // 서버 인스턴스마다 (회원, IP) 의 마지막 기록 시각(10분 묶음, 설계 §5.2).
 const dedupe = new AccessDedupe();
@@ -72,7 +76,8 @@ export async function recordWithdrawal(
   now: Date,
 ): Promise<void> {
   const config = memberAccessStoreConfig(process.env);
-  const plan = withdrawalRecordPlan(memberAccessLogActive(now), config);
+  // 접속 기록이 멈춘 뒤에도 남은 접속 파일(93일)이 있는 동안은 탈퇴 기록을 남긴다(memberWithdrawalRecordActive).
+  const plan = withdrawalRecordPlan(memberWithdrawalRecordActive(now), config);
   if (plan === "skip") return;
   // 부르는 쪽(deleteAccountAction)은 오류를 삼키고 화면 문구만 돌려주므로 여기서 고정 문구로 알린다.
   // 설정 빠짐(운영자가 고칠 것)과 쓰기 실패(GCS·토큰 교환 쪽)를 다른 문구로 남긴다.

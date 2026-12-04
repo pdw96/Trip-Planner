@@ -9,7 +9,8 @@ type PrivacyVersionEntry = {
   effective: string;
   until: string | null;
   // 이 판이 시행되는 동안 회원 접속기록을 수집한다. 수집하는 동안의 판은 모두 단다
-  // (뒤 판이 표지를 빼면 수집이 멈춘다). 표지를 바꾸는 판의 PR 이 수집을 켜고 끈다.
+  // (뒤 판이 표지를 빼면 접속 기록이 멈춘다. 탈퇴 기록은 그 뒤 93일 더 남긴다: memberWithdrawalRecordActiveIn).
+  // 표지를 바꾸는 판의 PR 이 수집을 켜고 끈다.
   memberAccessLog?: true;
 };
 
@@ -54,6 +55,35 @@ export function memberAccessLogActiveIn(
 ): boolean {
   const v = privacyVersionAtIn(list, now);
   return v.memberAccessLog === true && v.effective <= kstDate(now);
+}
+
+// 접속 파일의 보관 기간(버킷 보존 정책·자동 삭제 93일, 설계 §5.5).
+const MEMBER_ACCESS_RETENTION_DAYS = 93;
+
+// "YYYY-MM-DD" 에 days 일을 더한 날짜(달력 날짜 계산이라 UTC 로 해도 같다).
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+// 탈퇴 기록(설계 §5.4: 탈퇴 파일이 "마지막 접속 뒤 3개월"을 채운다)을 남길 때면 true.
+// 표지 판이 시행 중이거나, 표지 판의 시행이 끝난 날(until = 다음 판의 시행일, 한국 날짜) 뒤 93일이 아직 안 됐을 때.
+// 그 판의 마지막 접속 파일은 until 전날 23:59 KST 쯤 쓰이고 93일 보관되므로 until + 93일 0시 KST 에는 모두 사라진다.
+// 그래서 경계는 today < until + 93일(끝난 지 92일째까지 true, 93일째부터 false). 표지 판의 시행일 전에는
+// 접속 파일이 아직 없으므로 false(시행 전의 대체 판은 세지 않는다).
+export function memberWithdrawalRecordActiveIn(
+  list: readonly PrivacyVersionEntry[],
+  now: Date,
+): boolean {
+  const today = kstDate(now);
+  return list.some(
+    (v) =>
+      v.memberAccessLog === true &&
+      v.effective <= today &&
+      (v.until === null ||
+        today < addDays(v.until, MEMBER_ACCESS_RETENTION_DAYS)),
+  );
 }
 
 // 지난 판 = 다음 판이 이미 시행된 판. 공지 기간(until 이 미래)의 시행 중인 판은 지난 판이 아니다.
@@ -102,6 +132,10 @@ export function upcomingPrivacyVersion(
 
 export function memberAccessLogActive(now: Date): boolean {
   return memberAccessLogActiveIn(PRIVACY_VERSIONS, now);
+}
+
+export function memberWithdrawalRecordActive(now: Date): boolean {
+  return memberWithdrawalRecordActiveIn(PRIVACY_VERSIONS, now);
 }
 
 // 정규식·파싱 없이 목록의 시행일과 정확히 같은 값만 찾는다(경로 값이 그대로 들어오므로).

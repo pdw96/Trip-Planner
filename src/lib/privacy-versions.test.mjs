@@ -7,6 +7,8 @@ import {
   kstDate,
   memberAccessLogActive,
   memberAccessLogActiveIn,
+  memberWithdrawalRecordActive,
+  memberWithdrawalRecordActiveIn,
   PRIVACY_VERSIONS,
   previousPrivacyVersionsIn,
   privacyVersionAt,
@@ -164,5 +166,74 @@ test("표지 판이 하나뿐이고 시행일이 미래면 그 전에는 수집�
   assert.equal(
     memberAccessLogActiveIn(one, new Date("2027-01-09T15:00:00Z")),
     true,
+  );
+});
+
+// 표지 판 2027-01-10 ~ 2027-03-01(다음 판 시행일). 2027-03-01 + 92일 = 2027-06-01, + 93일 = 2027-06-02.
+const ENDED = [
+  { effective: "2027-03-01", until: null },
+  { effective: "2027-01-10", until: "2027-03-01", memberAccessLog: true },
+  { effective: "2026-12-12", until: "2027-01-10" },
+];
+
+test("탈퇴 기록: 표지 판 시행일 전에는 남기지 않는다(접속 파일이 아직 없다)", () => {
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-01-09T14:59:59Z")),
+    false,
+  );
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2026-12-01T00:00:00Z")),
+    false,
+  );
+});
+
+test("탈퇴 기록: 표지 판이 시행되는 동안 남긴다", () => {
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-01-09T15:00:00Z")),
+    true,
+  );
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-02-28T14:59:59Z")),
+    true,
+  );
+});
+
+test("탈퇴 기록: 표지 판이 끝난 뒤 92일째(KST)까지 남기고 93일째부터 멈춘다", () => {
+  // 끝난 날(2027-03-01 KST)부터 접속 기록은 멈추지만 탈퇴 기록은 계속한다.
+  const endDay = new Date("2027-02-28T15:00:00Z");
+  assert.equal(memberAccessLogActiveIn(ENDED, endDay), false);
+  assert.equal(memberWithdrawalRecordActiveIn(ENDED, endDay), true);
+  // 2027-06-01 23:59:59 KST = 끝난 지 92일째 마지막 순간.
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-06-01T14:59:59Z")),
+    true,
+  );
+  // 2027-06-02 00:00 KST = 끝난 지 93일: 마지막 접속 파일(2027-02-28 23:59 KST)도 93일이 지났다.
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-06-01T15:00:00Z")),
+    false,
+  );
+  assert.equal(
+    memberWithdrawalRecordActiveIn(ENDED, new Date("2027-12-01T00:00:00Z")),
+    false,
+  );
+});
+
+test("탈퇴 기록: 표지 판이 시행 중(until 이 null)이면 남긴다", () => {
+  const one = [{ effective: "2027-01-10", until: null, memberAccessLog: true }];
+  assert.equal(
+    memberWithdrawalRecordActiveIn(one, new Date("2030-01-01T00:00:00Z")),
+    true,
+  );
+});
+
+test("탈퇴 기록: 지금 목록에는 표지 판이 없어 남기지 않는다", () => {
+  assert.equal(
+    memberWithdrawalRecordActive(new Date("2026-12-04T00:00:00Z")),
+    false,
+  );
+  assert.equal(
+    memberWithdrawalRecordActive(new Date("2030-01-01T00:00:00Z")),
+    false,
   );
 });
