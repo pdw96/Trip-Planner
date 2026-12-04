@@ -4,7 +4,7 @@ resource "google_sql_database_instance" "main" {
   database_version = var.database_version
 
   # root_password 는 두지 않는다(상태 파일에 비밀이 남지 않게). 기본 사용자 postgres 비밀번호는 콘솔에서 무작위로.
-  deletion_protectoin = true
+  deletion_protection = true
 
   settings {
     # 공유 코어는 Enterprise 판에서만 된다(PostgreSQL 16+ 기본은 Enterprise Plus).
