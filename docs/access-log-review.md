@@ -16,15 +16,15 @@
 
 ## 필수 항목 5개
 
-제2조제3호. 전환 날 실제 기록으로 칸 이름을 확인한다(런북 11단계). 확인 전에는 아래가 예정이다.
+제2조제3호. 칸 이름은 전환 날(2026-12-04) 실제 기록으로 확인했다(런북 11단계).
 
 | 항목 | 어디서 |
 |---|---|
-| 식별자 | IAM 로그인 `authenticationInfo.principalEmail`, pgAudit `protoPayload.request.user`(`SET ROLE` 뒤 문장은 앱 역할로 나올 수 있다 — 그때는 `request.databaseSessionId` 로 로그인 기록과 잇는다) |
+| 식별자 | pgAudit `protoPayload.request.user`(`SET ROLE` 뒤에도 접속한 사람으로 남는다 — 확인함), IAM 로그인·`connect` 의 `protoPayload.authenticationInfo.principalEmail`. 문장과 로그인은 `protoPayload.request.databaseSessionId` 로 잇는다 |
 | 접속일시 | 각 항목의 `timestamp`(초 단위 이상) |
-| 접속지 | `postgres.log` 의 `connection authorized` 줄 `host=`(Auth Proxy 접속이면 클라이언트 IP 를 담는지 확인 중), IAM 로그인의 `requestMetadata.callerIp`(Studio 에는 없음) |
+| 접속지 | `cloudsql.instances.connect`(Auth Proxy 가 접속 인증서를 받는 Admin API, Admin Activity — 접속기록 버킷과 `_Required` 둘 다)의 `protoPayload.requestMetadata.callerIp`. 같은 계정의 그 뒤 1시간 안 로그인과 잇는다(프록시가 인증서를 다시 써 `connect` 가 로그인보다 적다). `postgres.log` 의 `host=` 는 늘 `[local]`, IAM 로그인에는 `callerIp` 가 없다(Studio·Auth Proxy 모두) |
 | 처리한 정보주체 | pgAudit `request.statement`(값은 남지 않는다: `pgaudit.log_parameter = off`. 직접 친 리터럴은 문장에 남는다) |
-| 수행업무 | pgAudit `request.command`·`request.auditClass`(READ·WRITE·DDL 등), 로그인·로그아웃(`connection authorized`·`disconnection`) |
+| 수행업무 | pgAudit `protoPayload.request.command`·`request.auditClass`(READ·WRITE·DDL 등), 로그인(`cloudsql.instances.login`, `postgres.log` 의 `connection authorized`)·로그아웃(`disconnection`) |
 
 ## 주기
 
@@ -39,9 +39,11 @@ GCP 콘솔 → 로깅 → 로그 탐색기 → 범위 수정 → 로그 뷰 `acc
 **Q1. 운영자 DB 접속**(pgAudit 문장, IAM 로그인, 로그인·로그아웃):
 
 ```
-protoPayload.methodName=("cloudsql.instances.query" OR "cloudsql.instances.login")
+protoPayload.methodName=("cloudsql.instances.query" OR "cloudsql.instances.login" OR "cloudsql.instances.connect")
 OR (logName:"cloudsql.googleapis.com%2Fpostgres.log" AND textPayload:("connection authorized" OR "disconnection"))
 ```
+
+항목이 많으면(복원·대량 작업은 수백 줄) 아래 '집계 스크립트' 로 본다.
 
 **Q2. 소유자 조작**(pgAudit 를 거치지 않고 데이터에 닿거나 기록을 바꿀 수 있는 것):
 
@@ -57,6 +59,23 @@ protoPayload.methodName:("cloudsql.instances.export" OR "cloudsql.instances.impo
 ```
 protoPayload.methodName:("DeleteLien" OR "DeleteProject" OR "DeleteBucket" OR "UpdateBucket" OR "DeleteSink" OR "UpdateSink" OR "CreateExclusion")
 ```
+
+**집계 스크립트**(Cloud Shell, 운영자). 값(IP·이메일·문장)은 출력하지 않고 개수와 분류만 낸다 — 세션에 그대로 붙여도 된다. `T` 를 지난 점검 시각으로 바꾼다.
+
+```sh
+R="--bucket=access-log --location=asia-northeast3 --view=_AllLogs --freshness=40d --limit=5000"
+T='timestamp>="2026-12-04T05:30:00Z"'
+q() { gcloud logging read "$T AND $1" $R --format="value($2)" 2>/dev/null; }
+who() { awk '{ if ($0=="") print "비어있음"; else if ($0 ~ /trip-planner-app/) print "앱역할"; else print "사람계정" }' | sort | uniq -c; }
+echo "로그인:"; q 'protoPayload.methodName="cloudsql.instances.login"' protoPayload.authenticationInfo.principalEmail | who
+echo "connect(접속지):"; q 'protoPayload.methodName="cloudsql.instances.connect"' protoPayload.authenticationInfo.principalEmail | who
+echo "  그중 callerIp 있음 $(q 'protoPayload.methodName="cloudsql.instances.connect" AND protoPayload.requestMetadata.callerIp:*' timestamp | wc -l)건"
+echo "문장 종류:"; q 'protoPayload.methodName="cloudsql.instances.query"' protoPayload.request.command | sort | uniq -c
+echo "문장 실행자:"; q 'protoPayload.methodName="cloudsql.instances.query"' protoPayload.request.user | who
+echo "Q2·Q3 메서드:"; q 'protoPayload.methodName:("export" OR "import" OR "clone" OR "restoreBackup" OR "instances.update" OR "instances.patch" OR "cloudsql.users" OR "backupRuns" OR "SetIamPolicy" OR "CreateServiceAccountKey" OR "GenerateAccessToken" OR "ConfigServiceV2" OR "WorkloadIdentityPool" OR "Lien" OR "DeleteProject" OR "Bucket" OR "Sink" OR "Exclusion")' protoPayload.methodName | sort | uniq -c
+```
+
+**평소 모습**(이상이 아님): `GenerateAccessToken` 은 앱 서비스 계정(Vercel 빌드·함수가 Workload Identity 로 받는 토큰). 앱의 `connect`·로그인은 싱크에서 빠져 버킷에 없다(`_Required` 에는 `connect` 가 남는다). 사람의 `GenerateAccessToken`·서비스 계정 키는 이상(기준 6).
 
 세션(읽기 전용 커넥터)이 매월 함께 보는 것: 접속기록 버킷의 `locked = true`·보관 400일(`get_bucket`), `_Required` 의 Q2·Q3 (싱크가 바뀌어 접속기록 버킷에 안 들어온 것이 있는지 대조), 인스턴스 플래그(`pgaudit.log = none`, `pgaudit.log_parameter = off`, `log_connections`·`log_disconnections` on, `cloudsql.enable_pgaudit` on)와 승인된 네트워크 없음(`get_instance`).
 
@@ -87,3 +106,4 @@ Cloud SQL 사용자 조작(`cloudsql.users.*`: 생성·`postgres` 비밀번호 �
 
 | 날짜 | 구분 | 결과 | 조치 |
 |---|---|---|---|
+| 2026-12-04 | 전환 | 이상 없음(운영자 접속 18회·문장 실행자 모두 운영자, 복원·백업은 #146 전환 사유) | 접속지 칸을 `cloudsql.instances.connect` 로 확정, 집계 스크립트 추가 |

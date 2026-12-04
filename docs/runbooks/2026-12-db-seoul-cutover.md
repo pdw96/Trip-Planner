@@ -1,6 +1,8 @@
 # DB 서울 전환 런북 (#146)
 
-Neon(싱가포르) 프로덕션 DB 를 Cloud SQL(서울)로 옮기고 앱을 그쪽으로 돌린다. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.7, 계획 Task 8.
+Neon(싱가포르) 프로덕션 DB 를 Cloud SQL(서울)로 옮기고 앱을 그쪽으로 돌린다.
+
+> **2026-12-04 실행함**(쓰기 멈춤 14:52 → 전환 배포 READY 15:24 KST, 약 32분). 그날 고친 것은 각 단계에 '실행에서 고침' 으로 적었다. 결과 기록은 #146 댓글. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.7, 계획 Task 8.
 
 - **누가**: 운영자가 실행한다(Cloud Shell, Neon 콘솔, Vercel 대시보드). 세션은 단계마다 확인한다(Vercel 배포·로그, 통계 주소, 읽기 전용 GCP 커넥터).
 - **언제**: 평일 새벽(회원이 적은 때), 자동 백업 창(01:00–05:00 KST) 이 끝난 **05시 뒤**에 시작한다. 창 안에서 하면 6단계 주문형 백업이 자동 백업과 겹쳐 기다리거나 실패한다. 전체 30~60분, 그중 쓰기가 막히는 시간은 2단계부터 8단계 확인까지 15~30분.
@@ -25,12 +27,14 @@ export PATH="$HOME/bin:$PATH" && cd ~/Trip-Planner && git pull && cd ~
 sudo install -d /usr/share/postgresql-common/pgdg
 sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
 . /etc/os-release && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
-sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-18
-export PATH="/usr/lib/postgresql/18/bin:$PATH" && pg_dump --version && psql --version
+sudo apt-get update -qq && sudo apt-get install -y postgresql-client-18
+export PATH="/usr/lib/postgresql/18/bin:$PATH" && pg_dump --version && psql --version   # → 둘 다 18.x. 16 이면 설치가 안 된 것(Cloud Shell 기본은 16)
 # Cloud SQL Auth Proxy v2. 이미 있으면 건너뛴다.
 command -v cloud-sql-proxy || { curl -fsSLo ~/bin/cloud-sql-proxy https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.3/cloud-sql-proxy.linux.amd64 && chmod +x ~/bin/cloud-sql-proxy; }
 cloud-sql-proxy --version
 ```
+
+실행에서 고침: `-qq` 를 주면 설치 실패가 화면에 안 보인다(2026-12-04 에 18 이 깔리지 않은 채 16 이 쓰였다 — 18 서버를 16 `pg_dump` 로는 덤프하지 못한다). 버전 줄로 확인한다. `export PATH` 는 이 터미널에만 남으니 이후 단계를 같은 터미널에서 한다. Cloud Shell 에는 Auth Proxy 가 이미 깔려 있다(2.28).
 
 `gcloud sql connect` 는 쓰지 않는다. 인스턴스에 내 IP 를 승인된 네트워크로 잠시 더한다(`infra/README.md` '지키는 것').
 
@@ -73,6 +77,15 @@ psql "$NEON_URL" -XAtc "SELECT usename = current_user AS same_role, count(*) FRO
 #   f 줄이 있으면 앱이 다른 역할로 붙어 있을 수 있다 — 멈추고 세션에 숫자를 알린다.
 ```
 
+실행에서 고침: 2026-12-04 에 `f|1` 이 나왔다. 역할 `neon_auth`(Neon Auth 기능의 내부 연결, `pgbouncer` 경유, idle)였고, 앱은 `neon_auth` 를 쓰지 않으며 이 역할은 `public`·`drizzle` 테이블에 쓰기 권한이 없었다(0개). 이렇게 확인한다:
+
+```sh
+psql "$NEON_URL" -XAc "SELECT usename, application_name, state FROM pg_stat_activity WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < '$FREEZE_AT'"
+psql "$NEON_URL" -XAtc "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public','drizzle') AND (has_table_privilege('neon_auth', format('%I.%I', schemaname, tablename), 'INSERT') OR has_table_privilege('neon_auth', format('%I.%I', schemaname, tablename), 'UPDATE') OR has_table_privilege('neon_auth', format('%I.%I', schemaname, tablename), 'DELETE'))"   # → 0
+```
+
+접속 문자열은 Neon 콘솔 → Connect 에서 브랜치 `main`, **Connection pooling 끔**(호스트에 `-pooler` 가 없어야 한다). `read -rs` 는 붙여 넣어도 아무것도 안 보이는 게 정상이다.
+
 세션에 "멈춤 끝" 을 알린다. 지금부터 앱의 저장·로그인은 실패하고 읽기는 된다.
 
 ## 3. 덤프 (Neon → Cloud Shell)
@@ -99,15 +112,17 @@ psql "$NEON_URL" -XAtc "SELECT datcollate FROM pg_database WHERE datname = curre
 TF="terraform -chdir=$HOME/Trip-Planner/infra"
 CONN=$($TF output -raw cloud_sql_instance_connection_name)
 APP_ROLE=$($TF output -raw cloud_sql_iam_user)
-cloud-sql-proxy --auto-iam-authn --gcloud-auth --port 5432 "$CONN" > proxy.log 2>&1 &
-sleep 3 && tail -n 3 proxy.log        # "ready for new connections"
+cloud-sql-proxy --auto-iam-authn --port 5432 "$CONN" > proxy.log 2>&1 &
+sleep 5 && tail -n 3 proxy.log        # "ready for new connections"
 export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=$($TF output -raw cloud_sql_database) PGUSER=$(gcloud config get account) PGSSLMODE=disable
 psql -XAtc "SELECT current_user = '$PGUSER', count(*) FROM pg_tables WHERE schemaname IN ('public', 'drizzle')"
 # → t|0 (운영자로 붙었고, 아직 빈 DB)
 psql -X -v ON_ERROR_STOP=1 --single-transaction -q -c "SET ROLE \"$APP_ROLE\"" -f dump.sql -c 'SET client_min_messages = error' -c 'ANALYZE'
-echo "복원 종료 코드 $?"              # → 0. 아니면 한 트랜잭션이라 아무것도 남지 않는다. 오류 줄에서 값 없는 부분만 세션에.
+echo "복원 종료 코드 $?"              # → 0(앞에 set_config·setval 출력이 나오는 것은 정상). 아니면 한 트랜잭션이라 아무것도 남지 않는다. 오류 줄에서 값 없는 부분만 세션에.
 # ANALYZE 는 통계를 새로 만든다. 시스템 표의 "permission denied to analyze" 경고는 숨긴다(앱 역할이 소유자가 아니라 건너뜀).
 ```
+
+실행에서 고침: Auth Proxy 2.28 은 `--auto-iam-authn` 과 `--gcloud-auth` 를 함께 받지 않는다. Cloud Shell 은 로그인한 계정이 기본 자격 증명(ADC)이라 `--auto-iam-authn` 만으로 된다(안 되면 `gcloud auth application-default login`).
 
 로컬 Postgres 16 에서 같은 명령(앱 역할이 DB·`public` 소유자, 운영자가 앱 역할 멤버이고 슈퍼유저 아님)으로 미리 해 봤다(2026-12-03 세션): 모든 테이블·색인·시퀀스와 두 스키마가 앱 역할 소유, 행 수 같음. 9단계 3의 비우기도 확인했다: `public` 에 슈퍼유저 소유 함수(pgaudit 대신)를 두고 비우면 테이블·시퀀스 0, 함수는 남음, 다시 복원 성공. 2단계의 멈춤·확인 명령도 같은 날 로컬에서 돌려 봤다.
 
@@ -142,7 +157,13 @@ rm -f dump.sql && unset NEON_URL
 
 ## 7. Vercel 전환
 
-1. 값 보기(운영자 화면에만): `$TF output`
+1. 값 보기(운영자 화면에만). `$TF output` 은 값에 따옴표를 붙이니 `-raw` 로 하나씩 본다:
+
+   ```sh
+   for o in cloud_sql_instance_connection_name cloud_sql_database cloud_sql_iam_user gcp_wif_audience gcp_service_account_email; do printf '%s\n  [%s]\n' "$o" "$($TF output -raw $o)"; done
+   ```
+
+   실행에서 고침: **휴대폰에서 길게 눌러 고르면 `:`·`@`·`.`·`/` 에서 끊겨 값의 일부만 복사된다.** 2026-12-04 에 두 번 `EBADCONNECTIONNAME` 으로 빌드가 실패했다(커넥터는 따옴표·공백이 있어도 받지만 `:` 가 두 개가 아니면 거부한다). 휴대폰이면 세션에 "값을 코드 블록으로" 달라고 한다 — 다섯 값은 비밀이 아닌 식별자이고, 세션이 커넥터·`infra/` 로 알아내 코드 블록으로 준다(운영자는 Cloud Shell 에서 같은지 `[ "$($TF output -raw …)" = … ]` 로 확인). 저장소에는 적지 않는다.
 2. Vercel 프로젝트 → Settings → Environment Variables → 하나씩 추가. **Environment 는 Production 만, Sensitive 켬**:
 
    | 이름 | 값 |
@@ -155,7 +176,7 @@ rm -f dump.sql && unset NEON_URL
    | `GCP_SERVICE_ACCOUNT_EMAIL` | `gcp_service_account_email` |
 
    Neon 통합이 넣은 `DATABASE_URL` 등은 **그대로 둔다**(`DB_CONNECTION=cloudsql` 이면 쓰이지 않는다). 되돌리기가 `DB_CONNECTION` 하나 지우기로 끝나게 하려는 것이고, 통합 해제는 24시간 뒤(10단계).
-3. Deployments → 맨 위 Production 배포 → ⋯ → **Redeploy**. 세션에 "재배포 누름".
+3. Deployments → **맨 위의 READY** Production 배포 → ⋯ → **Redeploy**. 세션에 "재배포 누름". 문서만 바뀐 커밋은 빌드를 건너뛰어 CANCELED 로 남는데, 그걸 Redeploy 하면 또 건너뛸 수 있다. READY 배포를 같은 커밋으로 다시 배포하면 `scripts/ignore-build.sh` 가 반드시 빌드한다.
 
 세션 확인: 빌드 로그에 `migrate: 대상 프로덕션`·`migrate: 적용할 것 없음`, 배포 READY.
 - 빌드가 실패하면 옛 배포(Neon, 읽기 전용)가 그대로 돈다. 빌드 로그의 `DB 연결 실패(code …)` 등을 세션이 읽고, 바로 고칠 수 없으면 되돌리기(9단계).
@@ -206,12 +227,14 @@ Vercel → Integrations → Neon → Manage → 이 프로젝트 연결 해제. 
 
 ## 11. 접속기록 확인 (전환 날, 운영자)
 
-4~5단계의 복원 접속이 첫 실제 기록이다. 로그 탐색기에서 접속기록 버킷(`access-log`, 뷰 `_AllLogs`)을 열고 `docs/access-log-review.md` 의 저장 쿼리를 돌려 아래를 **있음/없음과 칸 이름으로만** 세션에 알린다(값은 붙이지 않는다).
+4~5단계의 복원 접속이 첫 실제 기록이다. 로그 탐색기로는 항목이 수백 개(복원 문장마다 한 줄)라 보기 어렵다. Cloud Shell 에서 `docs/access-log-review.md` 의 '집계 스크립트' 를 돌려 개수·분류만 세션에 붙인다(값은 출력되지 않는다).
 
-1. `postgres.log` 의 `connection authorized` 줄: `host=` 뒤가 `cloudsqlproxy~` + IP 모양인지(접속지 후보).
-2. `cloudsql.instances.login`(Auth Proxy 로 붙은 것): `requestMetadata.callerIp` 가 있는지. Studio 로그인에는 없었다.
-3. pgAudit(`cloudsql.instances.query`)의 `COPY` 문장: `request.user` 가 운영자인지 앱 역할인지(`SET ROLE` 뒤). 앱 역할로 나오면 같은 `request.databaseSessionId` 의 로그인 기록으로 운영자를 잇는다.
-4. (2026-12-03 확인 끝) `cloudsql.users.*` 는 Data Access 로 접속기록 버킷에 들어온다(`docs/access-log-review.md`). 전환 날에는 확인하지 않아도 된다.
-5. 6단계 주문형 백업(`cloudsql.backupRuns` 등)과 Cloud Shell 의 `gcloud` 호출이 어느 칸으로 남는지.
+2026-12-04 결과(필수 5항목의 실제 칸은 `docs/access-log-review.md` 표에 반영):
 
-세션은 이 답으로 설계 §5.6 의 '필수 항목 5개' 표와 `docs/access-log-review.md` 를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다. 끝나면 `kill %1`(프록시)과 `rm -rf ~/cutover`.
+- `postgres.log` 의 `connection authorized` 18줄 모두 `host=[local]` — 새 네트워크 구조라 DB 에는 클라이언트 주소가 오지 않는다.
+- IAM 로그인(`cloudsql.instances.login`) 18건 모두 `requestMetadata.callerIp` 없음(Auth Proxy 도 Studio 와 같다).
+- **접속지는 `cloudsql.instances.connect`**(Auth Proxy 가 인증서를 받는 Admin API, Admin Activity)의 `requestMetadata.callerIp`·`authenticationInfo.principalEmail` 에 남는다. 사람 11건(버킷), 앱 서비스 계정 4건(싱크에서 빠져 `_Required` 에만). 프록시가 인증서를 1시간까지 다시 써서 로그인 수보다 적다.
+- 복원의 `COPY` 14문장 모두 `request.user` = 운영자(`SET ROLE` 뒤에도 접속한 사람으로 남는다). `REASSIGN OWNED` 는 필요 없었다.
+- 주문형 백업: `cloudsql.backupRuns.create` 2건. `GenerateAccessToken` 4건은 앱 서비스 계정(Vercel 빌드·함수).
+
+끝나면 `kill %1`(프록시)과 `rm -rf ~/cutover`.

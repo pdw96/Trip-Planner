@@ -140,7 +140,7 @@ GCP 자원을 만드는 방법:
 |---|---|
 | 식별자 | pgAudit 줄의 DB 사용자(= 운영자 Google 이메일), Cloud Audit Logs 의 `principalEmail` |
 | 접속일시 | 로그 항목 시각 |
-| 접속지 정보 | Cloud Audit Logs 의 `callerIp`(Admin API 호출, IAM 로그인). pgAudit 줄의 클라이언트 주소는 Studio 경유면 Google 내부 주소일 수 있다. → Studio 로그인에는 `callerIp` 가 없었다(2026-12-03). Auth Proxy 접속의 `postgres.log` `host=`·로그인 `callerIp` 를 전환 날 확인한다(런북 11단계) |
+| 접속지 정보 | Cloud Audit Logs 의 `callerIp`(Admin API 호출, IAM 로그인). pgAudit 줄의 클라이언트 주소는 Studio 경유면 Google 내부 주소일 수 있다. → Studio 로그인에는 `callerIp` 가 없었다(2026-12-03). 전환 날(2026-12-04) 확인: `postgres.log` 의 `host=` 는 늘 `[local]`, Auth Proxy 의 IAM 로그인에도 `callerIp` 가 없다. 접속지는 Auth Proxy 가 부르는 `cloudsql.instances.connect`(Admin Activity)의 `callerIp` 로 남고, 같은 계정의 로그인과 시각으로 잇는다. pgAudit 의 `request.user` 는 `SET ROLE` 뒤에도 접속한 사람이다 |
 | 처리한 정보주체 정보 | pgAudit 의 SQL 문(값 제외라 `WHERE id = $1` 형이면 대상이 안 보일 수 있다 — Studio 에서 직접 친 리터럴은 문장에 남는다. 부족하면 §8-4) |
 | 수행업무 | pgAudit 의 문장 종류(READ/WRITE/DDL)와 문장, 로그인·로그아웃 |
 

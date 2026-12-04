@@ -4,7 +4,7 @@
 
 ## 스택
 - Next.js 16 (App Router, `src/`), React 19, Tailwind CSS 4, TypeScript
-- DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 이전(Neon → GCP 서울 Cloud SQL, #146) 상황은 `docs/status.md`
+- DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 는 GCP 서울 Cloud SQL(2026-12-04 Neon 에서 전환, #146). 남은 정리(Neon 삭제)는 `docs/status.md`
 - 인증: Better Auth + Google 로그인 (`src/lib/auth.ts`, Drizzle 어댑터)
 - 배포: Vercel (`main` → 프로덕션, PR → 프리뷰)
 - 포맷/린트: Biome (`npm run lint`, `npm run format`)
