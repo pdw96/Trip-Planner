@@ -84,37 +84,53 @@ plan() {
   DIRS=""; t=$((s / 3600 * 3600)); while [ "$t" -lt "$e" ]; do DIRS="$DIRS $(date -u -d "@$t" +%Y/%m/%d/%H)"; t=$((t + 3600)); done
   echo "UTC $FROM ~ $TO(포함 안 함), 받을 폴더:$DIRS"
 }
-plan && mkdir -m 700 -p ~/ma-req && mkdir -m 700 -p ~/ma-req/out && cd ~/ma-req && for d in $DIRS; do
-  gcloud storage cp "gs://$B/access/$d/*" ./out/ 2>> cp.err || echo "!! $d 를 받지 못함 — 그 시간 기록이 없거나 권한·인증 문제. cp.err 를 본다"
-done
-find out -name '*.json' | wc -l   # 받은 파일 수(이 시간대 전체 회원)
+plan && mkdir -m 700 -p ~/ma-req && mkdir -m 700 -p ~/ma-req/out && cd ~/ma-req && {
+  for d in $DIRS; do
+    gcloud storage cp "gs://$B/access/$d/*" ./out/ 2>> cp.err || echo "!! $d 를 받지 못함 — 그 시간 기록이 없거나 권한·인증 문제. cp.err 를 본다"
+  done
+  find out -name '*.json' | wc -l   # 받은 파일 수(이 시간대 전체 회원). plan 이 실패하면 이 줄은 돌지 않는다
+}
 ```
 
 출력된 `UTC …` 줄이 1단계 표와 같은 방식인지 본다(KST 22시 → UTC 13시처럼 9시간 앞). `at` 경계는 `at` 과 같은 모양(밀리초 `.000Z`)이라 정각 줄도 빠지지 않는다.
 
-허가 대상으로 거른다(`FROM`·`TO` 는 위 `plan` 이 정한 값을 그대로 쓴다. 손으로 적지 않는다):
+허가 대상으로 거른다(`FROM`·`TO` 는 위 `plan` 이 정한 값을 그대로 쓴다. 손으로 적지 않는다). **허가서의 대상에 맞는 블록 하나만** 붙인다. 두 블록은 같은 `result.jsonl` 에 쓰므로 둘 다 붙이면 뒤 블록이 앞 결과를 덮어쓴다. 자리표시(`<IP>`·`<회원 번호>`)를 그대로 두거나 비워 두면, 또 위 `plan` 이 실패했으면 블록이 멈추고 `result.jsonl` 도 만들지 않는다.
 
 ```sh
 all() { find out -name '*.json' -exec cat {} + | jq -c --arg f "$FROM" --arg t "$TO" 'select(.at >= $f and .at < $t)'; }
+```
 
-# 허가서 대상이 IP 일 때: 그 IP 가 쓰인 시각(회원 번호는 넣지 않는다)
+**IP 로 찾을 때만**(허가서 대상이 IP: 그 IP 가 쓰인 시각, 회원 번호는 넣지 않는다):
+
+```sh
+unset U
 IP="<IP>"
-all | jq -c --arg ip "$IP" 'select(.ip == $ip) | {at, ip}' | sort > result.jsonl
-# 허가서 대상이 회원일 때: 그 회원의 IP 와 시각
+{ [ -n "$FROM" ] && [ -n "$IP" ] && [ "$IP" != "<IP>" ] || { echo "!! 위 plan 이 범위를 정하지 못했거나 IP 가 비었다(자리표시 그대로). 위 출력과 IP 를 고쳐 처음부터" >&2; false; }; } &&
+  all | jq -c --arg ip "$IP" 'select(.ip == $ip) | {at, ip}' | sort > result.jsonl &&
+  wc -l < result.jsonl   # 줄 수만 세션·대장에
+```
+
+**회원 번호로 찾을 때만**(허가서 대상이 회원: 그 회원의 IP 와 시각):
+
+```sh
+unset IP
 U="<회원 번호>"
-all | jq -c --arg u "$U" 'select(.userId == $u) | {at, ip}' | sort > result.jsonl
-wc -l < result.jsonl   # 줄 수만 세션·대장에
+{ [ -n "$FROM" ] && [ -n "$U" ] && [ "$U" != "<회원 번호>" ] || { echo "!! 위 plan 이 범위를 정하지 못했거나 회원 번호가 비었다(자리표시 그대로). 위 출력과 회원 번호를 고쳐 처음부터" >&2; false; }; } &&
+  all | jq -c --arg u "$U" 'select(.userId == $u) | {at, ip}' | sort > result.jsonl &&
+  wc -l < result.jsonl   # 줄 수만 세션·대장에
 ```
 
 **회원 번호를 넣을 때(따로, 반드시 확인 뒤)**: IP 대상 결과에 회원 번호를 붙이는 것은 **영장·법원 허가서가 인적 사항(회원 번호)까지 대상으로 적었을 때만** 한다(2단계, 회원 번호는 인적 사항으로 다룬다 — Claude 해석). 분명하지 않으면 하지 않고 위 `{at, ip}` 결과로 기관에 범위를 묻는다. 했으면 대장의 '제공한 것' 칸에 `회원 번호` 를 적고 근거(허가서·영장의 해당 문구)를 '근거 문서' 칸에 적는다.
 
 ```sh
-all | jq -c --arg ip "$IP" 'select(.ip == $ip) | {at, userId, ip}' | sort > result.jsonl
+{ [ -n "$IP" ] && [ "$IP" != "<IP>" ] || { echo "!! IP 대상(위 'IP 로 찾을 때만')을 먼저 한다" >&2; false; }; } &&
+  all | jq -c --arg ip "$IP" 'select(.ip == $ip) | {at, userId, ip}' | sort > result.jsonl
 ```
 
 **넘기기 전 확인(반드시)**: 아래를 찍어 **허가서 원본**(종이·사본)과 맞춘다. 위 `START_KST`·`END_KST`·`IP`·`U` 와 맞추는 것이 아니다 — 거기를 잘못 적었으면 둘은 서로 맞는다.
 
 ```sh
+echo "대상: IP=${IP-(없음)} 회원=${U-(없음)}"
 echo "입력 범위: $START_KST ~ $END_KST (KST, 끝 분 포함)"
 echo "계산 범위: $(TZ=Asia/Seoul date -d "$FROM" '+%F %T') ~ $(TZ=Asia/Seoul date -d "$TO" '+%F %T') (KST, 끝 포함 안 함 = 끝 분 + 1분)"
 jq -r .at result.jsonl | sort | sed -n '1p;$p' | while read -r t; do TZ=Asia/Seoul date -d "$t" '+%F %T KST'; done
@@ -123,6 +139,7 @@ jq -r '.ip' result.jsonl | sort -u                   # 서로 다른 IP
 jq -r '.userId // "(넣지 않음)"' result.jsonl | sort -u   # 서로 다른 회원 번호
 ```
 
+- `대상:` 줄이 허가서의 대상과 같아야 한다(IP 대상이면 `회원=(없음)`, 회원 대상이면 `IP=(없음)`, 자리표시 `<…>` 가 남았으면 틀린 것).
 - 입력·계산 범위가 허가서의 시간대와 같아야 한다(계산 범위의 끝은 허가서 끝 분 + 1분).
 - 결과의 첫·끝 시각이 모두 허가서의 시간대 안에 있어야 한다.
 - 칸(`keys`)이 허가서가 묻는 칸뿐이어야 한다. 회원 번호를 넣지 않았으면 `["at","ip"]` 한 줄, 넣었으면 `["at","ip","userId"]` 한 줄.
