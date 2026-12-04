@@ -1,5 +1,6 @@
 "use client";
 
+import { PrivacyLink } from "@/app/ui/privacy-link";
 import { secondaryButtonClass } from "@/app/ui/styles";
 
 // 예상하지 못한 오류(DB 연결 실패 등)에서 영어 기본 화면 대신 보이는 한국어 화면.
@@ -16,6 +17,7 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
       >
         다시 시도
       </button>
+      <PrivacyLink />
     </main>
   );
 }
