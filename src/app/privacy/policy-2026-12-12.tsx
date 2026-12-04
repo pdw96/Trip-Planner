@@ -170,7 +170,7 @@ export function Policy20261212() {
                 요청한 주소와 시각, 접속 지역, IP 주소, 브라우저 정보, 오류의
                 종류와 코드
               </td>
-              <td className={cellClass}>1시간</td>
+              <td className={cellClass}>30일</td>
             </tr>
             <tr>
               <td className={cellClass}>문의</td>
@@ -313,7 +313,7 @@ export function Policy20261212() {
             </tr>
             <tr>
               <td className={cellClass}>보유·이용 기간</td>
-              <td className={cellClass}>요청·오류 기록 1시간</td>
+              <td className={cellClass}>요청·오류 기록 30일</td>
             </tr>
             <tr>
               <td className={cellClass}>거부 방법과 효과</td>
