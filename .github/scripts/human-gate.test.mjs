@@ -101,6 +101,21 @@ test("isRisky: 로그 거르개는 위험, 그 시험은 아니다 (#159)", () =
   assert.equal(isRisky("src/lib/log-scrub.test.mjs"), false);
 });
 
+test("isRisky: 접속기록·탈퇴 순서·프로덕션 OIDC 는 위험, 그 시험은 아니다 (#164)", () => {
+  for (const f of [
+    "src/lib/gcp-auth.ts",
+    "src/lib/member-access.ts",
+    "src/lib/member-access-store.ts",
+    "src/lib/member-access-gate.ts",
+    "src/lib/member-access-record.ts",
+    "src/lib/privacy-versions.ts",
+    "src/app/account/actions.ts",
+  ])
+    assert.equal(isRisky(f), true, f);
+  assert.equal(isRisky("src/lib/member-access-gate.test.mjs"), false);
+  assert.equal(isRisky("src/app/account/messages.ts"), false);
+});
+
 test("isRisky: 만료 세션 정리 쿼리는 위험 (#194)", () => {
   assert.equal(isRisky("src/db/queries/purge.ts"), true);
   assert.equal(isRisky("src/app/api/internal/purge/route.ts"), true);
