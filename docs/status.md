@@ -33,9 +33,9 @@
 - **Dependabot ignore**: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
 - **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다). 초대 비밀값이 잠깐 남는 곳(요청 로그, 로그인 중 Better Auth `verification` 행 최대 10분, 옛 `/invite/<토큰>` 링크의 경로)은 공유 설계 §5.3 의 6 과 `/invite#<토큰>` 변경(#149) — #142 에 적을 때 지금 코드로 다시 본다.
 - **배포**:
-  - Vercel 무료 한도는 계정 전체(다른 프로젝트 포함) 하루 배포 100회. 걸리면 실패로 뜨고 24시간 뒤 풀린다. `vercel.json` 이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 그래서 PR 에는 미리보기가 없고 `next build` 는 CI `check` 가 확인한다.
+  - Vercel 은 Pro 요금제다(하루 배포 6000회, `docs/limits`). Hobby 때 하루 100회 한도 때문에 만든 설정이 남아 있고, 빌드 시간·비용을 아끼려고 그대로 둔다: `vercel.json` 이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 그래서 PR 에는 미리보기가 없고 `next build` 는 CI `check` 가 확인한다.
   - 프리뷰는 DB 접속 정보를 받지 않는다. 모듈 최상위에서 환경 변수를 요구하면 프리뷰 빌드가 멈추니, `src/db/index.ts` 처럼 첫 사용 때 확인한다(`src/lib/lazy-proxy.ts`). 로컬 재현: `env -u DATABASE_URL VERCEL_ENV=preview npx next build`. Vercel 의 `ignoreCommand` 환경에는 `origin` 리모트가 없다(#153).
-  - 세션 네트워크는 `*.vercel.app` 을 막고 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 만 열려 있다. 배포 확인은 Vercel MCP 의 READY, 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 런타임 로그·오류 도구는 deny(#142) — 오류는 운영자가 Vercel 화면 Logs(Hobby 1시간 보관)에서 보고 건수·종류만 알려 준다.
+  - 세션 네트워크는 `*.vercel.app` 을 막고 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 만 열려 있다. 배포 확인은 Vercel MCP 의 READY, 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 런타임 로그·오류 도구는 deny(#142) — 오류는 운영자가 Vercel 화면 Logs(Pro + Observability Plus 라 30일 보관, 한 번에 연속 14일까지 봄)에서 보고 건수·종류만 알려 준다.
 - **커넥터**: 막힌 것(Neon, Vercel 쓰기, `GCP SQL` 쓰기)과 이유는 `docs/production-access.md`. `GCP SQL`·`GCP Logging` 은 읽기 전용이고 도구 인자에 DB 프로젝트 ID 가 필요하다(저장소에 적지 않음 — 운영자에게 묻는다). 로그는 `_Required` 만 읽힌다. OAuth 앱이 테스트 상태라 7일마다 다시 연결해야 한다(끊기면 사용자에게 알린다).
 - **도구**:
   - 법령은 법제처 MCP(`klaw_mcp`)의 `get_article` 로 받아 그 본문만 인용한다. 고시(행정규칙)는 조회되지 않으니 공식 안내서·law.go.kr 링크로 적고 사람 확인으로 넘긴다.
