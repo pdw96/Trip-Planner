@@ -1,4 +1,4 @@
-# PR 마다 lint · typecheck · 게이트 스크립트 테스트 · 단위 시험 · build 를 돌립니다. main ruleset 의 필수 검사(`check`)입니다.
+# PR 마다 Terraform fmt·validate(infra/) · lint · typecheck · 게이트 스크립트 테스트 · 단위 시험 · build 를 돌립니다. main ruleset 의 필수 검사(`check`)입니다.
 # build 는 작업 브랜치의 Vercel 프리뷰를 끈 뒤(#29, vercel.json) 여기서 확인합니다.
 name: CI
 
@@ -20,6 +20,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # infra/(Terraform)의 모양과 설정이 말이 되는지만 본다(#202). GCP 자격 없이 provider 를 레지스트리에서 받기만 한다.
+      # 의도와 다른 값이나 GCP 쪽 거절(이름 충돌·권한)은 잡지 못한다 — 리뷰와 운영자의 plan·apply 몫.
+      # *.tf 만 본다. 운영자가 복사해 쓰는 *.example(tfvars·backend)은 검사 밖이다.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          # infra/README.md 의 운영자 설치 판·세션 설정 스크립트와 맞춘다. 올릴 때 셋을 함께 올린다.
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff infra
+      # -lockfile=readonly: 커밋된 .terraform.lock.hcl 과 다른 provider 를 받아야 하면 실패한다.
+      - run: terraform -chdir=infra init -backend=false -lockfile=readonly -input=false
+      - run: terraform -chdir=infra validate
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # Vercel 프로젝트(nodeVersion 26.x)와 맞춘다.
