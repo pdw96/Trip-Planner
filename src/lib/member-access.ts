@@ -38,9 +38,17 @@ export function scheduleAccessRecord(
   ip: string | null,
   now: Date,
 ): void {
-  if (!memberAccessLogActive(now) || ip === null) return;
+  if (!memberAccessLogActive(now)) return;
   const config = memberAccessStoreConfig(process.env);
   if (config === null) return;
+  if (ip === null) {
+    // 시행 중 프로덕션인데 요청 머리글에서 IP 를 못 얻음: 기록을 못 남기고 있음을 알린다. IP 자리에 빈 문자열
+    // (IP 와 겹치지 않음)로 묶어 회원당 10분에 한 번만 찍고, 설정 빠짐처럼 claim 을 풀지 않는다.
+    if (dedupe.claim(userId, "", now.getTime())) {
+      console.error(new LoggableError("[member-access] 접속 기록 IP 없음"));
+    }
+    return;
+  }
   if (!dedupe.claim(userId, ip, now.getTime())) return;
   if (config === "misconfigured") {
     // 시행 중 프로덕션에 설정이 빠짐: 기록을 못 남기고 있음을 알린다(묶음 덕에 (회원, IP)당 10분에 한 번).

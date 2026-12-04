@@ -2,14 +2,16 @@ import { isIP } from "node:net";
 
 // Vercel 문서(https://vercel.com/docs/headers/request-headers):
 // "Vercel overwrites this header and does not forward external IPs to prevent IP spoofing." (x-forwarded-for)
-// x-real-ip 는 "identical to the x-forwarded-for header" 라 둘 다 믿을 수 있다. x-real-ip 먼저, 없으면 x-forwarded-for 첫 값.
+// x-real-ip 는 "identical to the x-forwarded-for header" 라 둘 다 믿을 수 있다. x-real-ip 먼저, 없거나 비었거나
+// IP 가 아니면(포트가 붙은 값 등) x-forwarded-for 첫 값. 둘 다 쓸 수 없으면 null.
 export function pickClientIp(
   get: (name: string) => string | null,
 ): string | null {
-  const raw = get("x-real-ip") ?? get("x-forwarded-for");
-  if (raw === null) return null;
-  const first = raw.split(",")[0]?.trim() ?? "";
-  return isIP(first) !== 0 ? first : null;
+  for (const name of ["x-real-ip", "x-forwarded-for"]) {
+    const first = get(name)?.split(",")[0]?.trim() ?? "";
+    if (isIP(first) !== 0) return first;
+  }
+  return null;
 }
 
 export type RecordType = "access" | "withdrawn";

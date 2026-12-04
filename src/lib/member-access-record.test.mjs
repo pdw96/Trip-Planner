@@ -22,6 +22,28 @@ test("pickClientIp", () => {
   assert.equal(pickClientIp(h({ "x-real-ip": "not-an-ip" })), null);
   assert.equal(pickClientIp(h({})), null);
 });
+
+test("pickClientIp: x-real-ip 가 비었거나 IP 가 아니면 x-forwarded-for 첫 값", () => {
+  const h = (o) => (n) => o[n] ?? null;
+  const xff = { "x-forwarded-for": " 198.51.100.9 , 10.0.0.1" };
+  assert.equal(pickClientIp(h({ "x-real-ip": "", ...xff })), "198.51.100.9");
+  assert.equal(pickClientIp(h({ "x-real-ip": "   ", ...xff })), "198.51.100.9");
+  assert.equal(
+    pickClientIp(h({ "x-real-ip": "garbage", ...xff })),
+    "198.51.100.9",
+  );
+  assert.equal(
+    pickClientIp(h({ "x-real-ip": "1.2.3.4:5678", ...xff })),
+    "198.51.100.9",
+  );
+  assert.equal(
+    pickClientIp(
+      h({ "x-real-ip": "garbage", "x-forwarded-for": "also-garbage, 1.2.3.4" }),
+    ),
+    null,
+  );
+  assert.equal(pickClientIp(h({ "x-real-ip": "1.2.3.4:5678" })), null);
+});
 test("이름에는 시간 폴더와 id 만", () => {
   assert.equal(
     recordObjectName("access", new Date("2026-12-20T13:05:00Z"), "abc"),
