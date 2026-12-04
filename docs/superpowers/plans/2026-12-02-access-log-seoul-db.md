@@ -163,8 +163,8 @@
   - 로컬 Postgres 로 덤프·복원을 미리 해 봄: `--schema=public` 을 주면 `pg_dump` 가 `CREATE SCHEMA public` 을 써 복원이 멈춘다 → 그 한 줄만 뺀다. `SET ROLE` 복원으로 모든 객체가 앱 역할 소유. 읽기 전용 DB 에서 `ALTER DATABASE … RESET` 은 먼저 그 세션의 `default_transaction_read_only = off` 가 필요하다.
   - 세션 확인: 첫 자동 백업 `STATUS_ATTEMPT_FAILED`(System Event) → 런북 0단계에 성공한 백업 확인, 복원 뒤 주문형 백업. Cloud SQL 사용자 생성·`postgres` 비밀번호 재설정은 `_Required` Admin Activity 에 없음 → 운영자가 확인: Data Access 로 접속기록 버킷에 들어옴(싱크 생성 16:46 KST 뒤 24줄이 프로젝트 범위와 같음, 그 전 첫 적용분은 `_Default` 에만). Vercel OIDC 설정은 세션 도구로 안 보여 운영자가 확인.
 - [ ] **Step 2:** `docs/access-log-review.md` — 주기(매월 1회 + 운영자 DB 접속 직후), 로그 탐색기 저장 쿼리 3개(pgAudit 운영자 문장, 소유자 조작 목록 — 설계 §5.6, lien·프로젝트 삭제), 점검 기준(안내서 비정상 행위 예시), 사후조치, "1인 운영이라 별도 부서 점검 불가", 점검 기록 표(날짜·결과·조치, 내용 없이).
-- [ ] **Step 3 (운영자):** 평일 새벽에 런북 실행. 세션은 단계마다 확인: Vercel 배포 READY·`get_runtime_errors`·통계 주소 숫자가 전환 전과 같음, Task 7 신원으로 인스턴스 연결 수·플래그.
-- [ ] **Step 4:** 실제 로그로 필수 5항목 확인(운영자가 시험 조회 1번 → 로그 항목의 칸 이름만 세션에 알려 줌). 설계 §5.6 표를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다.
+- [x] **Step 3 (운영자):** (2026-12-04 금 낮에 실행 — 사용자 결정. 쓰기 멈춤 약 32분, 고친 것은 런북의 '실행에서 고침') 평일 새벽에 런북 실행. 세션은 단계마다 확인: Vercel 배포 READY·`get_runtime_errors`·통계 주소 숫자가 전환 전과 같음, Task 7 신원으로 인스턴스 연결 수·플래그.
+- [x] **Step 4:** (2026-12-04, 접속지는 `cloudsql.instances.connect` 의 `callerIp`) 실제 로그로 필수 5항목 확인(운영자가 시험 조회 1번 → 로그 항목의 칸 이름만 세션에 알려 줌). 설계 §5.6 표를 실제 칸 이름으로 고치고 첫 점검 기록을 남긴다.
 - [ ] **Step 5:** `CLAUDE.md`·`docs/access-rights.md`·런북을 PR(사람 확인 필요: `CLAUDE.md`). Neon 덤프·복원 기록을 PR 댓글과 권한 기록에.
 
 ### Task 9: 정리 (전환 1주 뒤)

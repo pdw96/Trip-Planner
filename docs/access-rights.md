@@ -2,32 +2,32 @@
 
 「개인정보의 안전성 확보조치 기준」(개인정보보호위원회고시) 제5조③: 접근 권한의 부여·변경·말소 내역을 기록하고 최소 3년간 보관한다. 이 파일과 그 git 기록이 보관 수단이다(지우거나 고쳐 쓰지 않고 줄을 더한다). 설계: `docs/superpowers/specs/2026-12-01-operator-access-design.md` §5.10.
 
-- 대상: Neon 프로덕션 브랜치 `main`, Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`), GCP 프로젝트(서울 Cloud SQL·접속기록 버킷, #146 전환 대상).
+- 대상: GCP 프로젝트(서울 Cloud SQL — 2026-12-04 부터 프로덕션 DB, 백업, 접속기록 버킷), Neon 프로덕션 브랜치 `main`(전환 뒤 읽기 전용, Task 9 에서 삭제), Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
 - **접속 정보·비밀번호·열쇠 값·프로덕션 호스트 이름은 적지 않는다.** 저장소가 공개다.
 - 프로덕션 회원 데이터와 그것을 다루는 프로덕션 시스템(DB·백업·로그·접속기록, Vercel Production 환경 변수·배포, 통계 주소)에 닿는 권한을 주거나 바꾸거나 거두는 일(그 접속 정보·열쇠, 역할·비밀번호, 그것을 읽거나 바꾸는 계정·커넥터 도구, 세션이 그곳에 닿는 네트워크, 통합 설정)을 하거나 안내하면 같은 PR 이나 바로 뒤의 docs PR 로 "변경 내역"에 한 줄을 더하고 "지금 권한"을 고친다. 회원 데이터에 닿지 않는 변경(문서 사이트를 잠시 여는 허용 호스트, 법령 조회 같은 커넥터, 코드만 있는 GitHub 저장소 설정)은 적지 않는다. 근거: 제5조①~③ 의 기록 대상은 "개인정보처리시스템에 대한 접근 권한"이고, 제2조제1호는 그것을 "데이터베이스시스템 등 개인정보를 처리할 수 있도록 체계적으로 구성한 시스템"으로 정한다(2026-12-03 회고에서 범위를 좁힘. 그 전 줄은 그대로 둔다). 사용자가 혼자 바꾼 것은 다음 세션이 사용자에게 듣고 적는다.
 
 ## 지금 권한
 
-2026-12-03 기준.
+2026-12-04 기준(전환 뒤).
 
 | 주체 | 대상 | 권한 | 근거 |
 |---|---|---|---|
-| 운영자(앱 주인) | Neon `main`(콘솔) | 소유자 | 개인정보처리자 본인. 문의·장애 때 원본 조회, 데이터 수정 실행 |
+| 운영자(앱 주인) | Neon `main`(콘솔) | 소유자. DB 는 읽기 전용(`default_transaction_read_only = on`, 2026-12-04) | 전환 전 원본. 되돌리기 창(24시간) 뒤 통합 해제, Task 9 에서 프로젝트 삭제 |
 | 운영자 | Vercel 프로젝트·Storage | 관리(DB 접속 정보는 "Production environment only" 라 대시보드·CLI 에서도 읽히지 않음) | 배포 설정 |
 | 운영자 | 통계 주소 | 통계만(열쇠) | 앱 개선 |
 | Claude 세션 | Neon `main` | 없음(세션 환경에 접속 정보 없음. Neon 커넥터는 계정에 읽기 전용으로 연결돼 있으나 이 저장소 `.claude/settings.json` deny 로 막음 — 세션 안 장치) | 설계 §5.1·§5.3 |
 | Claude 세션 | 세션 컨테이너 안 로컬 Postgres(개발 DB) | 소유자(세션 `DATABASE_URL`, 127.0.0.1) | 회원 데이터 없음. Neon `dev` 브랜치는 #146 이전 뒤 삭제 예정 |
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
-| 앱 서버(Vercel Production) | Neon `main` | 소유자 역할(`DATABASE_URL`) | 앱 동작 |
-| Vercel Production 빌드 | Neon `main` | 소유자 역할(`DATABASE_URL_UNPOOLED`)로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
+| 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수(`DATABASE_URL` 등)는 되돌리기용으로 아직 남음(쓰이지 않음) |
+| Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
 | Vercel Preview 빌드 | Neon `main` | 없음(통합 연결이 Production 만) | 설계 §5.7 |
 | 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
-| 운영자 | Cloud SQL `trip_planner`(아직 회원 데이터 없음) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
+| 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
-| 앱 서비스 계정 | Cloud SQL | `cloudsql.client`·`cloudsql.instanceUser`, DB·`public` 스키마 소유자. Vercel Production OIDC(이 Vercel 프로젝트의 Production 토큰만)로만 가장 | 전환 뒤 앱 동작. 아직 Vercel 에 설정 안 함 |
-| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기. 접속기록 버킷·`_Default` 는 못 읽음 | 설계 §5.11. 커넥터는 아직 연결 안 함(#146 Task 7) |
-| Claude 세션 | GCP 프로젝트 | 없음(자격 없음) | Task 7 에서 읽기 전용 계정 커넥터로 |
+| 앱 서비스 계정 | Cloud SQL | `cloudsql.client`·`cloudsql.instanceUser`, DB·`public`·`drizzle` 스키마와 모든 테이블 소유자. Vercel Production OIDC(이 Vercel 프로젝트의 Production 토큰만)로만 가장 | 앱 동작. Vercel Production 변수 설정(2026-12-04) |
+| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기, 읽기 도구 이름 허용 목록 조건의 `mcp.toolUser`. 접속기록 버킷·`_Default` 는 못 읽음 | 설계 §5.11. claude.ai 커넥터 `GCP SQL`·`GCP Logging` 으로 연결(#174) |
+| Claude 세션 | GCP 프로젝트 | 위 읽기 전용 계정의 커넥터 도구만(쓰기·SQL 도구는 claude.ai 차단 + `.claude/settings.json` deny) | 설정·Admin Activity 확인 |
 
 ## 변경 내역
 
@@ -65,3 +65,6 @@
 - 2026-12-03 · DB 프로젝트에 Google Auth Platform 동의 화면(외부·테스트, 테스트 사용자 = 읽기 전용 계정)과 OAuth 웹 클라이언트(AI 에이전트용 표시) 생성, claude.ai 사용자 지정 커넥터 `GCP SQL`·`GCP Logging` 을 읽기 전용 계정으로 연결, claude.ai 에서 `GCP SQL` 쓰기·SQL 도구 차단 · 세션용 읽기 전용 커넥터(설계 §5.11) · 사용자, 세션 안내·확인
 - 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com`·`support.google.com` 를 잠시 추가했다가 같은 날 제거 · OAuth 클라이언트 'AI 에이전트용' 설정 공식 도움말 확인 · 사용자 요청, 세션이 추가·제거(승인 카드)
 - 2026-12-03 · Trip-Planner 클라우드 환경 허용 호스트에 `docs.cloud.google.com` 을 잠시 추가했다가 같은 날 제거 · #146 시점 복원(PITR) 트랜잭션 로그 저장 위치 공식 문서 확인 · 사용자 요청, 세션이 추가·제거(승인 카드)
+- 2026-12-04 · Neon `main` DB 를 읽기 전용으로(`ALTER DATABASE … SET default_transaction_read_only = on`), 멈춤 전 연결 끊기(0개, `neon_auth` 내부 연결 1개는 옮길 테이블에 쓰기 권한 없음 확인) · #146 전환 쓰기 멈춤 · 사용자(Cloud Shell), 세션 안내
+- 2026-12-04 · 운영자가 Cloud SQL 에 Auth Proxy(IAM)로 접속해 `SET ROLE` 로 복원(14개 테이블, 행 수 Neon 과 같음), 주문형 백업 1개(서울) · #146 전환. 접속·문장은 접속기록 버킷에 운영자로 남음(`docs/access-log-review.md` 점검 기록) · 사용자, 세션 안내
+- 2026-12-04 · Vercel Production 에 `DB_CONNECTION`·`CLOUD_SQL_INSTANCE`·`CLOUD_SQL_DATABASE`·`CLOUD_SQL_IAM_USER`·`GCP_WIF_AUDIENCE`·`GCP_SERVICE_ACCOUNT_EMAIL`(모두 Sensitive, Production 만) 추가, 재배포 · 앱·마이그레이션을 Cloud SQL 로(#146). Neon 통합 변수는 되돌리기 창 동안 남김 · 사용자. 세션이 변수 이름·대상·Sensitive, 빌드의 `migrate: 적용할 것 없음`, READY, 통계 숫자 같음, 런타임 오류 없음, 운영자의 로그인·쓰기 확인

@@ -9,7 +9,7 @@
 | 세션 환경 변수 | 프로덕션 접속 정보를 두지 않음. `DATABASE_URL` 은 세션 안 로컬 Postgres |
 | Neon 커넥터 | 이 저장소의 `.claude/settings.json` deny(`mcp__Neon`, `mcp__Neon__*`). 계정 연결은 다른 프로젝트용(읽기 전용). **세션 안 장치**라 세션이 그 파일을 고치면 풀린다 — 그래서 `.claude/**` 는 위험 경로이고, 세션은 이 deny 를 지우거나 우회하지 않는다. 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
 | Vercel 커넥터 | 같은 곳에서 "쓰기/삭제 도구" 묶음 차단(배포 만들기·프로모트·롤백, 환경 변수·프로젝트 수정, 샌드박스). 읽기 전용(배포·빌드 로그·런타임 오류)은 허용 |
-| Vercel 의 DB 접속 정보 | Storage 설정 "Production environment only": Production 에만, 대시보드·CLI 에서도 읽히지 않음 |
+| Vercel 의 DB 접속 정보 | Cloud SQL(2026-12-04 부터 프로덕션)에는 비밀번호가 없다: 앱은 Vercel Production OIDC → Workload Identity → 앱 서비스 계정 IAM 로그인으로만 붙고, 그 신원은 이 프로젝트의 Production 토큰만 받는다(`infra/iam.tf`). Vercel 변수는 식별자뿐(Sensitive). 옛 Neon 접속 정보는 Storage "Production environment only" 로 Production 에만, 대시보드·CLI 에서도 읽히지 않음(되돌리기 창 뒤 통합 해제) |
 | push 로 일어나는 프리뷰 빌드 | Neon 통합의 연결 환경을 Production 만으로(프리뷰 빌드는 DB 접속 정보를 받지 않음) |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
@@ -18,10 +18,16 @@
 
 ## 남는 것
 
-- Neon 콘솔(운영자 본인), 세션이 쓴 코드를 통한 의도적 우회(AI 리뷰와 위험 경로 승인으로 다룬다, 사람이 앱 코드를 읽지 않고 구조로도 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
+- 운영자 본인의 GCP 콘솔·Cloud Shell(프로젝트 Owner. DB 접속·소유자 조작은 접속기록 버킷과 `_Required` 에 남고 `docs/access-log-review.md` 로 점검한다)과 Neon 콘솔(Task 9 까지), 세션이 쓴 코드를 통한 의도적 우회(AI 리뷰와 위험 경로 승인으로 다룬다, 사람이 앱 코드를 읽지 않고 구조로도 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
 - Vercel 읽기 전용 묶음에는 환경 변수 값을 읽는 도구(`get_project_env`)가 남아 있다. DB 접속 정보와 비밀 키는 모두 Sensitive 라 값이 돌아오지 않는다.
 
-## Neon (프로덕션 DB, #146 전환 전까지)
+## Cloud SQL (프로덕션 DB, 2026-12-04 부터)
+
+- GCP DB 프로젝트의 서울(`asia-northeast3`) Cloud SQL PostgreSQL 18. 자원은 `infra/`(Terraform, 운영자가 Cloud Shell 에서 적용), 운영 절차는 `infra/README.md`, 전환 기록은 `docs/runbooks/2026-12-db-seoul-cutover.md`·#146.
+- 운영자 DB 접속은 Auth Proxy + psql 만(Studio 안 씀), 접속기록 점검은 `docs/access-log-review.md`.
+- 백업은 서울, 자동 8개(약 8일) + 시점 복원 7일.
+
+## Neon (전환 전 프로덕션 DB — 2026-12-04 부터 읽기 전용, Task 9 에서 삭제)
 
 - 프로젝트 `Trip-Planner`(`round-haze-44237754`, ap-southeast-1). 개인 조직이 아니라 Vercel 이 관리하는 조직 "Vercel: pdw96's projects"(`org-calm-heart-03203548`)에 있다. Vercel Storage 의 이 DB 는 "Production environment only"(접속 정보는 Production 에만, Sensitive)다.
 - `main` 브랜치(기본 브랜치, Vercel 프로덕션)가 앱이 쓰는 DB 다. 회원 데이터가 있다.
