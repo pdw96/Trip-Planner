@@ -49,3 +49,7 @@ export const emptyStateClass =
 export const sectionTitleClass = "text-lg font-bold";
 
 export const subTitleClass = "text-[13px] font-semibold text-sub";
+
+// 처리방침 링크(#142). 첫 화면·오류 화면·내 정보에서 같은 모양으로 눈에 띄게.
+export const privacyLinkClass =
+  "text-sm font-bold text-foreground underline underline-offset-4";

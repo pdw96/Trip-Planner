@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { GoogleSignInButton, SignOutButton } from "@/app/auth-buttons";
 import { InAppBrowserNotice } from "@/app/in-app-browser-notice";
 import { AppName } from "@/app/ui/app-name";
+import { PrivacyLink } from "@/app/ui/privacy-link";
 import { cardClass, subTitleClass } from "@/app/ui/styles";
 import { getCurrentAccount, getCurrentUser } from "@/lib/session";
 
@@ -56,6 +57,9 @@ async function AccountContent() {
       </div>
       <section className="flex flex-col gap-2 border-t border-rule pt-6">
         <h2 className={subTitleClass}>계정</h2>
+        <div className="w-fit">
+          <PrivacyLink />
+        </div>
         <Link
           href="/account/delete"
           className="w-fit text-sm text-sub underline underline-offset-4"

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AppName } from "@/app/ui/app-name";
 import { MiniLine } from "@/app/ui/mini-line";
+import { PrivacyLink } from "@/app/ui/privacy-link";
 import { primaryButtonClass, quietButtonClass } from "@/app/ui/styles";
 import { getCurrentUser } from "@/lib/session";
 import { ACCOUNT_DELETED_NOTICE } from "../account/messages";
@@ -15,16 +16,23 @@ export default function Home({
 }: {
   searchParams: Promise<{ deleted?: string | string[] }>;
 }) {
+  // 처리방침 링크는 Suspense 밖: 불러오는 중이나 DB 가 멎었을 때, 로그인 여부와 상관없이 보여야 한다.
+  // 레이아웃이 감싸는 요소 없이 받으므로 fragment 로 돌려준다.
   return (
-    <Suspense
-      fallback={
-        <main className="flex flex-1 items-center justify-center px-6 py-24">
-          <p className="text-sub">불러오는 중…</p>
-        </main>
-      }
-    >
-      <HomeOrSignIn searchParams={searchParams} />
-    </Suspense>
+    <>
+      <Suspense
+        fallback={
+          <main className="flex flex-1 items-center justify-center px-6 py-24">
+            <p className="text-sub">불러오는 중…</p>
+          </main>
+        }
+      >
+        <HomeOrSignIn searchParams={searchParams} />
+      </Suspense>
+      <footer className="flex justify-center px-4 pb-6">
+        <PrivacyLink />
+      </footer>
+    </>
   );
 }
 
