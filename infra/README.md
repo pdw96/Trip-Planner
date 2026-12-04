@@ -112,6 +112,9 @@
 
 Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세계 어느 데이터센터에나 둘 수 있음)이고 위치를 바꿀 수 없다. 처리방침은 운영자 접속기록 등을 서울에 둔다고 적으므로, 서울 버킷 `default-seoul`(30일)을 만들고 `_Default` 싱크의 목적지를 그리로 바꾼다(`logging.tf`, Cloud Logging 안내 'Regionalize your logs' 와 같은 방법). 이미 global 에 쌓인 로그는 옮길 수 없어 `_Default` 버킷 보관을 1일로 줄여 지운다 — 줄이면 Google 이 7일 유예 뒤 지운다. 유예 중에는 조회되지 않고, 보관을 다시 늘리면 되살릴 수 있다. 유예가 끝나면 되살릴 수 없다.
 
+처리방침 시행일(2026-12-12) 전에 옛 로그가 지워지도록 **2026-12-05 까지** 적용한다. 늦어지면 적용일 + 7일까지 global 에 남은 기간을 `docs/access-log-review.md` 점검 기록에 적는다.
+
+0. 적용 전 `gcloud logging sinks describe _Default` 의 `exclusions` 가 비었는지 본다. Terraform 이 싱크를 넘겨받으면 제외 필터를 비운다(이 코드는 제외 필터를 두지 않는다). 있으면 세션에 이름만 알린다.
 1. 이 PR 머지 뒤 `git pull` → 적용 4(`plan` 요약을 세션에). 예상(`delete` 0):
    - `create google_logging_project_bucket_config.default_seoul`
    - `create google_logging_project_sink.default`(이미 있는 `_Default` 싱크를 넘겨받아 목적지를 바꾼다)
@@ -123,7 +126,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
    - 몇 분 뒤 로그 탐색기 → 범위 수정 → 로그 뷰 `default-seoul` / `_AllLogs` 에 새 항목이 들어오는지(앱이 DB 에 붙으면 `postgres.log` 가 생긴다). 세션에는 들어왔는지만 알린다(내용은 붙이지 않는다).
 4. 세션은 읽기 전용 커넥터의 `get_bucket` 으로 두 버킷의 위치·보관 기간을 다시 본다. 싱크 설정은 커넥터 도구에 없어 운영자 확인(3)으로 갈음한다.
 
-이 적용은 다음 월간 점검의 Q3 에 `CreateBucket`·`UpdateSink`·`UpdateBucket` 으로 나온다(`docs/access-log-review.md` 점검 기록에 #197 사유로 적는다).
+이 적용은 다음 월간 점검에 `CreateBucket`(Q2 의 `ConfigServiceV2`)·`UpdateSink`·`UpdateBucket`(Q3) 으로 나온다(`docs/access-log-review.md` 점검 기록에 #197 사유로 적는다).
 
 남는 global: `_Required`(Admin Activity·System Event, 400일, 바꿀 수 없음 — 운영자·서비스 계정의 관리 조작이고 회원 값은 들어가지 않는다고 본다), 로그 탐색기의 최근·저장한 쿼리(조직 없는 프로젝트는 위치를 정할 수 없다). 그래서 로그 탐색기 필터에 회원 값(이메일 등)을 직접 쓰지 않는다.
 
