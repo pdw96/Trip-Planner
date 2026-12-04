@@ -216,7 +216,7 @@ Trip Planner(이하 "서비스")를 운영하는 박도원(이하 "운영자")�
 
 | 위탁받는 자(수탁자) | 위탁하는 업무 |
 |---|---|
-| [Google Cloud 계약 법인명 — §10 확인] | 데이터베이스와 백업, 운영자 접속기록의 보관(서울 리전) |
+| Google Cloud Korea LLC | 데이터베이스와 백업, 운영자 접속기록의 보관(서울 리전) |
 | Vercel Inc. | 서비스 서버 실행(서울 리전)과 웹 호스팅, 요청·오류 기록의 보관 |
 
 수탁자가 바뀌면 이 처리방침으로 지체 없이 알립니다. 국외에서 처리하는 부분은 7번에 적었습니다.
@@ -329,7 +329,7 @@ Trip Planner(이하 "서비스")를 운영하는 박도원(이하 "운영자")�
 - **질문 1 → 정함(2026-12-04)**: 지금은 그대로 적는다(로그인 기록은 로그아웃하면 바로, 아니면 탈퇴 때 지움). 만료된 세션 행을 지우는 정리는 #194.
 - **질문 2 → 정함(2026-12-04)**: Claude 는 런타임 로그를 읽지 않는다. 이 PR 에서 `.claude/settings.json` deny(런타임 로그·오류, 관측 조회·추적, Web Analytics, `vercel logs`)와 배포 확인 문장(CLAUDE.md·`.claude/rules/migrations.md`·`docs/status.md`·`docs/production-access.md`)을 바꾸고 `docs/access-rights.md` 에 적었다. 그래서 이 PR 은 위험 경로를 건드린다(`human-approved` 필요). claude.ai 커넥터 설정에서 같은 도구를 끄는 것은 사용자에게 권한다.
 - **질문 3 → 확인(2026-12-04)**: 허용 호스트를 잠시 열어 원문을 받았다. Vercel 은 주 처리 시설이 미국(DPA) → §7 7번에 국외 이전으로 적음. 런타임 로그 Hobby 1시간. Google 은 저장 데이터를 모두 AES-256 으로 암호화 → §7 8번에 넣음.
-- **확인 (운영자)**: Google Cloud 결제 계정의 계약 법인명(결제 → 결제 프로필에 나온다). 운영자 이름(박도원)·문의 이메일(`dowonpark.privacy@gmail.com`, 문의 전용 개인용 Gmail 계정, 앱 이름이 바뀌어도 쓰도록 앱 이름을 넣지 않음)은 받음(2026-12-04).
+- **확인 → 끝남**: Google Cloud 계약 법인은 결제 주소가 한국이면 Google Cloud Korea LLC(원문 `cloud.google.com/terms/google-entity`: Google Cloud Platform 계약은 "Customer's billing address" 기준, South Korea → "Google Cloud Korea LLC", 단 "Unless previously agreed with Google otherwise"). 결제 주소가 한국이 아니면 바꾼다. 운영자 이름(박도원)·문의 이메일(`dowonpark.privacy@gmail.com`, 문의 전용 개인용 Gmail 계정, 앱 이름이 바뀌어도 쓰도록 앱 이름을 넣지 않음)은 받음(2026-12-04).
 - **Claude 제안**: 문의 이메일 보유 기간 "답변을 마친 날부터 1년".
 
 ## 11. 빌더에게 남기는 것
