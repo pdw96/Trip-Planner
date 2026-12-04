@@ -19,6 +19,7 @@ export function PrivacyDocument({
   version: { effective: string; until: string | null };
   children: React.ReactNode;
 }) {
+  const previous = PRIVACY_VERSIONS.filter((v) => v.until !== null);
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6">
       <Link href="/" className="w-fit">
@@ -35,19 +36,20 @@ export function PrivacyDocument({
         </p>
       )}
       {children}
-      <section className="flex flex-col gap-3 border-t border-rule pt-6">
-        <h2 className={sectionTitleClass}>이전 판</h2>
-        <ul className="flex flex-col gap-1.5 text-sm">
-          {PRIVACY_VERSIONS.map((v) => (
-            <li key={v.effective}>
-              <Link href={`/privacy/${v.effective}`} className={linkClass}>
-                {formatDate(v.effective)}부터 적용
-              </Link>
-              {v.until === null && " (지금 판)"}
-            </li>
-          ))}
-        </ul>
-      </section>
+      {previous.length > 0 && (
+        <section className="flex flex-col gap-3 border-t border-rule pt-6">
+          <h2 className={sectionTitleClass}>이전 판</h2>
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {previous.map((v) => (
+              <li key={v.effective}>
+                <Link href={`/privacy/${v.effective}`} className={linkClass}>
+                  {formatDate(v.effective)}부터 적용
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </main>
   );
 }

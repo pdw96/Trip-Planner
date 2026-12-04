@@ -148,7 +148,8 @@ export function Policy20261212() {
             <tr>
               <td className={cellClass}>로그인 기록</td>
               <td className={cellClass}>
-                세션 정보(만료 시각, 만든 시각), 접속한 IP 주소, 브라우저 정보
+                세션 정보(세션 토큰, 만료 시각, 만든·고친 시각), 접속한 IP 주소,
+                브라우저 정보
               </td>
               <td className={cellClass}>
                 로그아웃하면 바로 삭제. 로그아웃하지 않은 기록은 유효
@@ -386,8 +387,10 @@ export function Policy20261212() {
             않습니다.
           </li>
           <li>
-            브라우저 설정에서 쿠키를 막을 수 있습니다. 쿠키를 막으면 로그인할 수
-            없습니다.
+            브라우저 설정에서 쿠키 저장을 막거나, 쿠키를 남기지 않는
+            창(시크릿·InPrivate·비밀 모드)을 쓸 수 있습니다. 쿠키 저장을 막으면
+            로그인할 수 없고, 쿠키를 남기지 않는 창에서는 창을 닫으면 로그인이
+            풀립니다.
             <ul className={ulClass}>
               <li>
                 웹 브라우저 Chrome: 오른쪽 위 "⁝" 선택 {">"} 새 시크릿 창
