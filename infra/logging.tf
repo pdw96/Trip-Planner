@@ -24,6 +24,9 @@ locals {
     "(resource.type=\"cloudsql_database\" AND logName:\"cloudsql.googleapis.com%2Fpostgres.log\" AND (textPayload:\"connection authorized\" OR textPayload:\"disconnection\") AND NOT textPayload:\"${local.app_db_user}\" AND NOT textPayload:\"user=cloudsqladmin\")",
     # 서비스 계정 가장(GenerateAccessToken). Vercel OIDC(앱)의 교환은 제외, 사람이 가장한 것만.
     "(protoPayload.serviceName=\"iamcredentials.googleapis.com\" AND NOT protoPayload.authenticationInfo.principalSubject:\"${local.wif_pool_match}\")",
+    # 운영자의 회원 접속기록 읽기(#164). 앱은 읽기 권한이 없다. 앱 쓰기는 DATA_WRITE 를 켜지 않아 남지 않는다.
+    # Cloud Storage Data Access 기록은 resource.type="gcs_bucket" 이고 버킷 이름이 resource.labels.bucket_name 에 있다.
+    "(protoPayload.serviceName=\"storage.googleapis.com\" AND resource.labels.bucket_name=\"${google_storage_bucket.member_access.name}\" AND logName:\"cloudaudit.googleapis.com%2Fdata_access\")",
     # IAM·lien·프로젝트·로그 설정 변경
     "(logName:\"cloudaudit.googleapis.com%2Factivity\" AND protoPayload.serviceName=(\"iam.googleapis.com\" OR \"cloudresourcemanager.googleapis.com\" OR \"logging.googleapis.com\"))",
   ])

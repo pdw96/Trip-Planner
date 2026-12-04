@@ -1,0 +1,50 @@
+# 회원 접속기록 버킷(#164). 앱이 로그인·로그아웃 기록을 객체로 쓰고 93일 뒤 지운다. 설계 §5.5.
+# 앱은 쓰기만 한다(objectCreator). 읽기·삭제·덮어쓰기 권한이 없어, 앱이 뚫려도 기록을 읽거나 고치지 못한다.
+# 운영자의 읽기는 project.tf 의 Storage DATA_READ 감사로 남아 access-log 버킷(logging.tf)으로 간다.
+resource "google_storage_bucket" "member_access" {
+  name          = "${var.project_id}-member-access"
+  location      = var.region
+  storage_class = "STANDARD"
+
+  # 객체별 ACL 과 공개 접근을 끈다. 접근은 버킷 IAM 하나로만 정한다.
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  # 93일 동안은 지우거나 덮어쓸 수 없다. 잠그지 않는다(is_locked = false): 잠그면 되돌릴 수 없고 이 기간을 줄일 수 없다.
+  # 잠글지는 기록이 들어오는 것을 확인한 뒤 따로 정한다.
+  retention_policy {
+    retention_period = 93 * 86400
+    is_locked        = false
+  }
+
+  # 보관 기간이 끝난 객체는 93일 뒤 자동으로 지운다.
+  lifecycle_rule {
+    condition {
+      age = 93
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  # 소프트 삭제(기본 7일)를 끈다. 지운 기록이 기간을 넘겨 남지 않게 한다.
+  soft_delete_policy {
+    retention_duration_seconds = 0
+  }
+
+  versioning {
+    enabled = false
+  }
+
+  # 기록이 든 버킷은 terraform destroy 로 지워지지 않게 한다.
+  force_destroy = false
+
+  depends_on = [google_project_service.apis]
+}
+
+# 앱 서비스 계정에는 객체 만들기만 준다.
+resource "google_storage_bucket_iam_member" "app_member_access" {
+  bucket = google_storage_bucket.member_access.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.app.email}"
+}
