@@ -110,7 +110,7 @@
 
 ## 회원 접속기록 버킷 (운영자, #164)
 
-회원 로그인·로그아웃 기록(설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md` §5.5)을 `member-access.tf` 의 Cloud Storage 버킷에 93일 둔다. 앱은 쓰기만 하고(`roles/storage.objectCreator`) 읽기·삭제 권한이 없다. 운영자가 읽으면 Storage DATA_READ 감사가 남고 싱크가 `access-log` 버킷으로 보낸다(`logging.tf` 필터의 `storage.googleapis.com` 줄).
+회원 접속기록(회원 번호·IP·시각, 대체로 10분에 한 줄)과 탈퇴 회원 이메일(설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md` §5.5, 운영 문서 `docs/runbooks/member-access-requests.md`)을 `member-access.tf` 의 Cloud Storage 버킷에 93일 둔다. 앱은 쓰기만 하고(`roles/storage.objectCreator`) 읽기·삭제 권한이 없다. 운영자가 읽으면 Storage DATA_READ 감사가 남고 싱크가 `access-log` 버킷으로 보낸다(`logging.tf` 필터의 `storage.googleapis.com` 줄).
 
 1. **PR 머지 전**: 로그 탐색기에서 `logging.tf` 의 Storage 필터를 그대로 넣어 본다(`resource.labels.bucket_name` 은 아직 없는 버킷 이름 `<프로젝트 ID>-member-access`). 이 버킷 말고 다른 버킷 읽기가 걸리지 않아야 한다. 적용 전에는 버킷도 DATA_READ 도 없어 어떤 필터든 0건이라, 이 단계는 질의 문법만 확인한다. 실제 안전장치는 `resource.labels.bucket_name` 이 이 버킷 이름과 정확히 같은지(`=`, 부분 일치 아님) 보는 것이다. 잠근 `access-log` 버킷은 400일 동안 지울 수 없어, 필터가 넓으면 잘못 들어온 기록도 못 지운다.
 2. 머지 뒤 `git pull` → 적용 4·5(`plan` 요약을 세션에 → `apply`). 예상(`delete` 0): `create google_storage_bucket.member_access`, `create google_storage_bucket_iam_member.app_member_access`, `create google_project_iam_audit_config.storage`, `create google_project_service.apis["storage.googleapis.com"]`, `update google_logging_project_sink.access_log`(필터).

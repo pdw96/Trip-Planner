@@ -1,4 +1,5 @@
-# 회원 접속기록 버킷(#164). 앱이 로그인·로그아웃 기록을 객체로 쓰고 93일 뒤 지운다. 설계 §5.5.
+# 회원 접속기록 버킷(#164). 앱이 회원 접속기록(회원 번호·IP·시각, 대체로 10분에 한 줄)과 탈퇴 회원 이메일을
+# 객체로 쓰고 93일 뒤 지운다. 설계 §5.5.
 # 앱은 쓰기만 한다(objectCreator). 읽기·삭제·덮어쓰기 권한이 없어, 앱이 뚫려도 기록을 읽거나 고치지 못한다.
 # 운영자의 읽기는 project.tf 의 Storage DATA_READ 감사로 남아 access-log 버킷(logging.tf)으로 간다.
 resource "google_storage_bucket" "member_access" {
