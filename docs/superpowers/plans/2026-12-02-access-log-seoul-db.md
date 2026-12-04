@@ -169,7 +169,7 @@
 
 ### Task 9: 정리 (전환 1주 뒤)
 
-- [x] **Step 1 (운영자):** (2026-12-04, 사용자 결정으로 전환 당일. Neon 의 7일 복구 보관 조건이라 통합 설치는 남김 — 런북 12단계) Neon 프로젝트 삭제(백업 포함), Vercel 의 Neon 통합 설치 정리. Neon 커넥터·`.claude/settings.json` Neon deny 는 그대로.
+- [x] **Step 1 (운영자):** (2026-12-04, 사용자 결정으로 전환 당일. Neon 의 7일 복구 보관 조건이고 같은 통합에 다른 프로젝트 DB 2개가 있어 통합 설치는 남김 — 런북 12단계) Neon 프로젝트 삭제(백업 포함), Vercel 의 Neon 통합 설치 정리. Neon 커넥터·`.claude/settings.json` Neon deny 는 그대로.
 - [x] **Step 2:** `docs/access-rights.md` 줄, `CLAUDE.md` 에 남은 Neon 언급 정리(`db:studio` 등), `docs/status.md` '다음 할 일'·'알아 둘 것'(Cloud SQL·Terraform·런북·점검 위치), #147 에 "DB·함수 지역 서울 완료, 남은 것: 위탁·국외 이전 판정(#142)" 댓글, #142 에 §7 내용 댓글. #146 닫기.
 
 ---
