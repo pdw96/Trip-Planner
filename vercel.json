@@ -8,5 +8,11 @@
       "dependabot/**": false
     }
   },
-  "ignoreCommand": "sh scripts/ignore-build.sh"
+  "ignoreCommand": "sh scripts/ignore-build.sh",
+  "crons": [
+    {
+      "path": "/api/internal/purge",
+      "schedule": "17 * * * *"
+    }
+  ]
 }
