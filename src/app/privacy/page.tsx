@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 import {
+  kstDate,
   privacyVersionAt,
   upcomingPrivacyVersion,
 } from "@/lib/privacy-versions";
@@ -21,7 +22,7 @@ async function CurrentPrivacy() {
   const upcoming = upcomingPrivacyVersion(now);
   const Body = PRIVACY_BODIES[version.effective];
   return (
-    <PrivacyDocument version={version} upcoming={upcoming}>
+    <PrivacyDocument version={version} upcoming={upcoming} today={kstDate(now)}>
       <Body />
     </PrivacyDocument>
   );

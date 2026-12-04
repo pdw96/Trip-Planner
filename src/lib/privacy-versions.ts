@@ -47,11 +47,40 @@ export function upcomingPrivacyVersionIn<T extends PrivacyVersionEntry>(
   return nearest;
 }
 
+// 시행일 이후만 수집한다: 아직 시행 중인 판이 없을 때의 대체 판(가장 오래된 판)은 수집하지 않는다.
 export function memberAccessLogActiveIn(
   list: readonly PrivacyVersionEntry[],
   now: Date,
 ): boolean {
-  return privacyVersionAtIn(list, now).memberAccessLog === true;
+  const v = privacyVersionAtIn(list, now);
+  return v.memberAccessLog === true && v.effective <= kstDate(now);
+}
+
+// 지난 판 = 다음 판이 이미 시행된 판. 공지 기간(until 이 미래)의 시행 중인 판은 지난 판이 아니다.
+export function isPastVersion(
+  v: { until: string | null },
+  today: string,
+): boolean {
+  return v.until !== null && v.until <= today;
+}
+
+export function previousPrivacyVersionsIn<T extends PrivacyVersionEntry>(
+  list: readonly T[],
+  today: string,
+): T[] {
+  return list.filter((v) => isPastVersion(v, today));
+}
+
+// 시행 중인 판보다 앞선, 아직 시행 전인 판이면 true.
+export function isUpcomingVersionIn(
+  list: readonly PrivacyVersionEntry[],
+  effective: string,
+  now: Date,
+): boolean {
+  return (
+    effective > kstDate(now) &&
+    effective > privacyVersionAtIn(list, now).effective
+  );
 }
 
 // 지금(now) 시행 중인 판.
@@ -81,4 +110,11 @@ export function findPrivacyVersion(
 ): { effective: PrivacyEffective; until: string | null } | null {
   const found = PRIVACY_VERSIONS.find((v) => v.effective === date);
   return found ? { effective: found.effective, until: found.until } : null;
+}
+
+export function isUpcomingPrivacyVersion(
+  effective: string,
+  now: Date,
+): boolean {
+  return isUpcomingVersionIn(PRIVACY_VERSIONS, effective, now);
 }

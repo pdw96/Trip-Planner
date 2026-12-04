@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   findPrivacyVersion,
+  isPastVersion,
+  isUpcomingVersionIn,
   kstDate,
   memberAccessLogActive,
   memberAccessLogActiveIn,
   PRIVACY_VERSIONS,
+  previousPrivacyVersionsIn,
   privacyVersionAt,
   privacyVersionAtIn,
   upcomingPrivacyVersionIn,
@@ -117,5 +120,49 @@ test("시행 중인 판이 아직 없으면(첫 판 시행일 전) 가장 오래
   assert.equal(
     privacyVersionAtIn(LIST, new Date("2026-12-04T00:00:00Z")).effective,
     "2026-12-12",
+  );
+});
+
+test("공지 기간의 시행 중인 판은 지난 판이 아니고, 시행 뒤에 지난 판이 된다", () => {
+  const during = kstDate(new Date("2027-01-03T00:00:00Z"));
+  const inForce = privacyVersionAtIn(LIST, new Date("2027-01-03T00:00:00Z"));
+  assert.equal(inForce.effective, "2026-12-20");
+  assert.equal(isPastVersion(inForce, during), false);
+  assert.equal(isPastVersion(inForce, "2027-01-10"), true);
+  assert.equal(isPastVersion({ until: null }, "2099-01-01"), false);
+});
+
+test("이전 판 목록은 시행 중인 판과 예정 판을 뺀다", () => {
+  const eff = (d) =>
+    previousPrivacyVersionsIn(LIST, kstDate(new Date(d))).map(
+      (v) => v.effective,
+    );
+  assert.deepEqual(eff("2027-01-03T00:00:00Z"), ["2026-12-12"]);
+  assert.deepEqual(eff("2027-01-10T00:00:00Z"), ["2026-12-20", "2026-12-12"]);
+});
+
+test("예정 판 판별", () => {
+  const now = new Date("2027-01-03T00:00:00Z");
+  assert.equal(isUpcomingVersionIn(LIST, "2027-01-10", now), true);
+  assert.equal(isUpcomingVersionIn(LIST, "2026-12-20", now), false);
+  assert.equal(
+    isUpcomingVersionIn(
+      PRIVACY_VERSIONS,
+      "2026-12-12",
+      new Date("2026-12-04T00:00:00Z"),
+    ),
+    false,
+  );
+});
+
+test("표지 판이 하나뿐이고 시행일이 미래면 그 전에는 수집하지 않는다", () => {
+  const one = [{ effective: "2027-01-10", until: null, memberAccessLog: true }];
+  assert.equal(
+    memberAccessLogActiveIn(one, new Date("2027-01-09T14:59:59Z")),
+    false,
+  );
+  assert.equal(
+    memberAccessLogActiveIn(one, new Date("2027-01-09T15:00:00Z")),
+    true,
   );
 });
