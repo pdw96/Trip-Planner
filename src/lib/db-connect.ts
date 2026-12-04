@@ -5,8 +5,9 @@
 // 오류 메시지에는 변수 이름만 넣고 값(URL·연결 이름)은 넣지 않는다.
 import { Connector } from "@google-cloud/cloud-sql-connector";
 import { getVercelOidcToken } from "@vercel/oidc";
-import { type AuthClient, ExternalAccountClient } from "google-auth-library";
+import type { AuthClient } from "google-auth-library";
 import pg from "pg";
+import { gcpAuthClient } from "./gcp-auth.ts";
 
 export type DbConnection =
   | { kind: "url"; url: string }
@@ -86,18 +87,10 @@ function cloudSqlAuth(
   conn: Extract<DbConnection, { kind: "cloudsql" }>,
   deps: PoolDeps,
 ): AuthClient {
-  const client = ExternalAccountClient.fromJSON({
-    type: "external_account",
-    audience: conn.audience,
-    subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
-    token_url: "https://sts.googleapis.com/v1/token",
-    service_account_impersonation_url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${conn.serviceAccount}:generateAccessToken`,
-    subject_token_supplier: {
-      getSubjectToken: () => deps.getToken(conn.audience),
-    },
-  });
-  if (!client) throw new Error("Cloud SQL 인증을 만들 수 없습니다.");
-  return client;
+  return gcpAuthClient(
+    { audience: conn.audience, serviceAccount: conn.serviceAccount },
+    deps.getToken,
+  );
 }
 
 // 첫 연결 때 한 번 연결 옵션(커넥터의 stream 등)을 구해 pool 설정에 더한다. 실패하면 다음 연결 때 다시 구한다.
