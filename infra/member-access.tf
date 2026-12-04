@@ -36,8 +36,10 @@ resource "google_storage_bucket" "member_access" {
     enabled = false
   }
 
-  # 기록이 든 버킷은 terraform destroy 로 지워지지 않게 한다.
-  force_destroy = false
+  # 기록이 든 버킷은 실수로 지워지지 않게 한다. PREVENT 는 빈 버킷의 destroy·교체도 막고,
+  # force_destroy = false 는 객체가 든 버킷 삭제를 막는다(logging.tf 의 기록 버킷과 같은 방식).
+  deletion_policy = "PREVENT"
+  force_destroy   = false
 
   depends_on = [google_project_service.apis]
 }
