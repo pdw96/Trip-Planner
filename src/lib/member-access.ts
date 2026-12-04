@@ -40,7 +40,8 @@ export function scheduleAccessRecord(
   if (!dedupe.claim(userId, ip, now.getTime())) return;
   if (config === "misconfigured") {
     // 시행 중 프로덕션에 설정이 빠짐: 기록을 못 남기고 있음을 알린다(묶음 덕에 (회원, IP)당 10분에 한 번).
-    accessFailed();
+    // claim 을 일부러 풀지 않는다: 풀면 요청마다 이 로그가 찍힌다(설정이 고쳐질 때까지 되풀이).
+    console.error(new LoggableError("[member-access] 접속 기록 설정 없음"));
     return;
   }
   try {
@@ -76,17 +77,20 @@ export async function recordWithdrawal(
   const config = memberAccessStoreConfig(process.env);
   const plan = withdrawalRecordPlan(memberAccessLogActive(now), config);
   if (plan === "skip") return;
+  // 부르는 쪽(deleteAccountAction)은 오류를 삼키고 화면 문구만 돌려주므로 여기서 고정 문구로 알린다.
+  // 설정 빠짐(운영자가 고칠 것)과 쓰기 실패(GCS·토큰 교환 쪽)를 다른 문구로 남긴다.
+  if (plan === "fail" || config === null || config === "misconfigured") {
+    const error = new LoggableError("[member-access] 탈퇴 기록 설정 없음");
+    console.error(error);
+    throw error;
+  }
   try {
-    if (plan === "fail" || config === null || config === "misconfigured") {
-      throw new LoggableError("[member-access] 탈퇴 기록 설정 없음");
-    }
     await putRecord(
       config,
       recordObjectName("withdrawn", now, randomUUID()),
       withdrawnRecordBody(userId, email, now),
     );
   } catch (error) {
-    // 부르는 쪽(deleteAccountAction)은 오류를 삼키고 화면 문구만 돌려주므로 여기서 고정 문구로 알린다.
     console.error(new LoggableError("[member-access] 탈퇴 기록 실패"));
     throw error;
   }
