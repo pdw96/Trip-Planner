@@ -13,13 +13,15 @@
 | push 로 일어나는 프리뷰 빌드 | DB 접속 정보를 받지 않음: Cloud SQL 신원(Workload Identity)은 Production 토큰만 받음 |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
-| GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그는 읽지 못함 |
+| GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그와 회원 접속기록 버킷(Cloud Storage, #164)은 읽지 못함 |
+| 회원 접속기록 버킷(Cloud Storage, #164) | 세션 읽기 전용 계정에 이 버킷 권한이 없다(Storage 역할 없음). 앱 서비스 계정은 이 버킷에 파일을 만들기만 한다(`roles/storage.objectCreator`, 보기·지우기 없음). 읽기는 운영자(프로젝트 소유자)만 하고, 그 읽기는 접속기록 버킷에 남는다 |
 | GitHub(코드) | `main` ruleset, 위험 경로는 사람 승인(`human-approved`), 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
 
 ## 남는 것
 
 - 운영자 본인의 GCP 콘솔·Cloud Shell(프로젝트 Owner. DB 접속·소유자 조작은 접속기록 버킷과 `_Required` 에 남고 `docs/access-log-review.md` 로 점검한다), 세션이 쓴 코드를 통한 의도적 우회(AI 리뷰와 위험 경로 승인으로 다룬다, 사람이 앱 코드를 읽지 않고 구조로도 막지 못함), 런타임 로그에 섞이는 값. 처리방침에 "의도적 우회까지 기술적으로 막는다"고 적지 않는다.
 - Vercel 요청·오류 기록(Logs)은 30일 남는다(Pro + Observability Plus). 운영자는 오류 확인·부정 이용 방지에만 보고, 이용 분석(어느 화면을 많이 보나, 기기 비율 등)은 통계 주소와 Web Analytics(#137)의 집계만 쓴다. 처리방침의 '서비스 개선' 목적이 사람을 알아볼 수 없는 집계 통계로 한정돼 있어서다(#194).
+- 앱 서비스 계정은 회원 접속기록 버킷에 파일을 만들 수 있으므로, 앱이 뚫리면 가짜 기록을 더할 수는 있다(읽거나 지우거나 덮어쓰지는 못한다).
 - Vercel 읽기 전용 묶음에는 환경 변수 값을 읽는 도구(`get_project_env`)가 남아 있다. DB 접속 정보와 비밀 키는 모두 Sensitive 라 값이 돌아오지 않는다.
 
 ## Cloud SQL (프로덕션 DB, 2026-12-04 부터)
@@ -32,3 +34,9 @@
 
 - 2026-12-04 전환 당일, 쓰기를 멈춘 뒤 Cloud SQL 로 옮기고(행 수 대조) Vercel 통합 연결을 해제한 다음 Vercel Storage 에서 DB 를 지웠다(Neon 프로젝트, `main`·`dev` 브랜치 포함). 기록은 `docs/runbooks/2026-12-db-seoul-cutover.md`·`docs/access-rights.md`·#146.
 - Neon 은 지운 프로젝트를 7일 동안 복구용으로 보관한다(검색 요약, 원문 미확인). 그래서 회원 데이터의 싱가포르 사본은 2026-12-11 뒤에 완전히 없어진다. 그 복구는 Vercel 의 Neon 통합이 설치돼 있어야 하고, 같은 통합에 사용자의 다른 프로젝트 DB 2개가 있어 통합 설치는 남긴다.
+
+## 회원 접속기록 버킷 (#164, 운영자 적용 뒤부터)
+
+- 처리방침 새 판 시행일부터 로그인한 회원의 접속(회원 번호·IP·시각, 대체로 10분에 한 줄)과 탈퇴(회원 번호·이메일)를 파일 하나씩으로 남긴다. 서울 Cloud Storage 버킷 `<프로젝트 ID>-member-access`(Terraform 출력 `member_access_bucket`, `infra/member-access.tf`). 그 판이 시행되기 전에는 비어 있다. 설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md`.
+- 보존 93일(잠그지 않음) — 그 전에는 운영자도 지우지 못한다. 93일 뒤 자동 삭제, 소프트 삭제·버전 관리 꺼짐.
+- 누가 무엇을: 앱 서비스 계정은 이 버킷에만 만들기(`roles/storage.objectCreator`). 세션 읽기 전용 계정은 권한 없음 — 세션은 이 기록을 읽지 않는다. 운영자는 수사 요청·회원 요구 때만 읽고(`docs/runbooks/member-access-requests.md`), 그 읽기는 Storage DATA_READ 감사로 접속기록 버킷(400일 잠금)에 남아 월간 점검에서 본다(`docs/access-log-review.md` Q4).

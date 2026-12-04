@@ -2,7 +2,7 @@
 
 「개인정보의 안전성 확보조치 기준」 제8조②: 개인정보처리시스템의 접속기록이 위·변조, 도난, 분실되지 않도록 정기적으로 점검한다. 주기·방법·기준·사후조치를 여기 적는다(제4조① 단서로 내부 관리계획은 생략하지만 제8조②에는 예외가 없다). 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6.
 
-- **대상**: 프로덕션 DB(Cloud SQL 서울)에 사람이 접속한 것과, 기록을 거치지 않고 데이터에 닿을 수 있는 소유자 조작(내보내기·복원·사용자·플래그·IAM·로그 설정 등).
+- **대상**: 프로덕션 DB(Cloud SQL 서울)에 사람이 접속한 것과, 기록을 거치지 않고 데이터에 닿을 수 있는 소유자 조작(내보내기·복원·사용자·플래그·IAM·로그 설정 등). 회원 접속기록 버킷(Cloud Storage, #164)을 운영자가 읽은 것(Q4).
 - **기록이 있는 곳**: GCP 프로젝트의 로그 버킷 `access-log`(서울, 400일, 잠금 — 보관 기간을 줄이거나 지울 수 없다), Admin Activity 는 `_Required`(400일, 끌 수 없음)에도. 앱(서비스 계정)의 접속은 사람 접속이 아니라 싱크에서 뺀다.
 - **1인 운영**: 운영자가 점검 대상이자 점검자다. 안내서의 "별도 부서 점검"은 할 수 없다. 대신 세션(읽기 전용 커넥터)이 버킷 잠금·보관 기간과 Admin Activity 를 함께 본다. 세션은 접속기록 버킷의 내용(운영자가 친 SQL)은 읽지 못한다.
 - 이 파일에는 내용(SQL 문장, IP, 이메일, 회원 정보)을 적지 않는다. 저장소가 공개다.
@@ -60,6 +60,19 @@ protoPayload.methodName:("cloudsql.instances.export" OR "cloudsql.instances.impo
 protoPayload.methodName:("DeleteLien" OR "DeleteProject" OR "DeleteBucket" OR "UpdateBucket" OR "DeleteSink" OR "UpdateSink" OR "CreateExclusion")
 ```
 
+**Q4. 회원 접속기록 버킷 읽기**(#164, 운영자 적용 뒤부터). `<버킷>` 은 `<프로젝트 ID>-member-access`(Terraform 출력 `member_access_bucket`):
+
+```
+protoPayload.serviceName="storage.googleapis.com" AND resource.labels.bucket_name="<버킷>"
+```
+
+싱크는 이 버킷의 Storage 읽기(Data Access)만 받는다. 앱의 쓰기는 남지 않는다(DATA_WRITE 를 켜지 않음). 줄마다 실행자(`protoPayload.authenticationInfo.principalEmail`)·시각·메서드(`protoPayload.methodName`, 목록 보기·파일 받기)·파일 이름(`protoPayload.resourceName`, 회원 정보 없음)이 있다. 읽기 하나하나가 아래 중 하나와 맞아야 한다:
+
+- 제공 대장의 한 요청(Google Drive 비공개 폴더, `docs/runbooks/member-access-requests.md` 5단계): '버킷을 읽은 시각' 칸과 받은 시간 폴더(파일 이름의 `access/<연>/<월>/<일>/<시>/`).
+- 회원 본인의 열람 요구, 운영자 확인(공지일 0개·시행일 다음 날·시행 뒤 94일 확인, 같은 문서 6·7단계) — 점검 기록에 사유로 적어 둔 것.
+
+읽은 폴더가 허가 범위(UTC 로 바꾼 시간 폴더)보다 넓으면 그 사유를 점검 기록에 적는다(예: 탈퇴 이메일 찾기는 `withdrawn/` 전체를 받는다).
+
 **집계 스크립트**(Cloud Shell, 운영자 계정으로). 값(IP·이메일·문장)은 출력하지 않고 개수와 분류만 낸다 — 세션에 그대로 붙여도 된다. `T` 를 지난 점검 시각으로 바꾼다. 실행자는 Cloud Shell 의 현재 계정(`gcloud config get-value account`)과 정확히 같으면 `운영자`, 앱 서비스 계정이면 `앱역할`, 그 밖은 `다른계정`(기준 1 — 하나라도 있으면 이상). 조회가 실패하면 `!! 조회 실패` 가 나오고 그 항목은 0건으로 보지 않는다(인증 만료면 `gcloud auth login` 뒤 다시).
 
 ```sh
@@ -75,6 +88,7 @@ echo "connect(접속지):"; q 'protoPayload.methodName="cloudsql.instances.conne
 q 'protoPayload.methodName="cloudsql.instances.connect" AND protoPayload.requestMetadata.callerIp:*' timestamp > /dev/null && echo "  그중 callerIp 있음 $(wc -l < /tmp/al-q)건"
 echo "문장 종류:"; q 'protoPayload.methodName="cloudsql.instances.query"' protoPayload.request.command | sort | uniq -c
 echo "문장 실행자:"; q 'protoPayload.methodName="cloudsql.instances.query"' protoPayload.request.user | who
+echo "회원 접속기록 버킷 읽기(Q4) 실행자:"; q 'protoPayload.serviceName="storage.googleapis.com"' protoPayload.authenticationInfo.principalEmail | who
 echo "Q2·Q3 메서드:"; q 'protoPayload.methodName:("export" OR "import" OR "clone" OR "restoreBackup" OR "instances.update" OR "instances.patch" OR "cloudsql.users" OR "backupRuns" OR "SetIamPolicy" OR "CreateServiceAccountKey" OR "GenerateAccessToken" OR "ConfigServiceV2" OR "WorkloadIdentityPool" OR "Lien" OR "DeleteProject" OR "Bucket" OR "Sink" OR "Exclusion")' protoPayload.methodName | sort | uniq -c
 ```
 
@@ -95,6 +109,7 @@ Cloud SQL 사용자 조작(`cloudsql.users.*`: 생성·`postgres` 비밀번호 �
 5. 사유 없는 수정·삭제(`UPDATE`·`DELETE`·DDL). 데이터 수정은 미리 준비한 SQL 로만 한다(`CLAUDE.md` '프로덕션 접근').
 6. Q2 의 IAM 변경·서비스 계정 키·가장(사람이 한 것), Q3 전부.
 7. 기록 공백: 접속했는데 Q1 이 0줄, 버킷 잠금·보관 기간·플래그가 위와 다름.
+8. 회원 접속기록 버킷(Q4): 운영자가 아닌 계정의 읽기, 제공 대장·열람 요구·운영자 확인 어디에도 맞지 않는 읽기, 허가 범위보다 넓은데 사유가 없는 읽기. `access-log` 뷰를 `protoPayload.serviceName="storage.googleapis.com"` 만으로 조회했을 때(집계 스크립트의 Q4 줄도 같다) 이 버킷 말고 다른 버킷이 보이면 싱크 필터가 넓은 것이다(`infra/README.md` '회원 접속기록 버킷' 5단계).
 
 ## 사후조치
 

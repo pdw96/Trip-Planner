@@ -2,7 +2,7 @@
 
 「개인정보의 안전성 확보조치 기준」(개인정보보호위원회고시) 제5조③: 접근 권한의 부여·변경·말소 내역을 기록하고 최소 3년간 보관한다. 이 파일과 그 git 기록이 보관 수단이다(지우거나 고쳐 쓰지 않고 줄을 더한다). 설계: `docs/superpowers/specs/2026-12-01-operator-access-design.md` §5.10.
 
-- 대상: GCP 프로젝트(서울 Cloud SQL — 2026-12-04 부터 프로덕션 DB, 백업, 접속기록 버킷), Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
+- 대상: GCP 프로젝트(서울 Cloud SQL — 2026-12-04 부터 프로덕션 DB, 백업, 접속기록 버킷, 회원 접속기록 버킷(Cloud Storage, #164)), Vercel Production 환경 변수, 앱 통계 주소(`GET /api/internal/stats`).
 - **접속 정보·비밀번호·열쇠 값·프로덕션 호스트 이름은 적지 않는다.** 저장소가 공개다.
 - 프로덕션 회원 데이터와 그것을 다루는 프로덕션 시스템(DB·백업·로그·접속기록, Vercel Production 환경 변수·배포, 통계 주소)에 닿는 권한을 주거나 바꾸거나 거두는 일(그 접속 정보·열쇠, 역할·비밀번호, 그것을 읽거나 바꾸는 계정·커넥터 도구, 세션이 그곳에 닿는 네트워크, 통합 설정)을 하거나 안내하면 같은 PR 이나 바로 뒤의 docs PR 로 "변경 내역"에 한 줄을 더하고 "지금 권한"을 고친다. 회원 데이터에 닿지 않는 변경(문서 사이트를 잠시 여는 허용 호스트, 법령 조회 같은 커넥터, 코드만 있는 GitHub 저장소 설정)은 적지 않는다. 근거: 제5조①~③ 의 기록 대상은 "개인정보처리시스템에 대한 접근 권한"이고, 제2조제1호는 그것을 "데이터베이스시스템 등 개인정보를 처리할 수 있도록 체계적으로 구성한 시스템"으로 정한다(2026-12-03 회고에서 범위를 좁힘. 그 전 줄은 그대로 둔다). 사용자가 혼자 바꾼 것은 다음 세션이 사용자에게 듣고 적는다.
 
@@ -24,8 +24,10 @@
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
 | 앱 서비스 계정 | Cloud SQL | `cloudsql.client`·`cloudsql.instanceUser`, DB·`public`·`drizzle` 스키마와 모든 테이블 소유자. Vercel Production OIDC(이 Vercel 프로젝트의 Production 토큰만)로만 가장 | 앱 동작. Vercel Production 변수 설정(2026-12-04) |
-| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기, 읽기 도구 이름 허용 목록 조건의 `mcp.toolUser`. 접속기록 버킷·`default-seoul`(#197)·`_Default` 는 못 읽음 | 설계 §5.11. claude.ai 커넥터 `GCP SQL`·`GCP Logging` 으로 연결(#174) |
+| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기, 읽기 도구 이름 허용 목록 조건의 `mcp.toolUser`. 접속기록 버킷·`default-seoul`(#197)·`_Default`·회원 접속기록 버킷(#164) 은 못 읽음 | 설계 §5.11. claude.ai 커넥터 `GCP SQL`·`GCP Logging` 으로 연결(#174) |
 | Claude 세션 | GCP 프로젝트 | 위 읽기 전용 계정의 커넥터 도구만(쓰기·SQL 도구는 claude.ai 차단 + `.claude/settings.json` deny) | 설정·Admin Activity 확인 |
+| 앱 서비스 계정 | 회원 접속기록 버킷(Cloud Storage, #164 — 운영자 적용 뒤부터) | 이 버킷에만 `roles/storage.objectCreator`(파일 만들기만. 보기·지우기·덮어쓰기 없음). 프로젝트 단위 권한은 더하지 않음 | 처리방침 시행일부터 회원 접속·탈퇴 기록(설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md` §5.5) |
+| 운영자 | 회원 접속기록 버킷(#164 — 운영자 적용 뒤부터) | 프로젝트 소유자로 읽기(이 버킷에 따로 준 역할 없음). 읽으면 Storage DATA_READ 감사 줄이 접속기록 버킷(400일 잠금)에 남음. 93일 보존 정책으로 지우지 못함 | 수사 요청·회원 요구 대응(`docs/runbooks/member-access-requests.md`) |
 
 ## 변경 내역
 
@@ -70,3 +72,4 @@
 - 2026-12-04 · Vercel Storage 에서 Neon DB 삭제 = Neon 프로젝트(`main`·`dev` 브랜치, Neon 쪽 백업 포함) 삭제. Neon 은 지운 프로젝트를 7일 복구용으로 보관한다(검색 요약, 원문 미확인 — 12/11 뒤 완전 삭제). Vercel 의 Neon 통합 설치는 그 복구 조건이고 같은 통합에 사용자의 다른 프로젝트 DB 2개가 있어 남김. Neon 커넥터와 `.claude/settings.json` 의 Neon deny 는 다른 프로젝트용으로 그대로 · #146 Task 9. 회원 데이터의 싱가포르 사본을 없앰. 사용자 결정으로 계획(1주 뒤)보다 일찍, 전환 당일에 함(데이터 사본은 Cloud SQL 자동·주문형 백업) · 사용자. 세션 안내
 - 2026-12-04 · `.claude/settings.json` deny 에 Vercel 런타임 로그·런타임 오류·관측 조회·프로젝트 추적·Web Analytics 도구와 `vercel logs` 추가, 배포 확인 문장(CLAUDE.md·migrations 규칙·status)을 '런타임 오류는 운영자가 보고 건수만 알려 준다' 로 · 처리방침(#142): 세션이 읽은 요청 주소·브라우저 정보가 Anthropic(미국)으로 넘어가 국외 제공이 될 수 있어 세션의 프로덕션 런타임 로그 접근을 거둠. claude.ai 커넥터 설정에서 같은 도구를 끄는 것은 사용자에게 권함 · 사용자 결정, 세션 작성
 - 2026-12-04 · Vercel Production 에 `CRON_SECRET`(Sensitive, Production 만) 추가 · #194 만료 세션 정리 주소(`/api/internal/purge`)의 열쇠. 이 열쇠를 가진 쪽은 프로덕션 회원 세션 중 끝난 것을 지우고 IP·브라우저 정보를 비울 수 있다(지운 개수만 돌려받음). Vercel Cron 만 쓰고, 세션은 값을 받지 않고 그 주소를 부르지 않는다 · 사용자. 세션이 변수 이름·대상·Sensitive 확인
+- 2026-12-04 · (이 PR, 운영자 적용 전 — 적용일은 운영자가 적용한 뒤 새 줄로 채운다) 회원 접속기록 버킷(Cloud Storage, 서울, `<프로젝트 ID>-member-access`) 생성(보존 93일·잠그지 않음, 93일 자동 삭제, 소프트 삭제·버전 관리 끔, 공개 접근 차단, 운영자만 읽음), 앱 서비스 계정에 이 버킷에만 `roles/storage.objectCreator`, Cloud Storage Data Access 감사 로그 DATA_READ 켬, `access-log` 싱크 필터에 이 버킷의 읽기 추가, Vercel Production 에 버킷 이름 `MEMBER_ACCESS_BUCKET` 추가(비밀 아님). 세션 읽기 전용 계정은 권한 없음 · #164 회원 접속기록 3개월 보관(통신비밀보호법 대비, 설계 §5.5). 운영자의 읽기를 접속기록 버킷에 남기려고(고시 제8조) · 세션 작성(`infra/member-access.tf`·`project.tf`·`logging.tf`), 적용은 운영자(Cloud Shell, `infra/README.md` '회원 접속기록 버킷')
