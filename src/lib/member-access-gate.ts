@@ -11,3 +11,13 @@ export function withdrawalRecordPlan(
   if (config === "misconfigured") return "fail";
   return "write";
 }
+
+// 탈퇴 순서(설계 §5.4): 탈퇴 기록(record)이 끝난 뒤에만 회원 행을 지운다(remove). record 가 거부하면 remove 를
+// 부르지 않고 그 거부를 그대로 돌려준다(부르는 쪽 deleteAccountAction 이 ACCOUNT_DELETE_FAILED 를 돌려줌).
+export async function withdrawThenDelete<T>(steps: {
+  record: () => Promise<void>;
+  remove: () => Promise<T>;
+}): Promise<T> {
+  await steps.record();
+  return steps.remove();
+}
