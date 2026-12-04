@@ -13,7 +13,7 @@
 | push 로 일어나는 프리뷰 빌드 | DB 접속 정보를 받지 않음: Cloud SQL 신원(Workload Identity)은 Production 토큰만 받음 |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
-| GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`_Default` 로그는 읽지 못함 |
+| GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그는 읽지 못함 |
 | GitHub(코드) | `main` ruleset, 위험 경로는 사람 승인(`human-approved`), 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
 
 ## 남는 것

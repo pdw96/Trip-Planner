@@ -35,3 +35,50 @@ resource "google_logging_project_sink" "access_log" {
   filter                 = local.access_log_filter
   unique_writer_identity = true
 }
+
+# 기본 로그 버킷을 서울로(#197). Google 이 만드는 _Default 버킷은 global(세계 어느 데이터센터에나 둘 수 있음)이고
+# 위치를 바꿀 수 없다. 조직 없는 프로젝트라 기본 저장 위치 설정(조직·폴더용)도 쓸 수 없다.
+# 그래서 서울에 같은 30일 버킷을 만들고 _Default 싱크의 목적지를 그리로 바꾼다(Cloud Logging 'Regionalize your logs' 안내 그대로).
+# 이 버킷에 쌓이는 것: postgres.log(오류 줄에 회원 값이 섞일 수 있음), pgAudit 등 Data Access 사본, 그 밖의 서비스 로그.
+# 읽기 전용 계정은 이 버킷을 읽지 못한다(iam.tf 의 viewAccessor 는 _Required 뷰만).
+resource "google_logging_project_bucket_config" "default_seoul" {
+  project         = var.project_id
+  location        = var.region
+  bucket_id       = "default-seoul"
+  retention_days  = 30
+  description     = "_Default 싱크가 보내는 로그(global _Default 버킷 대신, #197)"
+  deletion_policy = "PREVENT"
+  depends_on      = [google_project_service.apis]
+}
+
+# _Default 싱크는 지울 수 없고, 이 자원은 이미 있는 싱크를 넘겨받아 고친다(destroy 해도 싱크는 그대로 남는다).
+# 필터는 Google 이 만든 원래 것 그대로 — _Required 가 받는 Admin Activity·System Event·Access Transparency 만 뺀다.
+resource "google_logging_project_sink" "default" {
+  name                   = "_Default"
+  destination            = "logging.googleapis.com/projects/${var.project_id}/locations/${var.region}/buckets/${google_logging_project_bucket_config.default_seoul.bucket_id}"
+  filter                 = join(" AND ", [for id in local.required_log_ids : "NOT LOG_ID(\"${id}\")"])
+  description            = "global _Default 버킷 대신 서울 버킷으로(#197)"
+  unique_writer_identity = true
+}
+
+locals {
+  required_log_ids = [
+    "cloudaudit.googleapis.com/activity",
+    "externalaudit.googleapis.com/activity",
+    "cloudaudit.googleapis.com/system_event",
+    "externalaudit.googleapis.com/system_event",
+    "cloudaudit.googleapis.com/access_transparency",
+    "externalaudit.googleapis.com/access_transparency",
+  ]
+}
+
+# 이미 global _Default 버킷에 쌓인 것(2026-12-03 첫 적용부터 이 적용까지)은 옮길 수 없다. 보관을 1일로 줄여 지운다.
+# 보관을 줄이면 Google 이 7일 유예 뒤 지우므로 적용 뒤 약 8일 안에 사라진다(사용자 결정 2026-12-04, #197).
+# 싱크를 먼저 돌린 뒤 줄인다 — 순서가 바뀌면 그사이 새 로그가 1일만 남는다. 앞으로 _Default 버킷에 무엇이 다시 들어와도 1일만 남는다.
+resource "google_logging_project_bucket_config" "default_global" {
+  project        = var.project_id
+  location       = "global"
+  bucket_id      = "_Default"
+  retention_days = 1
+  depends_on     = [google_logging_project_sink.default]
+}

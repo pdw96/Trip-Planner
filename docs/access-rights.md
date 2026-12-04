@@ -24,7 +24,7 @@
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
 | 앱 서비스 계정 | Cloud SQL | `cloudsql.client`·`cloudsql.instanceUser`, DB·`public`·`drizzle` 스키마와 모든 테이블 소유자. Vercel Production OIDC(이 Vercel 프로젝트의 Production 토큰만)로만 가장 | 앱 동작. Vercel Production 변수 설정(2026-12-04) |
-| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기, 읽기 도구 이름 허용 목록 조건의 `mcp.toolUser`. 접속기록 버킷·`_Default` 는 못 읽음 | 설계 §5.11. claude.ai 커넥터 `GCP SQL`·`GCP Logging` 으로 연결(#174) |
+| 세션용 읽기 전용 Google 계정 | GCP 프로젝트 | Cloud SQL 보기, 로그 설정 보기(사용자 정의 역할), `_Required` 로그 보기, 결제 보기, 읽기 도구 이름 허용 목록 조건의 `mcp.toolUser`. 접속기록 버킷·`default-seoul`(#197)·`_Default` 는 못 읽음 | 설계 §5.11. claude.ai 커넥터 `GCP SQL`·`GCP Logging` 으로 연결(#174) |
 | Claude 세션 | GCP 프로젝트 | 위 읽기 전용 계정의 커넥터 도구만(쓰기·SQL 도구는 claude.ai 차단 + `.claude/settings.json` deny) | 설정·Admin Activity 확인 |
 
 ## 변경 내역
