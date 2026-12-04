@@ -4,7 +4,7 @@
 
 ## 스택
 - Next.js 16 (App Router, `src/`), React 19, Tailwind CSS 4, TypeScript
-- DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 는 GCP 서울 Cloud SQL(2026-12-04 Neon 에서 전환, #146). 남은 정리(Neon 삭제)는 `docs/status.md`
+- DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 는 GCP 서울 Cloud SQL(2026-12-04 Neon 에서 전환, Neon 은 같은 날 삭제, #146). 자원은 `infra/`(Terraform), 운영 절차는 `infra/README.md`
 - 인증: Better Auth + Google 로그인 (`src/lib/auth.ts`, Drizzle 어댑터)
 - 배포: Vercel (`main` → 프로덕션, PR → 프리뷰)
 - 포맷/린트: Biome (`npm run lint`, `npm run format`)
@@ -44,7 +44,7 @@
 
 ## 프로덕션 접근 (#139)
 세션에는 프로덕션 원본으로 가는 상시 접근이 없고, 평소에는 통계 주소의 집계만 본다. 막는 장치와 남는 것(처리방침 #142 에 옮길 내용)은 `docs/production-access.md`.
-- `.claude/settings.json` 의 deny(Neon, `GCP SQL` 쓰기·SQL 실행)는 세션 안 장치라 세션이 고치면 풀린다. 세션은 이 deny 를 지우거나 우회하지 않고, 차단된 커넥터 도구를 다시 허용해 달라고 하지 않는다. 꼭 필요하면 이유와 함께 사용자에게 묻는다. 사용자에게도 넓히지 말기를 권한다.
+- `.claude/settings.json` 의 deny(Neon — 계정 커넥터가 다른 프로젝트용으로 남아 있음, `GCP SQL` 쓰기·SQL 실행)는 세션 안 장치라 세션이 고치면 풀린다. 세션은 이 deny 를 지우거나 우회하지 않고, 차단된 커넥터 도구를 다시 허용해 달라고 하지 않는다. 꼭 필요하면 이유와 함께 사용자에게 묻는다. 사용자에게도 넓히지 말기를 권한다.
 - 비밀 값을 Vercel 에 새로 넣을 때는 반드시 Sensitive 로 넣는다.
 - 문의·장애로 원본이 필요하면 운영자가 콘솔에서 보고, 내용을 뺀 모양(어느 칸이 비었는지, 개수, 날짜)이나 필요한 만큼만 세션에 알려 준다(#144 문의 기능 전까지).
 - 데이터 수정은 Claude 가 SQL 과 쉬운 말 설명을 준비하고 운영자가 콘솔에서 실행한다. 바꾸기 전 값을 함께 남긴다.
