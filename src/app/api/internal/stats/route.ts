@@ -19,11 +19,18 @@ export async function GET(request: Request) {
     return new Response(null, { status: 404 });
   }
   // 정리 기록(#194 설계 §5.4)은 하루 캐시 밖에서 읽는다. 마지막 실행 시각이 늘 최신이어야 정리가 멈춘 것을 알아본다.
+  // 정리 기록을 못 읽어도 나머지 통계는 돌려준다(purge: null). 멈춤 알림은 null 도 멈춤으로 본다.
   const [stats, purge] = await Promise.all([
     getDailyStats(kstDate(new Date())),
-    loadPurgeSummary(),
+    loadPurgeSummary().catch((error: unknown) => {
+      console.error("stats: 정리 기록을 읽지 못함", error);
+      return null;
+    }),
   ]);
-  const body: StatsResponse & { purge: PurgeSummary } = { ...stats, purge };
+  const body: StatsResponse & { purge: PurgeSummary | null } = {
+    ...stats,
+    purge,
+  };
   return Response.json(body, { headers: { "Cache-Control": "no-store" } });
 }
 
