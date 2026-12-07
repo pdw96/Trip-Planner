@@ -435,14 +435,15 @@ function ScheduleItemFields({
   );
 }
 
-// 떼어 낸 기록(#103)의 모두 일정 사본에서 내 돈만 적는 양식. 일정 칸(날짜·시각·제목·장소·누구·메모)은 없고
-// 모임 금액은 글자로만 보인다(사본은 보기만). 내 돈 예상·실제를 넣고 고치고, 비워 저장하면 지운다.
+// 떼어 낸 기록(#103)의 모두 일정 사본이나 보기만(#104)인 사람의 모두 일정에서 내 돈만 적는 양식.
+// 일정 칸(날짜·시각·제목·장소·누구·메모)은 없고 모임 금액은 글자로만 보인다(보기만). 내 돈 예상·실제를 넣고 고치고, 비워 저장하면 지운다.
 // ScheduleItemForm 의 내 돈 쪽과 같은 규칙: 고쳤을 때만 sides="mine" 을, 실제 칸을 고쳤을 때만 mineActualShown 을 보낸다.
 export function ScheduleMoneyForm({
   action,
   initialValues,
   name,
   sharedLines,
+  record,
   budget,
   actual,
   onClose,
@@ -456,6 +457,8 @@ export function ScheduleMoneyForm({
   name: string;
   // 모임 금액 글자(예 "예상 ₩10,000"). 없으면 빈 배열.
   sharedLines: string[];
+  // 떼어 낸 기록이면 "함께 쓰던", 보기만이면 지금도 함께 쓰는 일정이라 안내 글자만 다르다.
+  record: boolean;
   budget: BudgetCurrencies;
   actual: { open: boolean; rateSource: RateSource | null };
   onClose: () => void;
@@ -491,7 +494,9 @@ export function ScheduleMoneyForm({
       <div className="flex flex-col gap-1">
         <p className="font-medium break-words">{name}</p>
         <p className="text-sm text-sub">
-          함께 쓰던 일정이라 내 돈만 적을 수 있어요.
+          {record
+            ? "함께 쓰던 일정이라 내 돈만 적을 수 있어요."
+            : "모두의 일정이라 내 돈만 적을 수 있어요."}
         </p>
         {sharedLines.length > 0 && (
           <p className="text-sm text-sub">모임 {sharedLines.join(" · ")}</p>

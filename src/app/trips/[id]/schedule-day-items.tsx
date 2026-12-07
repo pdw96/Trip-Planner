@@ -41,6 +41,7 @@ import {
   ROW_GRID,
   type RowItem,
   ScheduleItemRow,
+  useCanReorder,
   useMovedNotice,
   useNaverMap,
 } from "./schedule-editor";
@@ -202,7 +203,9 @@ export function ScheduleDayItems({
     refreshAfterRevert.current = false;
     router.refresh();
   }, [reordering, router]);
-  const sortable = ordered.length > 1;
+  // 보기만인 사람(#104)은 그날 순서를 직접 바꾸지 않는다(서버도 막는다). 손잡이를 그리지 않는다.
+  const canReorder = useCanReorder();
+  const sortable = canReorder && ordered.length > 1;
 
   const dayRef = useRef<HTMLDivElement>(null);
   const wanted = useDwellVisible(dayRef);

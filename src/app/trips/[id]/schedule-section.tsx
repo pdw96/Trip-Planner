@@ -6,7 +6,7 @@ import {
 } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import { listTripPeople } from "@/db/queries/trip-members";
-import type { TripRow as Trip } from "@/db/queries/trips";
+import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import type { ScheduleItem } from "@/db/schema";
 import type { BudgetLine } from "@/lib/budget";
 import { lineClass, lineVar } from "@/lib/day-line";
@@ -179,6 +179,7 @@ export async function ScheduleSection({
         viewerId={userId}
         people={people}
         naverMap={usesNaverMap(trip.countryCode)}
+        mineOnly={!trip.canEdit}
         record={trip.detachedAt !== null}
         budget={
           budget

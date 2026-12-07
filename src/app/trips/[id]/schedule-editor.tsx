@@ -100,8 +100,8 @@ function rowSides(budget: EditorBudget, money: RowItem["money"]): Side[] {
   });
 }
 
-// 떼어 낸 기록(#103)의 금액 칸은 내 돈 쪽만(모임 쪽 쓰기는 서버가 막는다).
-const RECORD_SIDES: Side[] = ["mine"];
+// 떼어 낸 기록(#103)·보기만(#104)의 금액 칸은 내 돈 쪽만(모임 쪽 쓰기는 서버가 막는다).
+const MINE_SIDES: Side[] = ["mine"];
 
 const ERROR_VISIBLE_MS = 4000;
 
@@ -112,9 +112,9 @@ export const ROW_GRID =
 export const RAIL = "absolute left-1/2 w-1.5 -translate-x-1/2 bg-(--line)";
 
 // 입력칸은 화면 전체에서 하나만 열린다. 키: "add:<날짜>", "edit:<일정 id>", "actual:<일정 id>"(실제 지출 칸),
-// "money:<일정 id>"(기록의 모두 일정 사본에서 여는 내 돈 양식, #103).
+// "money:<일정 id>"(기록·보기만에서 모두 일정에 여는 내 돈 양식, #103·#104).
 // places: 이 여행의 장소(숙소 먼저). 양식의 장소 고르기와 이어진 장소의 링크에 쓴다.
-// searchEnabled: 장소 칸에서 Google 검색을 보일지(브라우저 키가 있을 때, #35).
+// searchEnabled: 장소 칸에서 Google 검색을 보일지(브라우저 키가 있을 때, #35). 기록만 끈다(보기만은 켠다, #104).
 // budget: 예산 설정의 두 통화(#14). 없으면 null(금액 칸 대신 안내).
 type OpenState = {
   openKey: string | null;
@@ -127,8 +127,13 @@ type OpenState = {
   people: WhoPerson[];
   // 국내 여행이면 장소·이동 링크를 네이버 지도로(#36).
   naverMap: boolean;
-  // 떼어 낸 기록(#103): 모두 일정은 보기만(내 돈만 적는다), 새 일정·고친 일정은 나만, 금액은 내 돈 쪽만, 장소는 Google 검색 없이
-  // 이 기록의 장소 고르기와 직접 적기만(서버가 같은 규칙으로 막는다). 끌어 옮기기는 그대로.
+  // 모두의 것은 보기만(떼어 낸 기록 #103, 보기만인 사람 #104 — !trip.canEdit): 모두 일정·남의 일정은 보기만(모두 일정에는
+  // 내 돈만 적는다), 새 일정·고친 일정은 나만, 금액은 내 돈 쪽만(서버가 같은 규칙으로 막는다).
+  // 기록만의 장소 검색 끄기는 searchEnabled 가 따로 맡는다.
+  mineOnly: boolean;
+  // 손잡이로 그날 순서를 바꿀 수 있는가. 기록은 된다(#103), 보기만은 안 된다(#104, 서버도 막는다).
+  canReorder: boolean;
+  // 떼어 낸 기록(#103). 기록에만 맞는 안내 글자(내 돈 양식)를 고르는 데만 쓴다.
   record: boolean;
   // 고른 날을 보다가 일정의 날짜를 옮기면 그 날 목록 아래에 잠깐 보이는 안내(#53 §5.4.1).
   moved: { fromDate: string; text: string } | null;
@@ -154,6 +159,7 @@ export function ScheduleEditorProvider({
   viewerId,
   people,
   naverMap,
+  mineOnly,
   record,
   children,
 }: {
@@ -163,6 +169,10 @@ export function ScheduleEditorProvider({
   viewerId: string;
   people: WhoPerson[];
   naverMap: boolean;
+  // 모두의 것을 고칠 수 없음(= !trip.canEdit, 기록이거나 보기만).
+  mineOnly: boolean;
+  // 떼어 낸 기록(#103). 기록에는 Google 장소로 새 장소를 만들지 않으므로 검색을 끈다. 보기만은 내 나만 일정에서
+  // 검색으로 새 장소를 만들 수 있다(#104).
   record: boolean;
   children: React.ReactNode;
 }) {
@@ -180,6 +190,8 @@ export function ScheduleEditorProvider({
         viewerId,
         people,
         naverMap,
+        mineOnly,
+        canReorder: !mineOnly || record,
         record,
         moved,
         setMoved,
@@ -194,6 +206,11 @@ export function ScheduleEditorProvider({
       {body}
     </APIProvider>
   );
+}
+
+// 손잡이로 그날 순서를 바꿀 수 있으면 true(기록(#103)은 됨, 보기만(#104)은 안 됨).
+export function useCanReorder(): boolean {
+  return useOpen().canReorder;
 }
 
 // 국내 여행이면 true: 장소·이동 링크를 네이버 지도로 연다(#36).
@@ -230,7 +247,7 @@ export function AddScheduleItem({
     budget,
     viewerId,
     people,
-    record,
+    mineOnly,
   } = useOpen();
   const key = `add:${date}`;
 
@@ -252,8 +269,8 @@ export function AddScheduleItem({
       </button>
     );
   }
-  if (record) {
-    // 기록의 새 일정은 언제나 나만(서버도 그것만 넣는다). 예산이 없으면 정할 수 없으니 안내도 없다.
+  if (mineOnly) {
+    // 기록·보기만의 새 일정은 언제나 나만(서버도 그것만 넣는다). 예산이 없으면 금액 칸이 없다.
     return (
       <ScheduleItemForm
         mode="add"
@@ -262,7 +279,7 @@ export function AddScheduleItem({
         places={places}
         searchEnabled={searchEnabled}
         budget={budget ?? undefined}
-        sides={budget ? RECORD_SIDES : undefined}
+        sides={budget ? MINE_SIDES : undefined}
         initialSide={budget ? "mine" : undefined}
         fixedForUserId={viewerId}
         onClose={() => setOpenKey(null)}
@@ -344,14 +361,16 @@ export function ScheduleItemRow({
     viewerId,
     people,
     naverMap,
+    mineOnly,
     record,
     setMoved,
   } = useOpen();
   const { selected } = useSelectedDay();
   const offRoute = item.who.kind === "other";
-  // 기록(#103)에서 내 나만 일정이 아닌 줄(모두 일정의 사본)은 고치기·지우기·끝냄 없이 보기만. 끌어 옮기기는 된다.
-  const readOnly = record && item.who.kind !== "me";
-  // 기록의 모두 일정 사본에는 내 돈만 적을 수 있다(설계 §5.5). 예산이 있으면 제목을 눌러 내 돈 양식을 연다.
+  // 기록(#103)·보기만(#104)에서 내 나만 일정이 아닌 줄(모두 일정, 남의 일정)은 고치기·지우기·끝냄 없이 보기만.
+  // 끌어 옮기기는 기록만 된다(canReorder).
+  const readOnly = mineOnly && item.who.kind !== "me";
+  // 기록·보기만의 모두 일정에는 내 돈만 적을 수 있다(#103 설계 §5.5). 예산이 있으면 제목을 눌러 내 돈 양식을 연다.
   const moneyOnly = readOnly && item.who.kind === "all" && budget !== null;
   const [expanded, setExpanded] = useState(false);
   // 펼치기·접기 단추는 서로 다른 요소라, 누른 뒤 초점을 새 단추로 옮긴다.
@@ -367,7 +386,7 @@ export function ScheduleItemRow({
   // 완료 체크칸을 켜면 열리는 실제 지출 칸(#14 §5.7.3).
   const actualKey = `actual:${item.id}`;
   const enteringActual = !readOnly && budget !== null && openKey === actualKey;
-  // 기록의 모두 일정 사본에서 여는 내 돈 양식.
+  // 기록·보기만의 모두 일정에서 여는 내 돈 양식.
   const moneyKey = `money:${item.id}`;
   const enteringMoney = moneyOnly && openKey === moneyKey;
   // 입력칸으로 열린 줄은 끌지 않는다. 다른 줄이 움직일 때 자리를 비켜 주도록 노드는 늘 등록한다.
@@ -484,8 +503,8 @@ export function ScheduleItemRow({
     const shared = fieldsOf(item.money.shared);
     const mine = fieldsOf(item.money.mine);
     const sides = budget
-      ? record
-        ? RECORD_SIDES
+      ? mineOnly
+        ? MINE_SIDES
         : rowSides(budget, item.money)
       : undefined;
     const forUserId = whoValue(item.who, viewerId);
@@ -501,9 +520,9 @@ export function ScheduleItemRow({
       !people.some((person) => person.userId === who.userId)
         ? { value: who.userId, label: who.label }
         : undefined;
-    // 기록(#103)에서는 칸 없이 늘 나로 보낸다(fixedForUserId).
+    // 기록(#103)·보기만(#104)에서는 칸 없이 늘 나로 보낸다(fixedForUserId).
     const editWhoOptions =
-      !record && (people.length >= 2 || item.who.kind !== "all")
+      !mineOnly && (people.length >= 2 || item.who.kind !== "all")
         ? whoOptions(people, departed)
         : undefined;
     // 실제가 있는 쪽은 펼쳐 연다. 완료한 일정은 실제가 없어도 처음 보이는 쪽을 펼쳐 연다(#89 전과 같은 모양).
@@ -537,16 +556,16 @@ export function ScheduleItemRow({
           dateOptions={dateOptions}
           places={places}
           searchEnabled={searchEnabled}
-          budget={record ? (budget ?? undefined) : budget}
+          budget={mineOnly ? (budget ?? undefined) : budget}
           sides={sides}
           initialSide={initialSide}
           sideFor={
-            budget && !record
+            budget && !mineOnly
               ? (value) => defaultSideFor(budget.mode, value || null, viewerId)
               : undefined
           }
           whoOptions={editWhoOptions}
-          fixedForUserId={record ? viewerId : undefined}
+          fixedForUserId={mineOnly ? viewerId : undefined}
           actual={{
             shared: actualOf(item.money.shared, "shared"),
             mine: actualOf(item.money.mine, "mine"),
@@ -592,6 +611,7 @@ export function ScheduleItemRow({
           }}
           name={item.title ?? item.place ?? ""}
           sharedLines={sharedLines}
+          record={record}
           budget={budget}
           actual={{
             // 일정 고치기 양식과 같이 실제가 있거나 끝낸 일정이면 실제 칸을 펼쳐 연다.
@@ -717,7 +737,7 @@ export function ScheduleItemRow({
         {/* 줄의 py-1 만큼 위아래로 늘려 이웃 줄의 레일과 잇는다. 역 중심은 이 칸 위에서 20px. */}
         {rails}
         {readOnly ? (
-          // 기록의 모두 일정(#103): 끝냄은 그날 모습 그대로 보이기만 한다.
+          // 기록(#103)·보기만(#104)의 모두 일정·남의 일정: 끝냄은 보이기만 한다.
           <span className="relative z-10 flex size-10 items-center justify-center">
             <span
               className={`size-5 rounded-full border-[3px] border-(--line) ${done ? "bg-(--line)" : "bg-background"}`}
@@ -839,9 +859,9 @@ function ActualEntry({
   viewerId: string;
   onClose: () => void;
 }) {
-  const { record } = useOpen();
+  const { mineOnly } = useOpen();
   const [sides] = useState(() =>
-    record ? RECORD_SIDES : rowSides(budget, item.money),
+    mineOnly ? MINE_SIDES : rowSides(budget, item.money),
   );
   const [side, setSide] = useState<Side>(() => {
     const preferred = defaultSideFor(

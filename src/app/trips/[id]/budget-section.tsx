@@ -1,4 +1,4 @@
-import type { TripRow as Trip } from "@/db/queries/trips";
+import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import { budgetStartValues, currencyInfo } from "@/lib/budget";
 import { countryCurrency } from "@/lib/countries";
 import { getEcbRate } from "@/lib/fx-api";
@@ -36,6 +36,7 @@ export async function BudgetSection({
       startValues={startValues}
       days={tripDays(trip.startDate, trip.endDate)}
       today={todayInTrip ? today : null}
+      mineOnly={!trip.canEdit}
       record={trip.detachedAt !== null}
     />
   );

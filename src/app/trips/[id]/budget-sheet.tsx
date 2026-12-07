@@ -38,7 +38,7 @@ export function BudgetSheet({
   isOwner,
   startValues,
   days,
-  record,
+  mineOnly,
   request,
   onClose,
 }: {
@@ -48,8 +48,8 @@ export function BudgetSheet({
   isOwner: boolean;
   startValues: Promise<BudgetStartValues | null> | null;
   days: TripDay[];
-  // 떼어 낸 기록(#103).
-  record: boolean;
+  // 모두의 것을 고칠 수 없음(떼어 낸 기록 #103, 보기만 #104).
+  mineOnly: boolean;
   // null 이면 닫힘. id 가 바뀔 때마다 새로 연다(안의 양식이 지난 입력 없이 시작).
   request: SheetRequest | null;
   onClose: () => void;
@@ -234,7 +234,7 @@ export function BudgetSheet({
             startValues={startValues}
             tab={selected}
             days={days}
-            record={record}
+            mineOnly={mineOnly}
             onSelectTab={select}
             initialForm={request.mode === "settings" ? "settings" : undefined}
           />

@@ -134,6 +134,9 @@ export async function saveBudgetSettingsAction(
     getTripBudget(user.id, tripId),
   ]);
   if (!trip) notFound();
+  // 보기만(#104)은 예산 설정을 처음 만들지 못한다(통화·방식은 모두의 것이라 주인·고치기만 정한다).
+  // 화면은 이 양식을 그리지 않아 꾸민 요청만 여기 온다. 설정 없이는 내 예산도 쓸 곳이 없으니 찾을 수 없음으로 돌린다.
+  if (!trip.canEdit && !config) notFound();
   const parsed = parseBudgetSettings(values, moneyParsers, {
     currentMode: config?.mode ?? "shared",
     canChangeMode: trip.userId === user.id,
