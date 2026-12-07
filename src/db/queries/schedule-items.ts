@@ -604,6 +604,9 @@ export async function updateBoneItem(
     time: input.time,
     title: input.title,
     memo: input.memo,
+    // 잔뼈는 place_id·position 이 늘 NULL(배포 사이 옛 코드가 만든 행은 첫 고침에서 정리).
+    placeId: null,
+    position: null,
   };
   if (copyFromPlaceId !== null) {
     if (!validIds(copyFromPlaceId)) return false;
