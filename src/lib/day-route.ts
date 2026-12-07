@@ -231,6 +231,7 @@ export function withBonePlaces<
     place: string | null;
     placeLat: number | null;
     placeLng: number | null;
+    title?: string | null;
   },
 >(items: T[]): { rows: T[]; places: RoutePlace[] } {
   const places: RoutePlace[] = [];
@@ -239,7 +240,8 @@ export function withBonePlaces<
     const id = boneRoutePlaceId(item.id);
     places.push({
       id,
-      label: item.place ?? "",
+      // 이름표가 비었으면(옛 데이터 등) 핀·구간 글자가 비지 않게 일정 제목을 쓴다.
+      label: item.place || item.title || "",
       googlePlaceId: item.placeGoogleId,
       lat: item.placeLat,
       lng: item.placeLng,

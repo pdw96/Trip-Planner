@@ -634,3 +634,23 @@ test("routesByDate: 좌표 없는 잔뼈 장소는 공유 장소처럼 동선에
     ["B"],
   );
 });
+
+test("withBonePlaces: 잔뼈 장소 이름표가 비면 일정 제목을 이름표로", () => {
+  const bone = {
+    id: "b1",
+    date: "2026-12-03",
+    time: null,
+    placeId: null,
+    forUserId: "me",
+    title: "기념품",
+    place: "",
+    placeGoogleId: "g-bone",
+    placeLat: 5,
+    placeLng: 6,
+  };
+  assert.equal(withBonePlaces([bone]).places[0].label, "기념품");
+  assert.equal(
+    withBonePlaces([{ ...bone, title: null, place: null }]).places[0].label,
+    "",
+  );
+});

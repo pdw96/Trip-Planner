@@ -30,7 +30,7 @@ import {
 } from "react";
 import { errorTextClass } from "@/app/ui/styles";
 import { legText, NOTICES, naverSearchUrl } from "@/lib/leg-display";
-import { keepsTimeOrder } from "@/lib/schedule-order";
+import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
 import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
@@ -49,7 +49,8 @@ import { useDwellVisible } from "./use-dwell-visible";
 // 일정표 한 날의 일정 줄과, 그 사이 예상 이동 시간 줄(#37).
 // 날이 화면에 머물면 그날 구간을 묻는다(지도 N일차 탭과 결과를 함께 쓴다, ./day-route-store).
 // 이동 줄 자리는 응답 구간의 일정 id 로 정한다. 답이 오기 전·실패면 서버가 만든 뼈대로 자리만 잡는다.
-// 줄은 손잡이로 끌어 순서를 바꾼다(#41). 시각 있는 일정끼리의 시각 순서를 깨는 자리에는 놓을 수 없다.
+// 척추 줄은 손잡이로 끌어 순서를 바꾼다(#41). 시각 있는 일정끼리의 시각 순서를 깨는 자리에는 놓을 수 없다.
+// 잔뼈(#104)는 끌지 않고 놓을 자리도 아니다. 척추를 옮기면 잔뼈는 서버와 같은 hangBones 로 다시 건다.
 // 기간 밖 일정 묶음도 이 컴포넌트를 쓴다(travel 은 null).
 
 export type TravelSkeletonLeg = LineLeg & {
@@ -82,21 +83,38 @@ function itemName(item: RowItem): string {
   return item.title ?? item.place ?? "일정";
 }
 
-// 끌어 놓은 결과. 같은 자리면 null, 시각 순서를 깨면 ok false.
+// 끌어 놓은 결과. 같은 자리면 null, 시각 순서를 깨면 ok false. 척추끼리만 옮기고(잔뼈는 놓을 자리가 아니다),
+// next 는 잔뼈를 다시 건 그날 전체 줄, spineIds 는 저장할 척추 순서, index 는 척추 중 몇 번째(0부터)인가.
 function planMove(
   items: RowItem[],
   activeId: UniqueIdentifier,
   overId: UniqueIdentifier | undefined,
-): { next: RowItem[]; ok: boolean; index: number } | null {
+): { next: RowItem[]; spineIds: string[]; ok: boolean; index: number } | null {
   if (overId === undefined || activeId === overId) return null;
-  const from = items.findIndex((item) => item.id === activeId);
-  const to = items.findIndex((item) => item.id === overId);
+  const spine = items.filter((item) => item.bone === null);
+  const from = spine.findIndex((item) => item.id === activeId);
+  const to = spine.findIndex((item) => item.id === overId);
   if (from === -1 || to === -1) return null;
-  const next = arrayMove(items, from, to);
+  const nextSpine = arrayMove(spine, from, to);
   const ok = keepsTimeOrder(
-    next.map((item) => ({ id: item.id, time: item.time || null })),
+    nextSpine.map((item) => ({ id: item.id, time: item.time || null })),
   );
-  return { next, ok, index: to };
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const next = hangBones(
+    [...nextSpine, ...items.filter((item) => item.bone !== null)].map(
+      (item) => ({
+        id: item.id,
+        time: item.time || null,
+        forUserId: item.bone?.ownerId ?? null,
+      }),
+    ),
+  ).map((x) => byId.get(x.id) as RowItem);
+  return {
+    next,
+    spineIds: nextSpine.map((item) => item.id),
+    ok,
+    index: to,
+  };
 }
 
 const SCREEN_READER_INSTRUCTIONS = {
@@ -177,7 +195,7 @@ export function ScheduleDayItems({
       const ok = await reorderScheduleItemsAction(
         tripId,
         date,
-        move.next.map((item) => item.id),
+        move.spineIds,
       ).then(
         (result) => result.ok,
         () => false,
@@ -202,7 +220,8 @@ export function ScheduleDayItems({
     refreshAfterRevert.current = false;
     router.refresh();
   }, [reordering, router]);
-  const sortable = ordered.length > 1;
+  // 끌 수 있는 것은 척추뿐이라 척추가 둘 이상일 때만 손잡이를 보인다.
+  const sortable = ordered.filter((item) => item.bone === null).length > 1;
 
   const dayRef = useRef<HTMLDivElement>(null);
   const wanted = useDwellVisible(dayRef);
@@ -237,11 +256,9 @@ export function ScheduleDayItems({
     reordering ? [] : lines,
   );
   const moved = useMovedNotice(date);
-  // 레일은 내 동선의 첫 역부터 마지막 역(그날 밤 숙소로 가는 줄이 있으면 목록 끝)까지만 잇는다.
-  // 남의 일정(#90)은 역이 아니라 그 앞뒤로는 레일을 늘이지 않고, 내 역 사이에 끼면 레일이 그 줄을 지나간다.
-  const onRoute = ordered.map((item) => item.who.kind !== "other");
-  const firstOn = onRoute.indexOf(true);
-  const lastOn = onRoute.lastIndexOf(true);
+  // 레일은 첫 줄부터 마지막 줄(그날 밤 숙소로 가는 줄이 있으면 목록 끝)까지 잇는다. 보이는 일정(척추와 내가 볼 수 있는
+  // 잔뼈)은 모두 내 동선이다(#104 §5.3).
+  const last = ordered.length - 1;
 
   // 감싸개는 하나로 늘 그린다(빈 날에 첫 일정을 넣어도 같은 요소를 계속 지켜보도록).
   // 일정 줄은 일정 id 로 묶어(Fragment key) 앞에 일정이 들어오거나 빠져도 뒤 줄이 다시 마운트되지 않게 한다.
@@ -288,17 +305,8 @@ export function ScheduleDayItems({
                       item={item}
                       dateOptions={dateOptions}
                       sortable={sortable}
-                      railTop={
-                        line !== undefined ||
-                        (firstOn !== -1 &&
-                          index > firstOn &&
-                          (index <= lastOn || placed.after !== null))
-                      }
-                      railBottom={
-                        firstOn !== -1 &&
-                        index >= firstOn &&
-                        (index < lastOn || placed.after !== null)
-                      }
+                      railTop={line !== undefined || index > 0}
+                      railBottom={index < last || placed.after !== null}
                     />
                   </Fragment>
                 );

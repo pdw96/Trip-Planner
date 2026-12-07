@@ -18,8 +18,8 @@ import { type ActualMoney, formatMoney, type Money } from "@/lib/budget";
 import {
   type BudgetMode,
   defaultSideFor,
+  itemSides,
   type Side,
-  visibleSides,
 } from "@/lib/budget-wallets";
 import { naverSearchUrl, placeUrl } from "@/lib/leg-display";
 import { mapsSearchUrl } from "@/lib/schedule";
@@ -32,6 +32,7 @@ import { SAVE_FAILED } from "../messages";
 import {
   createScheduleItemAction,
   deleteScheduleItemAction,
+  leaveScheduleItemAction,
   setScheduleItemDoneAction,
   setScheduleItemMineMoneyAction,
   updateScheduleItemAction,
@@ -46,13 +47,14 @@ import {
 } from "./money-fields";
 import {
   type DateOption,
+  type PersonOption,
   ScheduleItemForm,
   ScheduleMoneyForm,
   type WhoOption,
 } from "./schedule-item-form";
 import { useSelectedDay } from "./selected-day";
 
-export type { DateOption };
+export type { DateOption, PersonOption };
 
 // time 은 화면용 "HH:MM"(없으면 "").
 export type RowItem = {
@@ -63,49 +65,54 @@ export type RowItem = {
   title: string | null;
   place: string | null;
   placeId: string | null;
+  // 잔뼈 장소의 Google Place ID(#104 §5.7, 잔뼈 칸에 적힌 값). 척추는 늘 null(장소는 placeId 로 잇는다).
+  placeGoogleId: string | null;
   memo: string | null;
   done: boolean;
-  // 이 일정이 누구의 동선에 들어가는가(#90 §5.6). other 의 label 은 이름, 나간 사람은 "이름 (나감)".
-  who: Who;
+  // 척추면 null, 잔뼈면 주인·더해진 사람(#104 §5.10).
+  bone: RowBone | null;
   // 예산 금액(#14, #89). 일정 줄에는 보이지 않고 양식·체크칸에서만 쓴다. 쪽마다 그 일정의 행이 없으면 null.
   money: { shared: RowMoney | null; mine: RowMoney | null };
 };
 
-export type Who =
-  | { kind: "all" }
-  | { kind: "me" }
-  | { kind: "other"; userId: string; label: string };
-
-// 일정 양식 "누구"의 사람. 보는 사람은 label "나"이고 맨 앞이다.
-export type WhoPerson = { userId: string; label: string };
-
-// 양식의 "누구" 값("" = 모두).
-function whoValue(who: Who, viewerId: string): string {
-  if (who.kind === "all") return "";
-  return who.kind === "me" ? viewerId : who.userId;
-}
+// 잔뼈(#104): 주인(만든 사람)과 더해진 사람. 이름만(이메일 없음). mine = 내가 주인(고치기·지우기·완료·사람 더하기).
+// 주인이 아니면 더해진 사람이다(볼 수 있는 잔뼈 = 내 것 또는 내가 더해진 것): 내 돈과 빠지기만.
+// people 은 주인을 뺀 더해진 사람(나를 포함할 수 있다).
+export type RowBone = {
+  ownerId: string;
+  ownerLabel: string;
+  people: PersonOption[];
+  mine: boolean;
+};
 
 // 넣기 양식의 "누구"(#104 §5.4): 모두의 일정 / 내 일정. 고치기에서는 바꾸지 않는다(칸 없음).
 const WHO_OPTIONS: WhoOption[] = [
-  { value: "all", label: "모두" },
-  { value: "mine", label: "나" },
+  { value: "all", label: "모두의 일정" },
+  { value: "mine", label: "내 일정" },
 ];
+
+// 잔뼈 줄의 사람 이름표(§5.10). 이름 뒤에 조사를 붙이지 않는다.
+function boneLabel(bone: RowBone): string {
+  if (!bone.mine) return `만든 사람: ${bone.ownerLabel}`;
+  if (bone.people.length === 0) return "나";
+  return `나 · 함께: ${bone.people.map((person) => person.label).join(", ")}`;
+}
 
 export type RowMoney = { estimate: Money | null; actual: ActualMoney | null };
 
 // 예산 설정의 두 통화와 방식(#14, #89).
 export type EditorBudget = BudgetCurrencies & { mode: BudgetMode };
 
-// 그 일정에서 금액 칸을 보일 쪽(#89 §5.7): 방식의 쪽 + 그 일정에 행이 남아 있는 쪽.
-function rowSides(budget: EditorBudget, money: RowItem["money"]): Side[] {
-  return visibleSides(budget.mode, {
-    shared: money.shared !== null,
-    mine: money.mine !== null,
+// 그 일정에서 금액 칸을 보일 쪽(#89 §5.7): 방식의 쪽 + 그 일정에 행이 남아 있는 쪽. 잔뼈는 내 돈만(#104).
+function rowSides(budget: EditorBudget, item: RowItem): Side[] {
+  return itemSides(budget.mode, item.bone !== null, {
+    shared: item.money.shared !== null,
+    mine: item.money.mine !== null,
   });
 }
 
-// 떼어 낸 기록(#103)의 금액 칸은 내 돈 쪽만(모임 쪽 쓰기는 서버가 막는다).
-const RECORD_SIDES: Side[] = ["mine"];
+// 내 돈 쪽만: 떼어 낸 기록(#103)의 금액 칸, 줄의 내 돈 실제 칸(#104). 모임 쪽 쓰기는 서버가 막는다.
+const MINE_SIDES: Side[] = ["mine"];
 
 const ERROR_VISIBLE_MS = 4000;
 
@@ -115,8 +122,9 @@ export const ROW_GRID =
 // 레일 토막. 색은 날 묶음이 물려준 --line(노선 색, 기간 밖은 회색).
 export const RAIL = "absolute left-1/2 w-1.5 -translate-x-1/2 bg-(--line)";
 
-// 입력칸은 화면 전체에서 하나만 열린다. 키: "add:<날짜>", "edit:<일정 id>", "actual:<일정 id>"(실제 지출 칸),
-// "money:<일정 id>"(기록의 모두 일정 사본에서 여는 내 돈 양식, #103).
+// 입력칸은 화면 전체에서 하나만 열린다. 키: "add:<날짜>", "edit:<일정 id>", "actual:<일정 id>"(완료를 켜면 여는 실제 지출 칸),
+// "mine-actual:<일정 id>"(완료를 누를 수 없는 줄에서 여는 내 돈 실제 칸, #104 §5.6),
+// "money:<일정 id>"(내 돈 양식: 기록의 모두 일정 사본 #103, 남이 더해 준 잔뼈 #104).
 // places: 이 여행의 장소(숙소 먼저). 양식의 장소 고르기와 이어진 장소의 링크에 쓴다.
 // searchEnabled: 장소 칸에서 Google 검색을 보일지(브라우저 키가 있을 때, #35).
 // budget: 예산 설정의 두 통화(#14). 없으면 null(금액 칸 대신 안내).
@@ -126,9 +134,8 @@ type OpenState = {
   places: PlaceOption[];
   searchEnabled: boolean;
   budget: EditorBudget | null;
-  // 보는 사람과 "누구" 선택지의 사람(#90).
-  viewerId: string;
-  people: WhoPerson[];
+  // 잔뼈 "같이 갈 사람" 칸에 보일 여행 사람(나 빼고, 이름만, #104). 없으면 칸을 그리지 않는다.
+  companions: PersonOption[];
   // 국내 여행이면 장소·이동 링크를 네이버 지도로(#36).
   naverMap: boolean;
   // 떼어 낸 기록(#103): 모두 일정은 보기만(내 돈만 적는다), 새 일정·고친 일정은 나만, 금액은 내 돈 쪽만, 장소는 Google 검색 없이
@@ -155,8 +162,7 @@ export function ScheduleEditorProvider({
   places,
   browserKey,
   budget,
-  viewerId,
-  people,
+  companions,
   naverMap,
   record,
   children,
@@ -164,8 +170,7 @@ export function ScheduleEditorProvider({
   places: PlaceOption[];
   browserKey: string | null;
   budget: EditorBudget | null;
-  viewerId: string;
-  people: WhoPerson[];
+  companions: PersonOption[];
   naverMap: boolean;
   record: boolean;
   children: React.ReactNode;
@@ -181,8 +186,7 @@ export function ScheduleEditorProvider({
         places,
         searchEnabled: browserKey !== null && !record,
         budget,
-        viewerId,
-        people,
+        companions,
         naverMap,
         record,
         moved,
@@ -226,8 +230,15 @@ export function AddScheduleItem({
   tripId: string;
   date: string;
 }) {
-  const { openKey, setOpenKey, places, searchEnabled, budget, people, record } =
-    useOpen();
+  const {
+    openKey,
+    setOpenKey,
+    places,
+    searchEnabled,
+    budget,
+    companions,
+    record,
+  } = useOpen();
   const key = `add:${date}`;
 
   if (openKey !== key) {
@@ -249,7 +260,7 @@ export function AddScheduleItem({
     );
   }
   if (record) {
-    // 기록의 새 일정은 언제나 나만(서버도 그것만 넣는다). 예산이 없으면 정할 수 없으니 안내도 없다.
+    // 기록의 새 일정은 언제나 내 일정(잔뼈, 서버도 그것만 넣는다). 예산이 없으면 정할 수 없으니 안내도 없다.
     return (
       <ScheduleItemForm
         mode="add"
@@ -258,13 +269,15 @@ export function AddScheduleItem({
         places={places}
         searchEnabled={searchEnabled}
         budget={budget ?? undefined}
-        sides={budget ? RECORD_SIDES : undefined}
+        sides={budget ? MINE_SIDES : undefined}
         initialSide={budget ? "mine" : undefined}
         fixedWho="mine"
+        companions={companions}
         onClose={() => setOpenKey(null)}
       />
     );
   }
+  // "누구의 일정"은 혼자 여행에도 보인다(#104: 사람 수 기준 없음). 내 일정이면 금액 칸은 내 돈만.
   return (
     <ScheduleItemForm
       mode="add"
@@ -273,9 +286,13 @@ export function AddScheduleItem({
       places={places}
       searchEnabled={searchEnabled}
       budget={budget}
-      sides={
+      sidesForWho={
         budget
-          ? visibleSides(budget.mode, { shared: false, mine: false })
+          ? (who) =>
+              itemSides(budget.mode, who === "mine", {
+                shared: false,
+                mine: false,
+              })
           : undefined
       }
       initialSide={budget ? defaultSideFor(budget.mode, false) : undefined}
@@ -284,26 +301,17 @@ export function AddScheduleItem({
           ? (who) => defaultSideFor(budget.mode, who === "mine")
           : undefined
       }
-      // 혼자 여행이면 칸을 그리지 않는다(값을 보내지 않으면 모두로 저장, §5.1). 화면 다시 짜기는 Task 8.
-      whoOptions={people.length >= 2 ? WHO_OPTIONS : undefined}
+      whoOptions={WHO_OPTIONS}
+      companions={companions}
       onClose={() => setOpenKey(null)}
     />
   );
 }
 
-// 일정 줄 오른쪽의 작은 이름표(#90). 남의 일정에서는 누르면 접는 단추 안에 들어간다.
-function WhoBadge({ label }: { label: string }) {
-  return (
-    <span className="inline-flex h-5 shrink-0 items-center rounded-full border border-field-line px-2 text-xs font-semibold text-sub">
-      {label}
-    </span>
-  );
-}
-
-// sortable: 손잡이로 끌 수 있는가(그날 일정이 둘 이상, #41). SortableContext 안에서만 쓴다.
+// sortable: 손잡이로 끌 수 있는가(그날 척추가 둘 이상, #41). SortableContext 안에서만 쓴다.
 // railTop·railBottom: 역 위·아래로 노선(레일)을 이어 그릴지. 첫 역 위·마지막 역 아래는 비운다.
-// 남의 일정(who.kind "other", #90)은 내 동선 밖이라 처음엔 한 줄로 접히고, 눌러 펼치면 보통 줄이 된다.
-// 접혀도 같은 sortable 항목이라 그날 순서 저장에는 늘 모든 일정이 들어간다.
+// 잔뼈(#104 §5.10)는 앞 척추 아래 가지로 그리고 끌어 옮기지 않는다(같은 SortableContext 안에 있어 끄는 동안 자리는
+// 비켜 주지만, 끌 수도 놓을 자리도 아니다). 남이 더해 준 잔뼈는 고치기·지우기·완료 없이 내 돈과 빠지기만.
 export function ScheduleItemRow({
   tripId,
   item,
@@ -325,35 +333,33 @@ export function ScheduleItemRow({
     places,
     searchEnabled,
     budget,
-    viewerId,
+    companions,
     naverMap,
     record,
     setMoved,
   } = useOpen();
   const { selected } = useSelectedDay();
-  const offRoute = item.who.kind === "other";
-  // 기록(#103)에서 내 나만 일정이 아닌 줄(모두 일정의 사본)은 고치기·지우기·끝냄 없이 보기만. 끌어 옮기기는 된다.
-  const readOnly = record && item.who.kind !== "me";
-  // 기록의 모두 일정 사본에는 내 돈만 적을 수 있다(설계 §5.5). 예산이 있으면 제목을 눌러 내 돈 양식을 연다.
-  const moneyOnly = readOnly && item.who.kind === "all" && budget !== null;
-  const [expanded, setExpanded] = useState(false);
-  // 펼치기·접기 단추는 서로 다른 요소라, 누른 뒤 초점을 새 단추로 옮긴다.
-  const focusToggle = useRef(false);
-  const toggleRef = (el: HTMLButtonElement | null) => {
-    if (el && focusToggle.current) {
-      focusToggle.current = false;
-      el.focus();
-    }
-  };
+  const bone = item.bone;
+  // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
+  const guest = bone !== null && !bone.mine;
+  // 고치기·지우기·완료가 없는 줄: 기록(#103)의 모두 일정 사본, 남이 더해 준 잔뼈. 기록의 내 일정(잔뼈)은 고친다.
+  const readOnly = (record && bone === null) || guest;
+  // 그런 줄에는 내 돈만 적을 수 있다(설계 §5.5 #103, §5.4 #104). 예산이 있으면 제목을 눌러 내 돈 양식을 연다.
+  const moneyOnly = readOnly && budget !== null;
   const key = `edit:${item.id}`;
   const editing = !readOnly && openKey === key;
   // 완료 체크칸을 켜면 열리는 실제 지출 칸(#14 §5.7.3).
   const actualKey = `actual:${item.id}`;
-  const enteringActual = !readOnly && budget !== null && openKey === actualKey;
-  // 기록의 모두 일정 사본에서 여는 내 돈 양식.
+  // 완료를 누를 수 없는 줄에서 여는 내 돈 실제 칸(#104 §5.6: 내 돈 실제는 완료와 상관없이).
+  const mineActualKey = `mine-actual:${item.id}`;
+  const enteringActual =
+    budget !== null &&
+    ((!readOnly && openKey === actualKey) || openKey === mineActualKey);
+  // 내 돈 양식.
   const moneyKey = `money:${item.id}`;
   const enteringMoney = moneyOnly && openKey === moneyKey;
   // 입력칸으로 열린 줄은 끌지 않는다. 다른 줄이 움직일 때 자리를 비켜 주도록 노드는 늘 등록한다.
+  // 잔뼈는 끌지도, 놓을 자리도 아니다(순서를 저장하지 않는다, §5.5).
   const {
     attributes,
     listeners,
@@ -364,7 +370,7 @@ export function ScheduleItemRow({
     isDragging,
   } = useSortable({
     id: item.id,
-    disabled: !sortable || editing || enteringMoney,
+    disabled: bone !== null || !sortable || editing || enteringMoney,
     attributes: { roleDescription: "순서 바꾸기" },
   });
   const sortStyle = {
@@ -375,6 +381,7 @@ export function ScheduleItemRow({
   const [error, setError] = useState<string | null>(null);
   const [, startToggle] = useTransition();
   const [deleting, startDelete] = useTransition();
+  const [leaving, startLeave] = useTransition();
 
   // 완료 저장 실패 문구는 잠깐만 보인다(연결이 돌아온 뒤에도 실패처럼 남지 않게).
   useEffect(() => {
@@ -384,7 +391,9 @@ export function ScheduleItemRow({
   }, [error]);
 
   function closeActual() {
-    setOpenKey((current) => (current === actualKey ? null : current));
+    setOpenKey((current) =>
+      current === actualKey || current === mineActualKey ? null : current,
+    );
   }
 
   // 누르면 바로 화면에 반영하고 저장한다. 실패하면 전환이 끝날 때 서버 값으로 돌아가고 문구를 보인다.
@@ -414,6 +423,18 @@ export function ScheduleItemRow({
     if (!window.confirm("이 일정을 삭제할까요?")) return;
     startDelete(async () => {
       await deleteScheduleItemAction(tripId, item.id);
+    });
+  }
+
+  // 남이 더해 준 잔뼈에서 빠진다(#104 §5.4). 내 그 잔뼈 내 돈은 서버가 일정 밖으로 옮긴다.
+  function onLeave() {
+    if (!window.confirm("이 일정에서 빠질까요? 내 돈은 일정 밖으로 옮겨져요."))
+      return;
+    setError(null);
+    startLeave(async () => {
+      await leaveScheduleItemAction(tripId, item.id).catch(() =>
+        setError(SAVE_FAILED),
+      );
     });
   }
 
@@ -466,18 +487,19 @@ export function ScheduleItemRow({
     };
     const shared = fieldsOf(item.money.shared);
     const mine = fieldsOf(item.money.mine);
+    // 잔뼈는 내 돈 쪽만(itemSides). 기록은 내 돈 쪽만.
     const sides = budget
       ? record
-        ? RECORD_SIDES
-        : rowSides(budget, item.money)
+        ? MINE_SIDES
+        : rowSides(budget, item)
       : undefined;
-    const forUserId = whoValue(item.who, viewerId);
     const preferred = budget
-      ? defaultSideFor(budget.mode, Boolean(forUserId))
+      ? defaultSideFor(budget.mode, bone !== null)
       : undefined;
     const initialSide =
       sides && preferred && !sides.includes(preferred) ? sides[0] : preferred;
     // 고치기에는 "누구" 칸이 없다(#104 §5.4: 척추·잔뼈는 바꾸지 않고, 서버는 지금 일정으로 정한다).
+    // 내 잔뼈면 "같이 갈 사람" 칸을 보인다(주인만 여기 온다: 남의 잔뼈는 readOnly).
     // 실제가 있는 쪽은 펼쳐 연다. 완료한 일정은 실제가 없어도 처음 보이는 쪽을 펼쳐 연다(#89 전과 같은 모양).
     // 펼치기만 해서는 그 쪽을 쓰지 않는다(양식의 고친 쪽 표시).
     const actualOf = (money: RowMoney | null, side: Side) => ({
@@ -515,6 +537,9 @@ export function ScheduleItemRow({
             shared: actualOf(item.money.shared, "shared"),
             mine: actualOf(item.money.mine, "mine"),
           }}
+          bone={bone !== null}
+          companions={bone !== null ? companions : undefined}
+          initialPeople={bone?.people.map((person) => person.userId)}
           onClose={() =>
             setOpenKey((current) => (current === key ? null : current))
           }
@@ -555,10 +580,15 @@ export function ScheduleItemRow({
             mineActualRate: mine.detail.rate,
           }}
           name={item.title ?? item.place ?? ""}
+          note={
+            guest
+              ? "만든 사람만 일정을 고칠 수 있어요. 내 돈은 적을 수 있어요."
+              : "함께 쓰던 일정이라 내 돈만 적을 수 있어요."
+          }
           sharedLines={sharedLines}
           budget={budget}
           actual={{
-            // 일정 고치기 양식과 같이 실제가 있거나 끝낸 일정이면 실제 칸을 펼쳐 연다.
+            // 내 돈 실제는 완료와 상관없이 적는다(§5.6). 실제가 있거나 끝낸 일정이면 실제 칸을 펼쳐 연다.
             open: item.money.mine?.actual != null || item.done,
             rateSource: item.money.mine?.actual?.rateSource ?? null,
           }}
@@ -570,11 +600,14 @@ export function ScheduleItemRow({
     );
   }
 
-  // 이어진 장소가 목록에 있으면 그 장소의 Google 지도 링크(장소 id 포함), 아니면 글자로 검색. 국내 여행은 네이버 지도 검색(#36, 이름표만).
+  // 이어진 장소가 목록에 있으면 그 장소의 Google 지도 링크(장소 id 포함), 잔뼈의 Google 장소면 그 id 로,
+  // 아니면 글자로 검색. 국내 여행은 네이버 지도 검색(#36, 이름표만).
   const linkedPlace =
-    item.placeId === null
-      ? undefined
-      : places.find((place) => place.id === item.placeId);
+    item.placeId !== null
+      ? places.find((place) => place.id === item.placeId)
+      : item.placeGoogleId !== null && item.place
+        ? { label: item.place, googlePlaceId: item.placeGoogleId }
+        : undefined;
   const placeHref = linkedPlace
     ? naverMap
       ? naverSearchUrl(linkedPlace.label)
@@ -587,6 +620,144 @@ export function ScheduleItemRow({
   // 제목이 없으면 장소 이름이 제목 자리에 온다(#35).
   const name = item.title ?? item.place ?? "";
 
+  const placeLink = item.place && placeHref && (
+    <a
+      href={placeHref}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="self-start text-sm text-sub break-words hover:underline"
+    >
+      📍 {item.title === null ? "지도에서 보기" : item.place}
+    </a>
+  );
+  const memo = item.memo && (
+    <p className="text-sm whitespace-pre-wrap break-words text-sub">
+      {item.memo}
+    </p>
+  );
+  const actualEntry = enteringActual && budget && (
+    <ActualEntry
+      tripId={tripId}
+      item={item}
+      budget={budget}
+      mineOnly={openKey === mineActualKey}
+      onClose={closeActual}
+    />
+  );
+  const errorLine = error && (
+    <p role="alert" className={errorTextClass}>
+      {error}
+    </p>
+  );
+  // 제목: 고칠 수 있으면 고치기 양식, 내 돈만이면 내 돈 양식, 아니면 글자만.
+  const titleClass = "min-w-0 text-left font-medium break-words";
+  const title = moneyOnly ? (
+    <button
+      type="button"
+      onClick={() => setOpenKey(moneyKey)}
+      className={`${titleClass} hover:underline`}
+    >
+      {name}
+      <span className="sr-only">, 내 돈 적기</span>
+    </button>
+  ) : readOnly ? (
+    <span className={titleClass}>{name}</span>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setOpenKey(key)}
+      className={`${titleClass} hover:underline`}
+    >
+      {name}
+    </button>
+  );
+  // 완료를 누를 수 없는 줄에서 내 돈 실제를 바로 적는 단추(§5.6). 예산이 있을 때만.
+  const mineActualButton = readOnly && budget !== null && !enteringActual && (
+    <button
+      type="button"
+      onClick={() => setOpenKey(mineActualKey)}
+      className={buttonClass("quiet", "small")}
+    >
+      실제 지출
+      <span className="sr-only"> 적기, {name}</span>
+    </button>
+  );
+
+  // 잔뼈 줄(§5.10): 시각 | 지나가는 레일과 가지 | 작은 완료 동그라미·제목·사람 이름표 | (손잡이 없음).
+  // 줄 가운데(위에서 18px)에 레일에서 오른쪽으로 가지를 그린다.
+  if (bone !== null) {
+    return (
+      <li
+        ref={setNodeRef}
+        style={sortStyle}
+        className={`${ROW_GRID} relative py-0.5`}
+      >
+        {item.time ? (
+          <span className="text-sm leading-8 font-semibold text-sub tabular-nums">
+            {item.time}
+          </span>
+        ) : (
+          <span />
+        )}
+        <span aria-hidden className="relative self-stretch">
+          {railTop && <span className={`${RAIL} -top-0.5 h-[19px]`} />}
+          {railBottom && <span className={`${RAIL} top-4 -bottom-0.5`} />}
+          <span className="absolute top-4 left-1/2 -right-2 h-0.5 bg-(--line)" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <div
+            className={`flex min-h-8 items-center gap-1 ${done ? "text-sub" : ""}`}
+          >
+            {readOnly ? (
+              <span className="flex size-8 shrink-0 items-center justify-center">
+                <span
+                  className={`size-3.5 rounded-full border-2 border-(--line) ${done ? "bg-(--line)" : "bg-background"}`}
+                />
+                <span className="sr-only">
+                  {done ? "완료함" : "완료 안 함"}
+                </span>
+              </span>
+            ) : (
+              <label className="relative flex size-8 shrink-0 cursor-pointer items-center justify-center">
+                <input
+                  type="checkbox"
+                  checked={done}
+                  onChange={toggleDone}
+                  aria-label={`${name} 완료`}
+                  className="size-4 cursor-pointer appearance-none rounded-full border-2 border-(--line) bg-background checked:bg-(--line)"
+                />
+              </label>
+            )}
+            {title}
+          </div>
+          <div
+            className={`flex flex-col gap-0.5 pl-9 ${done ? "text-sub" : ""}`}
+          >
+            <p className="text-xs text-sub">{boneLabel(bone)}</p>
+            {placeLink}
+            {memo}
+          </div>
+          {guest && (
+            <div className="flex flex-wrap gap-1 pl-6">
+              <button
+                type="button"
+                onClick={onLeave}
+                disabled={leaving}
+                className={buttonClass("quiet", "small")}
+              >
+                {leaving ? "빠지는 중…" : "빠지기"}
+              </button>
+              {mineActualButton}
+            </div>
+          )}
+          {actualEntry && <div className="pl-9">{actualEntry}</div>}
+          {errorLine}
+        </div>
+        <span />
+      </li>
+    );
+  }
+
   const handle = sortable ? (
     <button
       type="button"
@@ -594,72 +765,13 @@ export function ScheduleItemRow({
       {...attributes}
       {...listeners}
       aria-label={`${name || "일정"} 순서 옮기기`}
-      className={`flex ${offRoute && !expanded ? "h-8" : "h-10"} w-full cursor-grab touch-none items-center justify-center rounded text-sub select-none hover:text-foreground active:cursor-grabbing`}
+      className="flex h-10 w-full cursor-grab touch-none items-center justify-center rounded text-sub select-none hover:text-foreground active:cursor-grabbing"
     >
       ⠿
     </button>
   ) : (
     <span />
   );
-  const rails = (
-    <>
-      {railTop && <span aria-hidden className={`${RAIL} -top-1 h-6`} />}
-      {railBottom && <span aria-hidden className={`${RAIL} top-5 -bottom-1`} />}
-    </>
-  );
-
-  // 남의 일정의 접힌 줄(#90 §5.6): 시각 · 제목(또는 장소) · 이름표. 내 동선 밖이라 역 동그라미 대신 흐린 점을 둔다
-  // (레일은 내 앞뒤 역 사이를 지나가면 그대로 잇는다).
-  if (item.who.kind === "other" && !expanded) {
-    const label = item.who.label;
-    return (
-      <li
-        ref={setNodeRef}
-        style={sortStyle}
-        className={`${ROW_GRID} relative ${isDragging ? "z-10 rounded-[10px] bg-surface shadow-lg" : ""}`}
-      >
-        <span />
-        <span className="relative flex items-center justify-center self-stretch">
-          {railTop && (
-            <span aria-hidden className={`${RAIL} top-0 bottom-1/2`} />
-          )}
-          {railBottom && (
-            <span aria-hidden className={`${RAIL} top-1/2 bottom-0`} />
-          )}
-          <span
-            aria-hidden
-            className="relative z-10 size-2.5 rounded-full border-2 border-field-line bg-background"
-          />
-        </span>
-        <button
-          type="button"
-          ref={toggleRef}
-          aria-expanded={false}
-          onClick={() => {
-            focusToggle.current = true;
-            setExpanded(true);
-          }}
-          className="flex min-h-8 min-w-0 items-center gap-1.5 rounded text-left text-sm text-sub hover:text-foreground"
-        >
-          {item.time && (
-            <span className="shrink-0 tabular-nums">{item.time}</span>
-          )}
-          <span className={`truncate ${done ? "line-through" : ""}`}>
-            {name}
-          </span>
-          <span aria-hidden className="shrink-0">
-            ·
-          </span>
-          <span className="shrink-0">{label}</span>
-          <span className="sr-only"> 일정, 펼치기</span>
-          <span aria-hidden className="ml-auto shrink-0 pl-1">
-            ▸
-          </span>
-        </button>
-        {handle}
-      </li>
-    );
-  }
 
   // 노선 한 역(#53 설계 §5.4 6): 시각 | 레일·역 | 제목·장소·메모 | 손잡이.
   // 역 동그라미가 완료 체크칸이다(모양만 바꾼 input checkbox 라 키보드·화면 읽기는 그대로).
@@ -679,7 +791,10 @@ export function ScheduleItemRow({
       )}
       <span className="relative flex justify-center self-stretch">
         {/* 줄의 py-1 만큼 위아래로 늘려 이웃 줄의 레일과 잇는다. 역 중심은 이 칸 위에서 20px. */}
-        {rails}
+        {railTop && <span aria-hidden className={`${RAIL} -top-1 h-6`} />}
+        {railBottom && (
+          <span aria-hidden className={`${RAIL} top-5 -bottom-1`} />
+        )}
         {readOnly ? (
           // 기록의 모두 일정(#103): 끝냄은 그날 모습 그대로 보이기만 한다.
           <span className="relative z-10 flex size-10 items-center justify-center">
@@ -695,8 +810,7 @@ export function ScheduleItemRow({
               checked={done}
               onChange={toggleDone}
               aria-label={`${name} 완료`}
-              // 펼친 남의 일정은 내 동선 밖이라 점선 동그라미(#90).
-              className={`size-5 cursor-pointer appearance-none rounded-full border-[3px] border-(--line) bg-background checked:bg-(--line) ${offRoute ? "border-dashed" : ""}`}
+              className="size-5 cursor-pointer appearance-none rounded-full border-[3px] border-(--line) bg-background checked:bg-(--line)"
             />
           </label>
         )}
@@ -704,82 +818,13 @@ export function ScheduleItemRow({
       <div className="flex min-w-0 flex-col gap-0.5 pt-1.5">
         {/* 완료된 일정은 보조 색. 완료 뒤에 여는 실제 지출 칸은 그대로 둔다(#14 리뷰). */}
         <div className={`flex flex-col gap-0.5 ${done ? "text-sub" : ""}`}>
-          <div className="flex items-start gap-2">
-            {moneyOnly ? (
-              <button
-                type="button"
-                onClick={() => setOpenKey(moneyKey)}
-                className="min-w-0 text-left font-medium break-words hover:underline"
-              >
-                {name}
-                <span className="sr-only">, 내 돈 적기</span>
-              </button>
-            ) : readOnly ? (
-              <span className="min-w-0 font-medium break-words">{name}</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setOpenKey(key)}
-                className="min-w-0 text-left font-medium break-words hover:underline"
-              >
-                {name}
-              </button>
-            )}
-            {item.who.kind === "me" && (
-              <span className="mt-0.5 ml-auto">
-                <WhoBadge label="나" />
-              </span>
-            )}
-            {item.who.kind === "other" && (
-              <button
-                type="button"
-                ref={toggleRef}
-                aria-expanded
-                onClick={() => {
-                  focusToggle.current = true;
-                  closeActual();
-                  setExpanded(false);
-                }}
-                className="mt-0.5 ml-auto inline-flex shrink-0 items-center gap-1 rounded-full text-sub hover:text-foreground"
-              >
-                <WhoBadge label={item.who.label} />
-                <span className="sr-only">일정, 접기</span>
-                <span aria-hidden className="text-xs">
-                  ▾
-                </span>
-              </button>
-            )}
-          </div>
-          {item.place && placeHref && (
-            <a
-              href={placeHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="self-start text-sm text-sub break-words hover:underline"
-            >
-              📍 {item.title === null ? "지도에서 보기" : item.place}
-            </a>
-          )}
-          {item.memo && (
-            <p className="text-sm whitespace-pre-wrap break-words text-sub">
-              {item.memo}
-            </p>
-          )}
+          {title}
+          {placeLink}
+          {memo}
         </div>
-        {enteringActual && budget && (
-          <ActualEntry
-            tripId={tripId}
-            item={item}
-            budget={budget}
-            viewerId={viewerId}
-            onClose={closeActual}
-          />
-        )}
-        {error && (
-          <p role="alert" className={errorTextClass}>
-            {error}
-          </p>
-        )}
+        {mineActualButton && <div>{mineActualButton}</div>}
+        {actualEntry}
+        {errorLine}
       </div>
       {handle}
     </li>
@@ -789,29 +834,27 @@ export function ScheduleItemRow({
 // 완료 체크칸을 켠 뒤 그 줄 아래에 열리는 실제 지출 칸 하나(§5.7.3). 처음 값은 적어 둔 실제 → 예상 → 빈칸.
 // 저장하면 닫히고, 건너뛰기(돈을 안 쓴 일정)는 실제를 쓰지 않고 닫는다. 빈칸으로 저장하면 실제를 지운다.
 // 쓰는 쪽은 방식의 기본 쪽(#89). 보일 쪽이 둘이면(둘 다 여행, 반대쪽 행이 남은 일정) [모임] [내 돈] 전환을 보이고,
-// 쪽마다 적던 값을 따로 둔다. 저장은 고른 쪽 하나만.
+// 쪽마다 적던 값을 따로 둔다. 저장은 고른 쪽 하나만. 잔뼈는 내 돈 쪽만(#104).
+// mineOnly: 완료를 누를 수 없는 줄의 "실제 지출" 단추로 열었다(내 돈 쪽만, 완료와 상관없이, §5.6).
 function ActualEntry({
   tripId,
   item,
   budget,
-  viewerId,
+  mineOnly,
   onClose,
 }: {
   tripId: string;
   item: RowItem;
   budget: EditorBudget;
-  viewerId: string;
+  mineOnly: boolean;
   onClose: () => void;
 }) {
   const { record } = useOpen();
   const [sides] = useState(() =>
-    record ? RECORD_SIDES : rowSides(budget, item.money),
+    record || mineOnly ? MINE_SIDES : rowSides(budget, item),
   );
   const [side, setSide] = useState<Side>(() => {
-    const preferred = defaultSideFor(
-      budget.mode,
-      Boolean(whoValue(item.who, viewerId)),
-    );
+    const preferred = defaultSideFor(budget.mode, item.bone !== null);
     return sides.includes(preferred) ? preferred : sides[0];
   });
   const [entries, setEntries] = useState<
