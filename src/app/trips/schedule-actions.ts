@@ -24,6 +24,7 @@ import {
   getScheduleItem,
   leaveScheduleItem,
   listDayOrder,
+  listScheduleItems,
   MAX_SCHEDULE_ITEM_PEOPLE,
   setScheduleItemDone,
   setScheduleItemPeople,
@@ -1034,18 +1035,27 @@ export async function reorderScheduleItemsAction(
 
   try {
     const current = await listDayOrder(user.id, tripId, date);
+    // 잔뼈는 순서를 저장하지 않는다(#104). 잔뼈가 보이는 화면이 그날 전체 id 를 보내도 되도록 내게 보이는
+    // 그날 잔뼈 id 만 떼고 척추 순서만 저장한다. 그 밖에 모르는 id 는 그대로 남아 isReorderOf 가 거른다.
+    const boneIds = new Set(
+      (await listScheduleItems(user.id, tripId))
+        .filter((item) => item.date === date && item.forUserId !== null)
+        .map((item) => item.id),
+    );
+    const spineIds = orderedIds.filter((id) => !boneIds.has(id));
+    if (spineIds.length === 0) return { ok: false };
     const byId = new Map(current.map((item) => [item.id, item]));
     if (
       !isReorderOf(
-        orderedIds,
+        spineIds,
         current.map((item) => item.id),
       )
     ) {
       return { ok: false };
     }
-    const next = orderedIds.map((id) => byId.get(id) as OrderItem);
+    const next = spineIds.map((id) => byId.get(id) as OrderItem);
     if (!keepsTimeOrder(next)) return { ok: false };
-    if (!(await writeDayOrder(user.id, tripId, date, orderedIds))) {
+    if (!(await writeDayOrder(user.id, tripId, date, spineIds))) {
       return { ok: false };
     }
   } catch {

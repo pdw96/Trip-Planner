@@ -112,7 +112,7 @@ export const listScheduleItems = cache(
   },
 );
 
-// 그날 일정의 지금 순서(id·시각). 순서 저장 검증과 넣기·고치기 뒤 자리 계산에 쓴다.
+// 그날 척추의 지금 순서(id·시각). 순서 저장 검증과 넣기·고치기 뒤 자리 계산에 쓴다. 잔뼈는 순서가 없어 읽지 않는다(#104).
 export async function listDayOrder(
   userId: string,
   tripId: string,
@@ -122,11 +122,18 @@ export async function listDayOrder(
   return db
     .select({ id: scheduleItems.id, time: scheduleItems.time })
     .from(scheduleItems)
-    .where(and(inAccessibleTrip(userId, tripId), eq(scheduleItems.date, date)))
+    .where(
+      and(
+        inAccessibleTrip(userId, tripId),
+        eq(scheduleItems.date, date),
+        isNull(scheduleItems.forUserId),
+      ),
+    )
     .orderBy(...itemOrder);
 }
 
-// 그날 순서를 0, 1, 2, … 로 한 문에 다시 쓴다. 목록의 모든 일정이 이 사용자가 접근할 수 있는 여행 tripId 의
+// 그날 척추 순서를 0, 1, 2, … 로 한 문에 다시 쓴다. 잔뼈 id 가 섞이면 false(잔뼈는 position 을 갖지 않는다 #104),
+// 기록 여행(#103)에서는 척추를 쓸 수 없으므로 false(spineWritableSql). 목록의 모든 일정이 이 사용자가 접근할 수 있는 여행 tripId 의
 // 그날 일정일 때만 true(바뀐 행 수가 목록 길이와 같음). 순서는 일정 내용 변경이 아니므로 updated_at 은 두고,
 // 그래서 $onUpdate 가 붙는 query builder 대신 SQL 로 쓴다.
 export async function writeDayOrder(
@@ -146,12 +153,22 @@ export async function writeDayOrder(
     orderedIds.map((id, i) => sql`(${id}::uuid, ${i}::integer)`),
     sql`, `,
   );
+  // 대상 조건을 만족하는 행 수가 목록 길이와 같을 때만 쓴다(잔뼈·남의 일정이 섞이면 아무것도 쓰지 않는다).
   const result = await db.execute<{ id: string }>(sql`
+    WITH v(id, pos) AS (VALUES ${values}),
+    ok AS (
+      SELECT ${scheduleItems.id} AS id FROM ${scheduleItems}
+      JOIN v ON ${scheduleItems.id} = v.id
+      WHERE ${scheduleItems.date} = ${date}::date
+        AND ${scheduleItems.forUserId} IS NULL
+        AND ${spineWritableSql(tripId)}
+        AND ${inAccessibleTrip(userId, tripId)}
+    )
     UPDATE ${scheduleItems} SET position = v.pos
-    FROM (VALUES ${values}) AS v(id, pos)
+    FROM v
     WHERE ${scheduleItems.id} = v.id
-      AND ${scheduleItems.date} = ${date}::date
-      AND ${inAccessibleTrip(userId, tripId)}
+      AND ${scheduleItems.id} IN (SELECT id FROM ok)
+      AND (SELECT count(*) FROM ok) = ${orderedIds.length}
     RETURNING ${scheduleItems.id}`);
   return result.rows.length === orderedIds.length;
 }

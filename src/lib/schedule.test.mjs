@@ -166,3 +166,23 @@ test("existingPlaceIdFor finds a trip place by google id", () => {
   assert.equal(existingPlaceIdFor("G2", places), "b");
   assert.equal(existingPlaceIdFor("G3", places), null);
 });
+
+test("groupSchedule hangs bones between spine items by time", () => {
+  const at = (id, time, position, forUserId = null) => ({
+    id,
+    date: "2026-12-03",
+    time,
+    createdAt: new Date(0),
+    position,
+    forUserId,
+  });
+  const out = groupSchedule(
+    [at("x", "11:30", null, "b"), at("B", "13:00", 1), at("A", "10:00", 0)],
+    "2026-12-03",
+    "2026-12-03",
+  );
+  assert.deepEqual(
+    out.days[0].items.map((i) => i.id),
+    ["A", "x", "B"],
+  );
+});

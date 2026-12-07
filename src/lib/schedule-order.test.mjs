@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  hangBones,
   insertByTime,
   isReorderOf,
   keepsTimeOrder,
@@ -133,4 +134,62 @@ test("settleMovedItems: 옮겨 온 일정을 시각 순 자리에", () => {
     "c",
     "m2",
   ]);
+});
+
+// 잔뼈 걸기(#104)
+const sp = (id, time = null) => ({ id, time, forUserId: null });
+const bn = (id, time = null) => ({ id, time, forUserId: "b" });
+const hung = (items) => ids(hangBones(items));
+
+test("hangBones hangs a bone after the last spine whose base time <= its time", () => {
+  assert.deepEqual(
+    hung([
+      sp("A", "10:00"),
+      sp("B", "13:00"),
+      sp("C", "18:00"),
+      bn("x", "11:30"),
+      bn("y", "15:00"),
+    ]),
+    ["A", "x", "B", "y", "C"],
+  );
+});
+
+test("hangBones puts an equal-time bone after the spine item", () => {
+  assert.deepEqual(
+    hung([
+      sp("A", "10:00"),
+      sp("B", "13:00"),
+      sp("C", "18:00"),
+      bn("x", "13:00"),
+    ]),
+    ["A", "B", "x", "C"],
+  );
+});
+
+test("hangBones uses the previous base time for untimed spine items", () => {
+  assert.deepEqual(hung([sp("U"), sp("A", "10:00"), bn("x", "08:00")]), [
+    "U",
+    "x",
+    "A",
+  ]);
+  assert.deepEqual(
+    hung([sp("A", "10:00"), sp("U"), sp("B", "13:00"), bn("x", "11:00")]),
+    ["A", "U", "x", "B"],
+  );
+});
+
+test("hangBones puts an early bone first", () => {
+  assert.deepEqual(hung([sp("A", "10:00"), bn("x", "09:00")]), ["x", "A"]);
+});
+
+test("hangBones puts untimed bones last in input order", () => {
+  assert.deepEqual(
+    hung([sp("A", "10:00"), sp("B", "13:00"), bn("x"), bn("y")]),
+    ["A", "B", "x", "y"],
+  );
+});
+
+test("hangBones keeps bone input order with no spine and with no bones", () => {
+  assert.deepEqual(hung([bn("x", "12:00"), bn("y", "09:00")]), ["x", "y"]);
+  assert.deepEqual(hung([sp("A", "10:00"), sp("B")]), ["A", "B"]);
 });
