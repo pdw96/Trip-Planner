@@ -85,7 +85,11 @@ function whoValue(who: Who, viewerId: string): string {
   return who.kind === "me" ? viewerId : who.userId;
 }
 
-const ALL_OPTION: WhoOption = { value: "", label: "모두" };
+// 넣기 양식의 "누구"(#104 §5.4): 모두의 일정 / 내 일정. 고치기에서는 바꾸지 않는다(칸 없음).
+const WHO_OPTIONS: WhoOption[] = [
+  { value: "all", label: "모두" },
+  { value: "mine", label: "나" },
+];
 
 export type RowMoney = { estimate: Money | null; actual: ActualMoney | null };
 
@@ -264,7 +268,7 @@ export function AddScheduleItem({
         budget={budget ?? undefined}
         sides={budget ? RECORD_SIDES : undefined}
         initialSide={budget ? "mine" : undefined}
-        fixedForUserId={viewerId}
+        fixedWho="mine"
         onClose={() => setOpenKey(null)}
       />
     );
@@ -287,24 +291,19 @@ export function AddScheduleItem({
       }
       sideFor={
         budget
-          ? (forUserId) =>
-              defaultSideFor(budget.mode, forUserId || null, viewerId)
+          ? (who) =>
+              defaultSideFor(
+                budget.mode,
+                who === "mine" ? viewerId : null,
+                viewerId,
+              )
           : undefined
       }
-      // 혼자 여행이면 칸을 그리지 않는다(값을 보내지 않으면 모두로 저장, §5.1).
-      whoOptions={people.length >= 2 ? whoOptions(people) : undefined}
+      // 혼자 여행이면 칸을 그리지 않는다(값을 보내지 않으면 모두로 저장, §5.1). 화면 다시 짜기는 Task 8.
+      whoOptions={people.length >= 2 ? WHO_OPTIONS : undefined}
       onClose={() => setOpenKey(null)}
     />
   );
-}
-
-// 모두 → 나 → 나머지 사람. extra 는 고치는 일정의 지금 값이 나간 사람일 때 하나 더 보이는 선택지(§5.6).
-function whoOptions(people: WhoPerson[], extra?: WhoOption): WhoOption[] {
-  return [
-    ALL_OPTION,
-    ...people.map((person) => ({ value: person.userId, label: person.label })),
-    ...(extra ? [extra] : []),
-  ];
 }
 
 // 일정 줄 오른쪽의 작은 이름표(#90). 남의 일정에서는 누르면 접는 단추 안에 들어간다.
@@ -342,7 +341,6 @@ export function ScheduleItemRow({
     searchEnabled,
     budget,
     viewerId,
-    people,
     naverMap,
     record,
     setMoved,
@@ -494,18 +492,7 @@ export function ScheduleItemRow({
       : undefined;
     const initialSide =
       sides && preferred && !sides.includes(preferred) ? sides[0] : preferred;
-    // "누구" 칸: 사람이 둘 이상이거나, 값이 있는 일정(혼자 여행에서도 숨긴 채 저장해 모두로 바뀌지 않게, §5.1).
-    const who = item.who;
-    const departed =
-      who.kind === "other" &&
-      !people.some((person) => person.userId === who.userId)
-        ? { value: who.userId, label: who.label }
-        : undefined;
-    // 기록(#103)에서는 칸 없이 늘 나로 보낸다(fixedForUserId).
-    const editWhoOptions =
-      !record && (people.length >= 2 || item.who.kind !== "all")
-        ? whoOptions(people, departed)
-        : undefined;
+    // 고치기에는 "누구" 칸이 없다(#104 §5.4: 척추·잔뼈는 바꾸지 않고, 서버는 지금 일정으로 정한다).
     // 실제가 있는 쪽은 펼쳐 연다. 완료한 일정은 실제가 없어도 처음 보이는 쪽을 펼쳐 연다(#89 전과 같은 모양).
     // 펼치기만 해서는 그 쪽을 쓰지 않는다(양식의 고친 쪽 표시).
     const actualOf = (money: RowMoney | null, side: Side) => ({
@@ -525,7 +512,6 @@ export function ScheduleItemRow({
             place: item.place ?? "",
             placeId: item.placeId ?? "",
             memo: item.memo ?? "",
-            forUserId,
             ...shared,
             mineEstimateAmount: mine.estimateAmount,
             mineEstimateCurrency: mine.estimateCurrency,
@@ -540,13 +526,6 @@ export function ScheduleItemRow({
           budget={record ? (budget ?? undefined) : budget}
           sides={sides}
           initialSide={initialSide}
-          sideFor={
-            budget && !record
-              ? (value) => defaultSideFor(budget.mode, value || null, viewerId)
-              : undefined
-          }
-          whoOptions={editWhoOptions}
-          fixedForUserId={record ? viewerId : undefined}
           actual={{
             shared: actualOf(item.money.shared, "shared"),
             mine: actualOf(item.money.mine, "mine"),

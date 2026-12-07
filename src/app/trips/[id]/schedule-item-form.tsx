@@ -70,13 +70,13 @@ type ScheduleItemFormProps = {
   sides?: Side[];
   // 처음 보일 쪽(방식의 기본 쪽). sides 에 없으면 첫 쪽.
   initialSide?: Side;
-  // "누구" 값마다 처음 보일 쪽(#90: 둘 다 여행의 나만 일정은 내 돈). 금액을 아직 건드리지 않았으면 "누구"를 바꿀 때 따른다.
-  sideFor?: (forUserId: string) => Side;
-  // "누구" 선택지(#90, 첫 값 "" = 모두). 없으면 칸을 그리지 않는다: forUserId 를 보내지 않으므로
-  // 추가는 모두로, 고치기는 지금 값 그대로 저장된다.
+  // "누구" 값마다 처음 보일 쪽(#90: 둘 다 여행의 내 일정은 내 돈). 금액을 아직 건드리지 않았으면 "누구"를 바꿀 때 따른다.
+  sideFor?: (who: string) => Side;
+  // "누구" 선택지(#104: "all" = 모두의 일정, "mine" = 내 일정). 넣기 양식에만 쓴다. 없으면 칸을 그리지 않는다:
+  // who 를 보내지 않으므로 모두의 일정으로 저장된다. 고치기는 서버가 who 를 보지 않는다.
   whoOptions?: WhoOption[];
-  // "누구" 칸 없이 늘 이 값으로 보낸다(떼어 낸 기록 #103: 새 일정·고친 일정은 언제나 나만). whoOptions 와 함께 쓰지 않는다.
-  fixedForUserId?: string;
+  // "누구" 칸 없이 늘 이 값으로 보낸다(떼어 낸 기록 #103: 새 일정은 언제나 내 일정 "mine"). whoOptions 와 함께 쓰지 않는다.
+  fixedWho?: string;
   // 고치기 양식의 실제 지출 칸(완료와 상관없이, #89 §5.6). 쪽마다 처음부터 펼칠지(실제가 있으면)와 환율 출처.
   // undefined = 실제 칸 없음(추가 양식).
   actual?: Record<Side, { open: boolean; rateSource: RateSource | null }>;
@@ -159,7 +159,7 @@ function ScheduleItemFields({
   initialSide,
   sideFor,
   whoOptions,
-  fixedForUserId,
+  fixedWho,
   actual,
   notice,
   onSaved,
@@ -232,9 +232,9 @@ function ScheduleItemFields({
   }
   // 쪽 전환을 직접 누르면 "누구"를 바꿔도 쪽을 따라 바꾸지 않는다.
   const sideChosen = useRef(false);
-  function onWhoChange(forUserId: string) {
+  function onWhoChange(who: string) {
     if (!sideFor || sideChosen.current || dirty.shared || dirty.mine) return;
-    const preferred = sideFor(forUserId);
+    const preferred = sideFor(who);
     if (moneySides.includes(preferred)) setActiveSide(preferred);
   }
   const markDirty = (side: Side) =>
@@ -327,17 +327,17 @@ function ScheduleItemFields({
           key={`who-${resultKey(state)}`}
           idPrefix={idPrefix}
           options={whoOptions}
-          value={values.forUserId}
-          error={errors.forUserId}
+          value={values.who}
+          error={errors.who}
           onChange={onWhoChange}
         />
       )}
-      {!whoOptions && fixedForUserId !== undefined && (
-        <input type="hidden" name="forUserId" value={fixedForUserId} />
+      {!whoOptions && fixedWho !== undefined && (
+        <input type="hidden" name="who" value={fixedWho} />
       )}
-      {!whoOptions && errors.forUserId && (
+      {!whoOptions && errors.who && (
         <p role="alert" className={errorTextClass}>
-          {errors.forUserId}
+          {errors.who}
         </p>
       )}
       {budget === null && (
@@ -661,10 +661,10 @@ function WhoField({
   options: WhoOption[];
   value: string;
   error: string | undefined;
-  onChange: (forUserId: string) => void;
+  onChange: (who: string) => void;
 }) {
-  const errorId = `${idPrefix}-forUserId-error`;
-  // 값이 보기에 없으면(나간 사람 등) 맨 앞 "모두"를 골라 보이고 보낸다.
+  const errorId = `${idPrefix}-who-error`;
+  // 값이 보기에 없으면(빈 값 등) 맨 앞 "모두"를 골라 보이고 보낸다.
   const checkedValue = options.some((option) => option.value === value)
     ? value
     : (options[0]?.value ?? "");
@@ -682,7 +682,7 @@ function WhoField({
           >
             <input
               type="radio"
-              name="forUserId"
+              name="who"
               value={option.value}
               defaultChecked={option.value === checkedValue}
               onChange={() => onChange(option.value)}

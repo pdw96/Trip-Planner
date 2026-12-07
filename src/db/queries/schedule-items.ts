@@ -1,10 +1,20 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import {
   places,
   type ScheduleItem,
+  scheduleItemPeople,
   scheduleItems,
   trips,
   user,
@@ -62,14 +72,18 @@ function validIds(...ids: string[]): boolean {
   return ids.every(isUuid);
 }
 
-// 입력 중 일정 열에 쓰는 값만. Google 장소(google)는 Google 장소 경로의 쿼리가 따로 쓴다.
-// 척추 고치기는 "누구"(forUserId)를 바꾸지 않는다(잔뼈 ↔ 척추 바꾸기 없음). 그래서 forUserId 도 뺀다.
-function columnsOf({
-  google: _google,
-  forUserId: _forUserId,
-  ...columns
-}: ScheduleInput) {
-  return columns;
+// 입력 중 일정 열에 쓰는 값만, 칸 이름을 하나씩 골라 둔다(입력 객체에 다른 키가 섞여도 for_user_id 같은 칸에 쓰지 않게).
+// Google 장소(google)는 Google 장소 경로의 쿼리가 따로 쓴다. "누구"(mine)는 액션이 척추·잔뼈 함수를 고르는 데만 쓴다
+// (잔뼈 ↔ 척추 바꾸기 없음).
+function columnsOf(input: ScheduleInput) {
+  return {
+    date: input.date,
+    time: input.time,
+    title: input.title,
+    place: input.place,
+    placeId: input.placeId,
+    memo: input.memo,
+  };
 }
 
 // 일정 순서(#41). 그날 순서(position)가 있으면 그것, 없으면 시각 순(NULL 이 맨 뒤) → 만든 순서 → id.
@@ -196,7 +210,7 @@ function insertedRow(
     done: sql<boolean>`false`.as("done"),
     // 자리는 액션이 넣은 뒤 그날 순서를 다시 쓰며 정한다(#41).
     position: sql<number | null>`null::integer`.as("position"),
-    // 이 쓰기 함수들은 척추만 만든다. input.forUserId 는 무시한다.
+    // 이 쓰기 함수들은 척추만 만든다. 잔뼈는 createBoneItem.
     forUserId: sql<string | null>`null::text`.as("for_user_id"),
     // 직접 쓴 장소 좌표(#104)는 이 경로에서 채우지 않는다.
     placeGoogleId: sql<string | null>`null::text`.as("place_google_id"),
@@ -428,6 +442,18 @@ export async function setScheduleItemDone(
   return rows.length > 0;
 }
 
+// 일정 밖으로 옮길 돈의 제목·날짜(#89 §5.4). 제목 = 일정 제목 → 장소 이름표 → 적은 장소 글자 → "지운 일정"
+// (일정 밖 항목 이름 상한 EXTRA_TITLE_MAX 로 자름. LEFT 와 입력 검증 모두 글자(코드 포인트) 수), 날짜 = 일정 날짜.
+// 일정 지우기와 잔뼈에서 사람이 빠질 때(빼기·스스로 빠지기, #104 §5.4) 같은 규칙을 쓴다.
+// where 는 schedule_items(별칭 없음) 조건이고 권한 규칙(item-access)을 담아야 한다. owner = 잔뼈 주인(척추면 NULL).
+function moneyMoveSource(where: SQL): SQL {
+  return sql`SELECT ${scheduleItems.id} AS id, ${scheduleItems.date} AS date, ${scheduleItems.forUserId} AS owner,
+        LEFT(COALESCE(NULLIF(${scheduleItems.title}, ''), lp.label, NULLIF(${scheduleItems.place}, ''), '지운 일정'), ${EXTRA_TITLE_MAX}::integer) AS title
+      FROM ${scheduleItems}
+      LEFT JOIN ${places} lp ON lp.id = ${scheduleItems.placeId}
+      WHERE ${where}`;
+}
+
 // #89 §5.4: 일정을 지우면 그 일정의 내 돈 행(누구 것이든)은 일정 밖 항목으로 남기고(제목 = 일정 제목 → 장소 이름표 →
 // 적은 장소 글자 → "지운 일정", 날짜 = 일정 날짜), 모임 행은 지금처럼 FK cascade 로 함께 지운다.
 // 남의 내 돈 행을 옮기는 것은 지우는 사람이 볼 수 없어도 하는 시스템 동작이라, 돌려주는 값은 지운 일정 id(d)뿐이다.
@@ -441,7 +467,6 @@ export async function setScheduleItemDone(
 // - 다른 연결이 이 문 도중에 같은 일정에 내 돈 금액을 넣고 커밋하면(일정 행 KEY SHARE 잠금을 기다린 뒤) 그 행은
 //   moved 의 스냅숏에 없어 옮겨지지 않고 cascade 로 지워진다. 창은 이 문 하나 길이로 좁고, 받아들인다.
 // 이 동작은 마이그레이션 적용 뒤 실제 DB 에서 확인한다(구현 계획 Task 9 Step 4). 어긋나면 moved 를 먼저 따로 실행한다.
-// 제목은 일정 밖 항목 이름 상한(EXTRA_TITLE_MAX)에 맞춰 자른다(LEFT 와 입력 검증 모두 글자(코드 포인트) 수).
 // 고칠 수 있는 일정만 지운다(s 에 editableItem. 기록 여행(#103)의 척추 사본이나 남의 잔뼈면 s 가 비어 아무것도 안 바뀜).
 export async function deleteScheduleItem(
   userId: string,
@@ -450,13 +475,7 @@ export async function deleteScheduleItem(
 ): Promise<boolean> {
   if (!validIds(tripId, itemId)) return false;
   const result = await db.execute<{ id: string }>(sql`
-    WITH s AS (
-      SELECT ${scheduleItems.id} AS id, ${scheduleItems.date} AS date,
-        LEFT(COALESCE(NULLIF(${scheduleItems.title}, ''), p.label, NULLIF(${scheduleItems.place}, ''), '지운 일정'), ${EXTRA_TITLE_MAX}::integer) AS title
-      FROM ${scheduleItems}
-      LEFT JOIN ${places} p ON p.id = ${scheduleItems.placeId}
-      WHERE ${itemCondition(userId, tripId, itemId)} AND ${editableItem(userId, tripId)}
-    ),
+    WITH s AS (${moneyMoveSource(and(itemCondition(userId, tripId, itemId), editableItem(userId, tripId)) as SQL)}),
     moved AS (
       UPDATE budget_items
       SET schedule_item_id = NULL, title = s.title, date = s.date, updated_at = now()
@@ -468,6 +487,235 @@ export async function deleteScheduleItem(
       DELETE FROM schedule_items WHERE id IN (SELECT id FROM s) RETURNING id
     )
     SELECT id FROM d`);
+  return result.rows.length > 0;
+}
+
+// --- 잔뼈(#104 §5.4, §5.7) ---
+// 잔뼈 = for_user_id 가 주인(만든 사람)인 일정. 주인과 schedule_item_people 에 더해진 사람만 본다.
+// 주인은 늘 쓰는 사람 본인이다(입력으로 받지 않음). 모두의 장소(places)를 잇지 않고(place_id 늘 NULL) 장소 값을
+// 잔뼈 칸(place·place_google_id·좌표)에 적는다. 순서(position)는 저장하지 않는다(늘 NULL, §5.5).
+
+// 잔뼈에 적을 Google 장소. 좌표는 서버가 Google 에서 받은 값만.
+export type BonePlace = {
+  googlePlaceId: string;
+  label: string;
+  lat: number | null;
+  lng: number | null;
+  fetchedAt: Date;
+};
+
+// 잔뼈에 더할 수 있는 사람 수 상한(여행 사람 상한 21명 - 주인).
+export const MAX_SCHEDULE_ITEM_PEOPLE = 20;
+
+// 잔뼈 넣기 = 여행 접근(§5.2. 기록 여행(#103)도 됨: 기록의 주인 = 나 = 잔뼈 주인). 한 문(insert … select).
+// copyFromPlaceId 면 같은 문에서 이 여행의 그 장소 값을 잔뼈 칸에 복사한다(없거나 다른 여행 장소면 0행 → null).
+// 아니면 place(Google 장소) 또는 적은 글자(input.place)를 적는다. input.placeId·input.google 은 보지 않는다(액션이 풀어 줌).
+export async function createBoneItem(
+  userId: string,
+  tripId: string,
+  input: ScheduleInput,
+  place: BonePlace | null,
+  copyFromPlaceId: string | null,
+): Promise<string | null> {
+  if (!validIds(tripId)) return null;
+  if (copyFromPlaceId !== null && !validIds(copyFromPlaceId)) return null;
+  const source =
+    copyFromPlaceId !== null
+      ? sql`${trips} JOIN ${places} lp ON lp.trip_id = ${trips.id} AND lp.id = ${copyFromPlaceId}::uuid`
+      : sql`${trips}`;
+  const placeValues =
+    copyFromPlaceId !== null
+      ? sql`lp.label, lp.google_place_id, lp.lat, lp.lng, lp.coords_fetched_at`
+      : place !== null
+        ? sql`${place.label}::text, ${place.googlePlaceId}::text, ${place.lat}::double precision,
+            ${place.lng}::double precision, ${place.fetchedAt.toISOString()}::timestamptz`
+        : sql`${input.place}::text, NULL::text, NULL::double precision, NULL::double precision, NULL::timestamptz`;
+  const result = await db.execute<{ id: string }>(sql`
+    INSERT INTO schedule_items (trip_id, date, time, title, memo, place_id, position, for_user_id,
+      place, place_google_id, place_lat, place_lng, place_coords_fetched_at)
+    SELECT ${trips.id}, ${input.date}::date, ${input.time}::time, ${input.title}::text, ${input.memo}::text,
+      NULL::uuid, NULL::integer, ${userId}::text, ${placeValues}
+    FROM ${source}
+    WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}
+    RETURNING id`);
+  return result.rows[0]?.id ?? null;
+}
+
+// 잔뼈 고치기 = 주인만(editableItem 의 잔뼈 갈래). 대상이 잔뼈인지(for_user_id IS NOT NULL)는 구조 조건으로 함께 건다.
+// place: BonePlace = 그 Google 장소로, null = Google 장소를 지우고 적은 글자(input.place, 비면 장소 없음)로,
+// "keep" = 장소 칸(place 와 잔뼈 장소 칸 넷)을 그대로. copyFromPlaceId 면 이 여행 장소 값을 같은 문에서 복사한다.
+// place_id·position·for_user_id 는 쓰지 않는다. 바뀐 행이 없으면 false.
+export async function updateBoneItem(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  input: ScheduleInput,
+  place: BonePlace | null | "keep",
+  copyFromPlaceId: string | null,
+): Promise<boolean> {
+  if (!validIds(tripId, itemId)) return false;
+  const target = and(
+    itemCondition(userId, tripId, itemId),
+    editableItem(userId, tripId),
+    isNotNull(scheduleItems.forUserId),
+  ) as SQL;
+  const base = {
+    date: input.date,
+    time: input.time,
+    title: input.title,
+    memo: input.memo,
+  };
+  if (copyFromPlaceId !== null) {
+    if (!validIds(copyFromPlaceId)) return false;
+    const rows = await db
+      .update(scheduleItems)
+      .set({
+        ...base,
+        place: places.label,
+        placeGoogleId: places.googlePlaceId,
+        placeLat: places.lat,
+        placeLng: places.lng,
+        placeCoordsFetchedAt: places.coordsFetchedAt,
+      })
+      .from(places)
+      .where(
+        and(target, placeInAccessibleTrip(userId, tripId, copyFromPlaceId)),
+      )
+      .returning({ id: scheduleItems.id });
+    return rows.length > 0;
+  }
+  const placeColumns =
+    place === "keep"
+      ? {}
+      : place === null
+        ? {
+            place: input.place,
+            placeGoogleId: null,
+            placeLat: null,
+            placeLng: null,
+            placeCoordsFetchedAt: null,
+          }
+        : {
+            place: place.label,
+            placeGoogleId: place.googlePlaceId,
+            placeLat: place.lat,
+            placeLng: place.lng,
+            placeCoordsFetchedAt: place.fetchedAt,
+          };
+  const rows = await db
+    .update(scheduleItems)
+    .set({ ...base, ...placeColumns })
+    .where(target)
+    .returning({ id: scheduleItems.id });
+  return rows.length > 0;
+}
+
+// 이 여행에서 내가 볼 수 있는 잔뼈(visibleItem)의 "같이 갈 사람" 행. 접근할 수 없으면 빈 목록.
+export async function listScheduleItemPeople(
+  userId: string,
+  tripId: string,
+): Promise<{ itemId: string; userId: string }[]> {
+  if (!validIds(tripId)) return [];
+  return db
+    .select({
+      itemId: scheduleItemPeople.scheduleItemId,
+      userId: scheduleItemPeople.userId,
+    })
+    .from(scheduleItemPeople)
+    .innerJoin(
+      scheduleItems,
+      eq(scheduleItems.id, scheduleItemPeople.scheduleItemId),
+    )
+    .where(and(inAccessibleTrip(userId, tripId), visibleItem(userId)))
+    .orderBy(asc(scheduleItemPeople.createdAt), asc(scheduleItemPeople.userId));
+}
+
+// 잔뼈의 "같이 갈 사람"을 이 목록으로 바꾼다. 대상이 내가 고칠 수 있는 잔뼈(editableItem + 잔뼈)일 때만, 한 문(CTE).
+// 넣는 사람 = 목록 중 이 여행의 주인·함께하는 사람이고 잔뼈 주인이 아닌 사람(나머지는 조용히 버림).
+// 목록에서 빠진 사람의 행은 지우고, 그 사람들의 이 잔뼈 내 돈은 일정 밖으로 옮긴다(제목·날짜 = moneyMoveSource,
+// 금액 그대로. 볼 수 없는 일정에 붙은 돈이 남지 않게, §5.4). 중복을 빼고 상한을 넘으면 아무것도 바꾸지 않고 false.
+// 대상이 내 잔뼈면(바뀐 것이 없어도) true.
+export async function setScheduleItemPeople(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  peopleIds: string[],
+): Promise<boolean> {
+  if (!validIds(tripId, itemId)) return false;
+  const unique = [...new Set(peopleIds.filter((id) => typeof id === "string"))];
+  if (unique.length > MAX_SCHEDULE_ITEM_PEOPLE) return false;
+  const list =
+    unique.length === 0
+      ? sql`ARRAY[]::text[]`
+      : sql`ARRAY[${sql.join(
+          unique.map((id) => sql`${id}::text`),
+          sql`, `,
+        )}]::text[]`;
+  const target = and(
+    itemCondition(userId, tripId, itemId),
+    editableItem(userId, tripId),
+    isNotNull(scheduleItems.forUserId),
+  ) as SQL;
+  const result = await db.execute<{ id: string }>(sql`
+    WITH target AS (${moneyMoveSource(target)}),
+    wanted AS (
+      SELECT DISTINCT w.id AS user_id
+      FROM unnest(${list}) AS w(id) CROSS JOIN target
+      WHERE w.id <> target.owner
+        AND (EXISTS (SELECT 1 FROM trips t WHERE t.id = ${tripId}::uuid AND t.user_id = w.id)
+          OR EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = ${tripId}::uuid AND m.user_id = w.id))
+    ),
+    removed AS (
+      DELETE FROM schedule_item_people sip USING target
+      WHERE sip.schedule_item_id = target.id
+        AND NOT EXISTS (SELECT 1 FROM wanted WHERE wanted.user_id = sip.user_id)
+      RETURNING sip.user_id
+    ),
+    moved AS (
+      UPDATE budget_items b
+      SET schedule_item_id = NULL, title = target.title, date = target.date, updated_at = now()
+      FROM target, removed
+      WHERE b.schedule_item_id = target.id AND b.owner_user_id = removed.user_id
+      RETURNING b.id
+    ),
+    added AS (
+      INSERT INTO schedule_item_people (schedule_item_id, user_id)
+      SELECT target.id, wanted.user_id FROM target CROSS JOIN wanted
+      ON CONFLICT DO NOTHING
+      RETURNING user_id
+    )
+    SELECT id FROM target`);
+  return result.rows.length > 0;
+}
+
+// 남의 잔뼈에서 스스로 빠진다: 볼 수 있는 잔뼈(visibleItem)에서 내 사람 행을 지우고, 내 이 잔뼈 내 돈을 일정 밖으로
+// (setScheduleItemPeople 의 빼기와 같은 규칙). 한 문. 내 행이 없으면(사람이 아님, 내 잔뼈, 척추) 아무것도 바꾸지 않고 false.
+export async function leaveScheduleItem(
+  userId: string,
+  tripId: string,
+  itemId: string,
+): Promise<boolean> {
+  if (!validIds(tripId, itemId)) return false;
+  const target = and(
+    itemCondition(userId, tripId, itemId),
+    visibleItem(userId),
+    isNotNull(scheduleItems.forUserId),
+  ) as SQL;
+  const result = await db.execute<{ user_id: string }>(sql`
+    WITH target AS (${moneyMoveSource(target)}),
+    removed AS (
+      DELETE FROM schedule_item_people sip USING target
+      WHERE sip.schedule_item_id = target.id AND sip.user_id = ${userId}::text
+      RETURNING sip.user_id
+    ),
+    moved AS (
+      UPDATE budget_items b
+      SET schedule_item_id = NULL, title = target.title, date = target.date, updated_at = now()
+      FROM target, removed
+      WHERE b.schedule_item_id = target.id AND b.owner_user_id = removed.user_id
+      RETURNING b.id
+    )
+    SELECT user_id FROM removed`);
   return result.rows.length > 0;
 }
 
