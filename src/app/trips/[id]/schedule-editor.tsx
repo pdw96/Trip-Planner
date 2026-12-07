@@ -232,7 +232,6 @@ export function AddScheduleItem({
     places,
     searchEnabled,
     budget,
-    viewerId,
     people,
     record,
   } = useOpen();
@@ -286,17 +285,10 @@ export function AddScheduleItem({
           ? visibleSides(budget.mode, { shared: false, mine: false })
           : undefined
       }
-      initialSide={
-        budget ? defaultSideFor(budget.mode, null, viewerId) : undefined
-      }
+      initialSide={budget ? defaultSideFor(budget.mode, false) : undefined}
       sideFor={
         budget
-          ? (who) =>
-              defaultSideFor(
-                budget.mode,
-                who === "mine" ? viewerId : null,
-                viewerId,
-              )
+          ? (who) => defaultSideFor(budget.mode, who === "mine")
           : undefined
       }
       // 혼자 여행이면 칸을 그리지 않는다(값을 보내지 않으면 모두로 저장, §5.1). 화면 다시 짜기는 Task 8.
@@ -488,7 +480,7 @@ export function ScheduleItemRow({
       : undefined;
     const forUserId = whoValue(item.who, viewerId);
     const preferred = budget
-      ? defaultSideFor(budget.mode, forUserId || null, viewerId)
+      ? defaultSideFor(budget.mode, Boolean(forUserId))
       : undefined;
     const initialSide =
       sides && preferred && !sides.includes(preferred) ? sides[0] : preferred;
@@ -825,8 +817,7 @@ function ActualEntry({
   const [side, setSide] = useState<Side>(() => {
     const preferred = defaultSideFor(
       budget.mode,
-      whoValue(item.who, viewerId) || null,
-      viewerId,
+      Boolean(whoValue(item.who, viewerId)),
     );
     return sides.includes(preferred) ? preferred : sides[0];
   });

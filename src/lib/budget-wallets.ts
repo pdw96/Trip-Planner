@@ -12,14 +12,9 @@ export function defaultSide(mode: BudgetMode): Side {
   return mode === "personal" ? "mine" : "shared";
 }
 
-// 일정 양식의 처음 쪽(#90). 둘 다 여행에서 "누구"가 나인 일정은 내 돈이 먼저.
-export function defaultSideFor(
-  mode: BudgetMode,
-  forUserId: string | null,
-  viewerId: string,
-): Side {
-  if (mode === "both" && forUserId === viewerId) return "mine";
-  return defaultSide(mode);
+// 일정 양식의 처음 쪽(#104). 잔뼈에는 내 돈만 붙으므로 내 돈, 척추는 방식의 기본.
+export function defaultSideFor(mode: BudgetMode, isBone: boolean): Side {
+  return isBone ? "mine" : defaultSide(mode);
 }
 
 // 방식의 쪽 ∪ 행이 있는 쪽. 순서는 늘 shared 먼저.
@@ -64,4 +59,13 @@ export function personalTotalFor(
     total: null,
     stale: { amount: row.totalAmount, currency: row.currency },
   };
+}
+
+// 일정 한 개의 양식에 보이는 칸(#104). 잔뼈는 방식과 상관없이 내 돈 칸만(모임 돈은 붙지 않는다).
+export function itemSides(
+  mode: BudgetMode,
+  isBone: boolean,
+  has: { shared: boolean; mine: boolean },
+): Side[] {
+  return isBone ? ["mine"] : visibleSides(mode, has);
 }

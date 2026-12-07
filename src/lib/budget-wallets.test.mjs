@@ -4,6 +4,7 @@ import {
   defaultSide,
   defaultSideFor,
   isBudgetMode,
+  itemSides,
   personalTotalFor,
   splitByOwner,
   visibleSides,
@@ -64,10 +65,20 @@ test("defaultSide", () => {
   assert.equal(defaultSide("shared"), "shared");
 });
 
-test("defaultSideFor: 둘 다 + 내 일정만 내 돈", () => {
-  assert.equal(defaultSideFor("both", "me", "me"), "mine");
-  assert.equal(defaultSideFor("both", "friend", "me"), "shared");
-  assert.equal(defaultSideFor("both", null, "me"), "shared");
-  assert.equal(defaultSideFor("shared", "me", "me"), "shared");
-  assert.equal(defaultSideFor("personal", null, "me"), "mine");
+test("defaultSideFor: 잔뼈는 내 돈, 아니면 방식의 기본", () => {
+  assert.equal(defaultSideFor("both", true), "mine");
+  assert.equal(defaultSideFor("shared", true), "mine");
+  assert.equal(defaultSideFor("both", false), "shared");
+  assert.equal(defaultSideFor("personal", false), "mine");
+});
+
+test("itemSides: 잔뼈는 내 돈 칸만, 척추는 visibleSides", () => {
+  const none = { shared: false, mine: false };
+  assert.deepEqual(itemSides("shared", true, none), ["mine"]);
+  assert.deepEqual(itemSides("both", true, { shared: true, mine: true }), [
+    "mine",
+  ]);
+  for (const mode of ["shared", "personal", "both"]) {
+    assert.deepEqual(itemSides(mode, false, none), visibleSides(mode, none));
+  }
 });
