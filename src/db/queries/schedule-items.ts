@@ -14,7 +14,12 @@ import { isUuid } from "@/lib/ids";
 import type { FetchedRegion } from "@/lib/region-ids";
 import type { GooglePlacePick, ScheduleInput } from "@/lib/schedule-input";
 import type { OrderItem } from "@/lib/schedule-order";
-import { editableItem, spineWritableSql, visibleItem } from "./item-access";
+import {
+  editableItem,
+  editableItemSql,
+  spineWritableSql,
+  visibleItem,
+} from "./item-access";
 import { accessibleTrips, editableTrips } from "./trips";
 
 // 일정 쿼리. 일정 권한(볼 수 있나·고칠 수 있나)은 item-access.ts 두 규칙만 쓴다.
@@ -58,7 +63,12 @@ function validIds(...ids: string[]): boolean {
 }
 
 // 입력 중 일정 열에 쓰는 값만. Google 장소(google)는 Google 장소 경로의 쿼리가 따로 쓴다.
-function columnsOf({ google: _google, ...columns }: ScheduleInput) {
+// 척추 고치기는 "누구"(forUserId)를 바꾸지 않는다(잔뼈 ↔ 척추 바꾸기 없음). 그래서 forUserId 도 뺀다.
+function columnsOf({
+  google: _google,
+  forUserId: _forUserId,
+  ...columns
+}: ScheduleInput) {
   return columns;
 }
 
@@ -326,8 +336,8 @@ export async function createScheduleItemWithNewPlace(
   return result.rows[0]?.id ?? null;
 }
 
-// 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행에 있음"과 "이 일정이 척추임" 조건을
-// 넣어, 둘 중 하나라도 안 맞으면 장소도 들어가지 않는다. 바뀐 행이 없으면 false.
+// 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행의 척추이고 고칠 수 있음"(editableItemSql)을
+// 넣어, 안 맞으면 장소도 들어가지 않는다. 바뀐 행이 없으면 false. 일정의 for_user_id 는 바꾸지 않는다.
 // 기록 여행(#103)에서는 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
 export async function updateScheduleItemWithNewPlace(
   userId: string,
@@ -345,8 +355,7 @@ export async function updateScheduleItemWithNewPlace(
       and(
         eq(trips.id, tripId),
         editableTrips(userId),
-        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id})`,
-        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.forUserId} is null)`,
+        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id} and ${scheduleItems.forUserId} is null and ${editableItemSql("schedule_items", userId, tripId)})`,
       ),
     )
     .getSQL();
