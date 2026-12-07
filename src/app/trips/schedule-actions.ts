@@ -803,7 +803,11 @@ export async function reorderScheduleItemsAction(
     }
     const next = orderedIds.map((id) => byId.get(id) as OrderItem);
     if (!keepsTimeOrder(next)) return { ok: false };
-    if (!(await writeDayOrder(user.id, tripId, date, orderedIds))) {
+    if (
+      !(await writeDayOrder(user.id, tripId, date, orderedIds, {
+        direct: true,
+      }))
+    ) {
       return { ok: false };
     }
   } catch {
