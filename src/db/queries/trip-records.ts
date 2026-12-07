@@ -6,6 +6,30 @@ import { tripRecordCompanions, trips, user } from "@/db/schema";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 import { isUuid } from "@/lib/ids";
 
+// 잔뼈를 다른 여행으로 옮길 때(떼기의 moved_mine, 붙이기의 back_items) 쓰는 두 조각. 별칭은 코드에 적은 값만 받는다.
+// bonePlaceSource: 잔뼈가 이은 장소(옛 모양 행에만 있음) 값을 old_place_* 칸으로 고른다. placeAlias 는 LEFT JOIN 한 places.
+// boneMoveSet: 옮기는 UPDATE(대상 별칭 s)의 SET 조각. 잔뼈는 모두의 장소를 잇지 않고(place_id NULL) 순서를 두지 않는다
+// (position NULL, #104 §5.5·§5.7). 장소 칸은 행과 함께 가고, 이은 장소가 있던 옛 모양 행이면 마이그레이션 0015 의 2단계와
+// 같이 그 장소 값을 잔뼈 칸에 복사한다. 새 코드는 잔뼈에 place_id·position 을 쓰지 않지만, 마이그레이션 적용과 새 배포 사이
+// 옛 코드가 만든 행이 옮겨 가며 잔뼈 규칙을 깨지 않게 한다.
+function bonePlaceSource(placeAlias: "op" | "rp"): SQL {
+  const p = sql.raw(placeAlias);
+  return sql`${p}.id AS old_place_id, ${p}.label AS old_place_label, ${p}.google_place_id AS old_place_google_id,
+    ${p}.lat AS old_place_lat, ${p}.lng AS old_place_lng, ${p}.coords_fetched_at AS old_place_coords_fetched_at`;
+}
+
+function boneMoveSet(srcAlias: "ms" | "src"): SQL {
+  const m = sql.raw(srcAlias);
+  const keepOr = (column: string, old: string) =>
+    sql`${sql.raw(column)} = CASE WHEN ${m}.old_place_id IS NULL THEN s.${sql.raw(column)} ELSE ${m}.${sql.raw(old)} END`;
+  return sql`place_id = NULL, position = NULL,
+    ${keepOr("place", "old_place_label")},
+    ${keepOr("place_google_id", "old_place_google_id")},
+    ${keepOr("place_lat", "old_place_lat")},
+    ${keepOr("place_lng", "old_place_lng")},
+    ${keepOr("place_coords_fetched_at", "old_place_coords_fetched_at")}`;
+}
+
 // 떼어 낸 기록(#103) 쿼리. 설계: docs/superpowers/specs/2026-11-25-detached-trip-record-design.md
 //
 // 떼기(§5.3): 함께하는 사람 P 가 여행 T 에서 나가거나(leaveTrip), 내보내지거나(removeMember), 주인이 T 를 지우면
@@ -29,10 +53,16 @@ import { isUuid } from "@/lib/ids";
 //  3 new_places     T 의 장소 모두 복사(좌표·coords_fetched_at·created_at·지역 칸 포함). 장소 id 는 google_place_id 로 맞춘다(여행마다 고유).
 //  4 new_bases      기준점 복사, 장소는 R 의 사본.
 //  5 new_budget     예산 설정 복사.
-//  6 new_items      모두 일정 복사(copied_from_id = 원래 id, 장소는 R 의 사본, position·done 도).
-//  7 kept_on_mine   P 의 나만 일정에 붙은 남의 금액(모임 행, 나가지 않는 사람의 내 돈)을 T 의 일정 밖 지출로 바꾼다
+//  6 new_items      척추(모두 일정)만 복사(copied_from_id = 원래 id, 장소는 R 의 사본, position·done 도). 잔뼈(#104)는
+//                   복사하지 않는다: 남의 잔뼈는 P 가 더해져 있었어도 R 에 넣지 않고, P 의 잔뼈는 moved_mine 이 옮긴다.
+//  7 kept_on_mine   P 의 나만 일정(잔뼈)에 붙은 남의 금액(모임 행, 나가지 않는 사람의 내 돈)을 T 의 일정 밖 지출로 바꾼다
 //                   (deleteScheduleItem 의 moved 와 같은 제목·날짜 규칙). 반목표의 유일한 예외(§2). T 의 행만 쓴다(b.trip_id = T).
-//    moved_mine     P 의 나만 일정을 R 로 옮긴다(원래 id 그대로, 장소는 R 의 사본).
+//    moved_mine     P 의 잔뼈를 R 로 옮긴다(원래 id 그대로). 잔뼈 장소 칸(place·place_google_id·좌표)은 행과 함께 가고
+//                   place_id·position 은 NULL(잔뼈 규칙, #104 §5.5·§5.7). 배포 사이 옛 코드가 장소를 이어 둔 행이면
+//                   그 장소 값을 잔뼈 칸에 복사한다(boneMoveSet, 마이그레이션 0015 의 2단계와 같음). mine_src 가 옮길 행을 고른다.
+//    moved_people   옮기는 잔뼈의 "같이 갈 사람"(schedule_item_people) 행을 지운다(남은 사람이 더는 보지 못함, #104 §5.8).
+//    left_people    P 가 더해져 있던 남의 잔뼈에서 P 의 사람 행을 지운다. 그 잔뼈에 붙은 P 의 내 돈은 8 이 일정 밖으로 옮긴다.
+//                   그 잔뼈 주인도 같은 문에서 나가면(여행 지우기) 그 행은 moved_people 이 지우므로 여기서 뺀다.
 //  8 moved_money    P 의 내 돈을 한 UPDATE 로 R 로 옮긴다. 모두 일정에 붙은 것 → 그 사본(copied_from_id 로),
 //                   P 의 나만 일정에 붙은 것 → 그대로(일정과 함께 간다), 남의 나만 일정에 붙은 것 → 일정 밖(제목·날짜는 그 일정에서).
 //  9 copied_shared_money  모임 지출 복사. 모두 일정에 붙은 것 → 사본 일정에, 나만 일정(누구 것이든)에 붙은 것 → 일정 밖,
@@ -46,6 +76,7 @@ import { isUuid } from "@/lib/ids";
 // budget_items 는 "나가는 사람(records 의 누구든) 것"은 8 만, "나가는 사람 것이 아니고 P 나만 일정에 붙은 것"은 7 만 쓴다.
 // 여행 지우기에서 A 나만 일정에 붙은 C 내 돈은 C 도 나가므로 7(A 쪽)이 아니라 8(C 쪽)이 C 의 R 로 옮긴다.
 // 9 는 새 행만 넣고, schedule_items 는 moved_mine 만, trip_personal_budgets 는 10 만 쓴다.
+// schedule_item_people 는 "잔뼈 주인이 나가는 사람"인 행은 moved_people 만, 그 밖의 "나가는 사람의 행"은 left_people 만 지운다.
 //
 // 동시성(§6). 읽기는 모두 문 시작 스냅숏이고, 옮기는 UPDATE 는 다른 연결이 먼저 바꾼 행이면 기다린 뒤 새 판에 다시 건다
 // (READ COMMITTED 재검사). 옮기기는 trip_id·연결·제목·날짜만 쓰므로 그 사이 바뀐 금액은 그대로 따라간다.
@@ -57,13 +88,14 @@ import { isUuid } from "@/lib/ids";
 //   R 의 일정을 가리키는 T 의 행으로 남는다. C 만 보는 행이라 P 에게는 보이지 않고(#89 유지), C 의 T 화면에서는 X 가
 //   사라져 그 금액이 보이지 않는다. P 가 다시 참여해 R 이 붙으면 X 가 T 로 돌아와 다시 보이지만, P 가 R 을 지우면
 //   X 와 함께 C 의 그 행이 cascade 로 지워진다(남의 데이터 손실).
-// - 동시에 남(C)이 P 나만 일정 X 를 모두 일정으로 바꾸면 moved_mine 은 기다렸다가 재검사에서 X 를 건너뛰어 X 는 T 에
-//   모두 일정으로 남는다(사본은 없다, new_items 는 스냅숏에서 X 를 나만으로 봤다). 그런데 money_moves 는 스냅숏으로 P 의
-//   X 내 돈을 "일정과 함께 간다"로 정해, 그 행은 R 로 가면서 T 의 X 를 가리킨다. R 화면에는 일정 없는 행이라 보이지 않고,
-//   X 가 지워지면(T 를 지우는 경우 포함) cascade 로 P 의 그 행이 지워진다.
-//   두 경우 모두 창은 이 문 하나 길이이고, 그 사이 다른 사람이 바로 그 일정을 쓰는 드문 겹침이라 받아들인다.
-// - 동시에 남이 P 나만 일정의 다른 칸(누구 말고)을 고치면 moved_mine 이 기다렸다가 고친 판을 옮긴다. 지우면 옮길 행이
+//   창은 이 문 하나 길이이고, 그 사이 다른 사람이 바로 그 일정을 쓰는 드문 겹침이라 받아들인다.
+//   (잔뼈와 척추는 서로 바뀌지 않는다(#104, updateScheduleItem 은 for_user_id 를 쓰지 않음). 그래서 moved_mine 재검사에서
+//   빠지는 행은 지워진 행뿐이다.)
+// - 잔뼈는 주인만 고친다. P 가 다른 탭에서 자기 잔뼈를 고치면 moved_mine 이 기다렸다가 고친 판을 옮긴다. 지우면 옮길 행이
 //   없고 그 일정의 금액은 지운 쪽(deleteScheduleItem)이 처리한다.
+// - 이 문과 동시에 P 가 자기 잔뼈에 사람을 더하거나(setScheduleItemPeople), 남이 P 를 자기 잔뼈에 더하면 그 사람 행은
+//   스냅숏에 없어 지워지지 않는다. 앞의 것은 R(P 만 접근)의 일정에 붙은 행이라 아무에게도 보이지 않고 R 과 함께 지워진다.
+//   뒤의 것은 P 가 T 에 접근하지 못해 보이지 않다가 P 가 다시 참여하면 다시 보인다(더한 사람이 그대로 둔 것과 같음).
 // - 둘이 동시에 나가면 서로 상대를 멤버로 보고 함께한 사람에 적는다. 같은 행(예: A 나만 일정의 C 내 돈)을 A 의 7 과 C 의 8 이
 //   차례로 쓰면 뒤의 문이 앞 문의 결과 위에 재검사로 다시 걸린다. 8 이 먼저면 7 은 연결이 이미 끊긴 행을 건너뛰고
 //   (b.schedule_item_id 조건), 7 이 먼저면 8 이 그 위에 같은 제목·날짜로 C 의 R 로 옮긴다. 어느 쪽이든 금액은 사라지지 않는다.
@@ -164,18 +196,37 @@ export function detachMembersCtes(
         )
       RETURNING b.id
     ),
+    mine_src AS (
+      SELECT s.id, rec.id AS record_id, rec.from_trip_id, rec.user_id AS leaver_id, ${bonePlaceSource("op")}
+      FROM records rec
+      JOIN schedule_items s ON s.trip_id = rec.from_trip_id AND s.for_user_id = rec.user_id
+      LEFT JOIN places op ON op.id = s.place_id
+    ),
     moved_mine AS (
       UPDATE schedule_items s
-      SET trip_id = rec.id,
-        place_id = (
-          SELECT np.id FROM places op
-          JOIN new_places np ON np.trip_id = rec.id AND np.google_place_id = op.google_place_id
-          WHERE op.id = s.place_id
-        ),
-        updated_at = now()
-      FROM records rec
-      WHERE s.trip_id = rec.from_trip_id AND s.for_user_id = rec.user_id
+      SET trip_id = ms.record_id, ${boneMoveSet("ms")}, updated_at = now()
+      FROM mine_src ms
+      WHERE s.id = ms.id AND s.trip_id = ms.from_trip_id AND s.for_user_id = ms.leaver_id
       RETURNING s.id
+    ),
+    moved_people AS (
+      DELETE FROM schedule_item_people sp
+      USING mine_src ms
+      WHERE sp.schedule_item_id = ms.id
+      RETURNING sp.schedule_item_id
+    ),
+    left_people AS (
+      DELETE FROM schedule_item_people sp
+      USING records rec, schedule_items s
+      WHERE s.id = sp.schedule_item_id
+        AND s.trip_id = rec.from_trip_id
+        AND sp.user_id = rec.user_id
+        AND s.for_user_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM records rec2
+          WHERE rec2.from_trip_id = s.trip_id AND rec2.user_id = s.for_user_id
+        )
+      RETURNING sp.user_id
     ),
     money_moves AS (
       SELECT b.id, rec.id AS record_id,
@@ -288,10 +339,10 @@ export function recordWithoutMembersSql(recordAlias: string): SQL {
 //               고유 충돌로 문 전체가 실패할 수 있다(money_links·back_budget 의 NOT EXISTS 는 문 시작 스냅숏만 본다).
 //               나머지(더 오래된 것)는 기록으로 남아 보고 지울 수 있다. 다시 나가면 새 기록이 가장 최근이 되므로 다음
 //               참여에서도 그 새 기록이 붙고, 오래된 기록은 더 새 기록을 지우거나 그것이 통화 때문에 붙지 못할 때만 붙는다.
-//  item_src     R 의 P 나만 일정(떼어 낸 동안 만든 것 포함)과 옮길 장소: R 의 장소 사본과 google_place_id 가 같은 T 의 장소.
-//               T 에 없으면 장소 id 를 비우고, 글자 장소(place)가 비었으면 그 장소 이름표를 넣는다(§5.4-1). 옛 순서(old_position)는
-//               돌려줄 movedItems 의 차례에만 쓴다.
-//  back_items   그 일정을 T 로(원래 id 그대로, position = NULL). 그날 순서는 joinTripAction 이 settleMovedItems 로 맞춘다.
+//  item_src     R 의 P 잔뼈(떼어 낸 동안 만든 것 포함, 기록의 P 일정은 모두 잔뼈다).
+//  back_items   그 잔뼈를 T 로(원래 id 그대로). 잔뼈 장소 칸은 행과 함께 가고 T 의 장소에 다시 잇지 않는다(boneMoveSet:
+//               place_id·position NULL, 옛 모양 행의 이은 장소는 잔뼈 칸으로 복사). 잔뼈는 순서를 저장하지 않으므로 그날
+//               자리는 화면이 시각으로 척추 사이에 건다(hangBones, #104 §5.5). 따로 순서를 맞추는 단계가 없다.
 //  money_src    R 의 P 내 돈마다 T 에서 이을 일정: P 나만 일정에 붙은 것 → 그대로(일정과 함께 간다). 사본 일정에 붙은 것 →
 //               원래 일정(copied_from_id)이 아직 T 에 있고 T 에 그 일정·P 의 행이 없을 때만 원래 일정(budget_items_schedule_owner_idx
 //               를 깨지 않음), 아니면 일정 밖 지출(제목·날짜는 사본 일정에서, deleteScheduleItem 과 같은 제목 규칙). 일정 밖 → 그대로.
@@ -322,19 +373,17 @@ export function reattachRecordCtes(userId: string): SQL {
       LIMIT 1
     ),
     item_src AS (
-      SELECT s.id, s.position AS old_position, tp.id AS to_place_id,
-        CASE WHEN rp.id IS NOT NULL AND tp.id IS NULL THEN COALESCE(NULLIF(s.place, ''), rp.label) ELSE s.place END AS place
+      SELECT s.id, ${bonePlaceSource("rp")}
       FROM rec
       JOIN schedule_items s ON s.trip_id = rec.id AND s.for_user_id = ${userId}::text
       LEFT JOIN places rp ON rp.id = s.place_id
-      LEFT JOIN places tp ON tp.trip_id = rec.to_trip_id AND tp.google_place_id = rp.google_place_id
     ),
     back_items AS (
       UPDATE schedule_items s
-      SET trip_id = rec.to_trip_id, place_id = src.to_place_id, place = src.place, position = NULL, updated_at = now()
+      SET trip_id = rec.to_trip_id, ${boneMoveSet("src")}, updated_at = now()
       FROM item_src src, rec
       WHERE s.id = src.id AND s.trip_id = rec.id AND s.for_user_id = ${userId}::text
-      RETURNING s.id, s.date, s.time
+      RETURNING s.id
     ),
     money_links AS (
       SELECT b.id, b.schedule_item_id AS old_link, b.title AS old_title, b.date AS old_date,

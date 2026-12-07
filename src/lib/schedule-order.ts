@@ -62,21 +62,6 @@ export function isReorderOf(ids: string[], current: string[]): boolean {
   return current.every((id) => set.has(id));
 }
 
-// 떼어 낸 여행에서 옮겨 온 일정(movedIds, 옮겨 온 순서)을 그날 순서의 시각 순 자리에 넣은 id 목록.
-// 옮겨 온 일정은 order 에 들어 있어도 먼저 빼고, insertByTime 으로 하나씩 넣는다.
-export function settleMovedItems(
-  order: OrderItem[],
-  movedIds: string[],
-): string[] {
-  const moved = new Set(movedIds);
-  let settled = order.filter((item) => !moved.has(item.id));
-  for (const id of movedIds) {
-    const item = order.find((other) => other.id === id);
-    if (item) settled = insertByTime(settled, item);
-  }
-  return settled.map((item) => item.id);
-}
-
 // 잔뼈 걸기(#104, 설계 §5.5). dayItems 는 한 날 일정을 지금 정렬대로 늘어놓은 것.
 // 척추(forUserId null)는 저장된 순서 그대로, 잔뼈는 시각으로 척추 사이에 걸고 순서를 바꾸지 않는다.
 // 척추의 기준 시각 = 자기 시각, 없으면 앞 척추의 기준 시각, 맨 앞이면 하루 시작("00:00").
