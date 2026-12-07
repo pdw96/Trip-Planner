@@ -18,7 +18,6 @@
       "Edit(./.env.local)",
       "Edit(./.env.production*)",
       "Edit(./.env.development*)",
-      "Edit(./drizzle/**)",
       "Edit(./package-lock.json)",
       "Bash(npx drizzle-kit push:*)",
       "Bash(npx drizzle-kit drop:*)",
