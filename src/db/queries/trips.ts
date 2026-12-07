@@ -69,20 +69,24 @@ export function isRecordTripSql(tripId: string): SQL {
   return sql`EXISTS (SELECT 1 FROM trips r WHERE r.id = ${tripId}::uuid AND r.detached_at IS NOT NULL)`;
 }
 
-// 이 사람이 이 여행의 보기만(viewer)인 함께하는 사람인지(#104). 하위 쿼리라 어느 쿼리에서나 쓴다.
+// 이 사람이 이 여행에서 모두의 것을 쓸 수 있는 자리인지(#104): 주인이거나 고치기(editor)인 함께하는 사람.
+// editableTrips 의 "주인 OR 고치기" 와 같은 허용 목록이지만, 바깥 trips 행이 아니라 tripId 매개변수에 묶인 하위 쿼리라
+// 어느 쿼리에서나 쓴다. 기록인지는 보지 않는다(부르는 쪽이 isRecordTripSql 과 함께 쓴다).
 // tripId 는 isUuid 를 거친 값이어야 한다(::uuid 변환이 틀린 형식에 오류를 낸다).
-export function isViewerSql(userId: string, tripId: string): SQL {
-  return sql`EXISTS (SELECT 1 FROM trip_members v WHERE v.trip_id = ${tripId}::uuid AND v.user_id = ${userId}::text AND v.role = 'viewer')`;
+export function ownerOrEditorSql(userId: string, tripId: string): SQL {
+  return sql`(EXISTS (SELECT 1 FROM trips o WHERE o.id = ${tripId}::uuid AND o.user_id = ${userId}::text)
+    OR EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = ${tripId}::uuid AND m.user_id = ${userId}::text AND m.role = 'editor'))`;
 }
 
-// 이 사람이 이 여행에서 모두의 것을 쓸 수 없음 — 내 몫만 쓴다(#104). 기록(#103)이거나 내가 보기만인 멤버.
+// 이 사람이 이 여행에서 모두의 것을 쓸 수 없음 — 내 몫만 쓴다(#104). 기록(#103)이거나, 주인도 고치기도 아님(= 보기만).
 // isRecordTripSql 과 달리 userId 에 달린 조건이다: 같은 여행이라도 사람마다 값이 다르다.
 // 내 몫 쓰기 조건(이 값이 참이면 "그 행이 내 것"일 때만)이 기록과 보기만을 한 갈래로 다루려고 묶는다.
+// 'viewer' 를 골라 막지 않고 "주인 OR 고치기" 를 허용 목록으로 둔다(editableTrips 와 같은 쪽으로, 모르는 권한 값은 내 몫만).
 export function sharedReadOnlySql(userId: string, tripId: string): SQL {
-  return sql`(${isRecordTripSql(tripId)} OR ${isViewerSql(userId, tripId)})`;
+  return sql`(${isRecordTripSql(tripId)} OR NOT ${ownerOrEditorSql(userId, tripId)})`;
 }
 
-// 주인만 하는 일(여행 삭제, 초대 링크, 내보내기)의 조건.
+// 주인만 하는 일(여행 삭제, 초대 링크, 내보내기, 권한 바꾸기)의 조건.
 export function ownedTrips(userId: string): SQL {
   return eq(trips.userId, userId);
 }

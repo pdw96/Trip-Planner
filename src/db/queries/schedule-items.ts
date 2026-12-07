@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import {
@@ -15,7 +15,12 @@ import { isUuid } from "@/lib/ids";
 import type { FetchedRegion } from "@/lib/region-ids";
 import type { GooglePlacePick, ScheduleInput } from "@/lib/schedule-input";
 import type { OrderItem } from "@/lib/schedule-order";
-import { accessibleTrips, editableTrips, isRecordTripSql } from "./trips";
+import {
+  accessibleTrips,
+  isRecordTripSql,
+  ownerOrEditorSql,
+  sharedReadOnlySql,
+} from "./trips";
 
 // 일정 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(공유 #15 가 그것만 바꾸도록).
 // 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
@@ -39,8 +44,8 @@ function itemCondition(userId: string, tripId: string, itemId: string): SQL {
   ) as SQL;
 }
 
-// 쓰기용 짝(#103): 고치기·지우기·끝냄 대상 일정. 기록 여행(#103)에서는 내 나만 일정(for_user_id = 나)만 쓴다.
-// 모두 일정 사본과 남의 일정은 0행. tripId 는 validIds 를 거친 값이다(isRecordTripSql 의 전제).
+// 쓰기용 짝(#103, #104): 고치기·지우기·끝냄 대상 일정. 기록이나 보기만이면(sharedReadOnlySql) 내 나만 일정
+// (for_user_id = 나)만 쓴다. 모두 일정(기록의 사본 포함)과 남의 일정은 0행. tripId 는 validIds 를 거친 값이다(sharedReadOnlySql 의 전제).
 function writableItemCondition(
   userId: string,
   tripId: string,
@@ -48,7 +53,7 @@ function writableItemCondition(
 ): SQL {
   return and(
     itemCondition(userId, tripId, itemId),
-    sql`(NOT ${isRecordTripSql(tripId)} OR ${scheduleItems.forUserId} = ${userId}::text)`,
+    sql`(NOT ${sharedReadOnlySql(userId, tripId)} OR ${scheduleItems.forUserId} = ${userId}::text)`,
   ) as SQL;
 }
 
@@ -59,7 +64,7 @@ function validIds(...ids: string[]): boolean {
 // "누구"(for_user_id, #90)로 쓸 수 있는 값인지. 쓰는 문의 where 에 넣어 사람 확인과 쓰기를 한 문으로 한다
 // (한 문에서 확인과 쓰기를 함께 한다). null(모두)이면 보통 여행에서는 참. 값이면 그 여행의 주인이거나 함께하는 사람이어야 하고,
 // 고치기(itemId 있음)에서는 그 일정의 지금 값과 같아도 된다(나간 사람 값을 그대로 저장, 설계 §5.6).
-// 기록 여행(#103)에서는 새 값이 언제나 쓰는 사람 본인이어야 한다(모두·남은 0행).
+// 기록이나 보기만이면(#103, #104) 새 값이 언제나 쓰는 사람 본인이어야 한다(모두·남은 0행).
 // 하위 질의의 표 이름은 바깥 문과 같아도 안쪽 표를 가리킨다.
 function forUserAllowed(
   userId: string,
@@ -67,15 +72,14 @@ function forUserAllowed(
   forUserId: string | null,
   itemId: string | null,
 ): SQL {
-  const notRecord = sql`NOT ${isRecordTripSql(tripId)}`;
-  if (forUserId === null) return notRecord;
-  const recordOk = sql`(${notRecord} OR ${forUserId}::text = ${userId}::text)`;
+  const writesShared = sql`NOT ${sharedReadOnlySql(userId, tripId)}`;
+  if (forUserId === null) return writesShared;
+  const mineOk = sql`(${writesShared} OR ${forUserId}::text = ${userId}::text)`;
   const isOwner = sql`exists (select 1 from ${trips} where ${trips.id} = ${tripId}::uuid and ${trips.userId} = ${forUserId}::text)`;
   const isMember = sql`exists (select 1 from ${tripMembers} where ${tripMembers.tripId} = ${tripId}::uuid and ${tripMembers.userId} = ${forUserId}::text)`;
-  if (itemId === null)
-    return sql`(${recordOk} and (${isOwner} or ${isMember}))`;
+  if (itemId === null) return sql`(${mineOk} and (${isOwner} or ${isMember}))`;
   const keepsCurrent = sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${tripId}::uuid and ${scheduleItems.forUserId} = ${forUserId}::text)`;
-  return sql`(${recordOk} and (${isOwner} or ${isMember} or ${keepsCurrent}))`;
+  return sql`(${mineOk} and (${isOwner} or ${isMember} or ${keepsCurrent}))`;
 }
 
 // 입력 중 일정 열에 쓰는 값만. Google 장소(google)는 Google 장소 경로의 쿼리가 따로 쓴다.
@@ -126,11 +130,15 @@ export async function listDayOrder(
 // 그날 순서를 0, 1, 2, … 로 한 문에 다시 쓴다. 목록의 모든 일정이 이 사용자가 접근할 수 있는 여행 tripId 의
 // 그날 일정일 때만 true(바뀐 행 수가 목록 길이와 같음). 순서는 일정 내용 변경이 아니므로 updated_at 은 두고,
 // 그래서 $onUpdate 가 붙는 query builder 대신 SQL 로 쓴다.
+// direct: 사람이 끌어 옮긴 순서(reorderScheduleItemsAction)면 true. 그날 모두의 일정 자리를 바꾸므로 보기만은 막는다(#104):
+// 기록이거나(#103, 순서는 막지 않음) 주인·고치기일 때만, 같은 문에서. 넣기·고치기·참여 뒤의 다시 매기기는 direct 없이 부른다
+// (규칙대로 자리를 맞추는 시스템 동작이라 보기만이 내 나만 일정을 넣어도 돈다).
 export async function writeDayOrder(
   userId: string,
   tripId: string,
   date: string,
   orderedIds: string[],
+  options?: { direct: boolean },
 ): Promise<boolean> {
   if (
     orderedIds.length === 0 ||
@@ -143,12 +151,16 @@ export async function writeDayOrder(
     orderedIds.map((id, i) => sql`(${id}::uuid, ${i}::integer)`),
     sql`, `,
   );
+  const directAllowed = options?.direct
+    ? sql`AND (${isRecordTripSql(tripId)} OR ${ownerOrEditorSql(userId, tripId)})`
+    : sql``;
   const result = await db.execute<{ id: string }>(sql`
     UPDATE ${scheduleItems} SET position = v.pos
     FROM (VALUES ${values}) AS v(id, pos)
     WHERE ${scheduleItems.id} = v.id
       AND ${scheduleItems.date} = ${date}::date
       AND ${inAccessibleTrip(userId, tripId)}
+      ${directAllowed}
     RETURNING ${scheduleItems.id}`);
   return result.rows.length === orderedIds.length;
 }
@@ -218,7 +230,7 @@ function insertedRow(
 // 접근할 수 있는 여행이고 "누구"가 쓸 수 있는 값일 때만 넣는다(forUserAllowed). 넣지 못했으면 null.
 // 두 분기 모두 한 문(insert … select)이다. 장소를 이으면(placeId) places 에서 고르고 place 글자는 그 장소의 이름표로
 // 저장한다(장소가 같은 여행·접근 가능한 것이 아니면 0행). 잇지 않으면 trips 에서 고르고 적은 글자를 그대로 둔다.
-// 기록 여행(#103)에서는 내 나만 일정(forUserId = 나)만 넣는다(forUserAllowed). 기록에 이미 있는 장소는 고를 수 있다.
+// 기록이나 보기만이면(#103, #104) 내 나만 일정(forUserId = 나)만 넣는다(forUserAllowed). 이미 있는 장소는 고를 수 있다.
 export async function createScheduleItem(
   userId: string,
   tripId: string,
@@ -309,7 +321,9 @@ function chosenPlaceCtes(
 // 장소 넣기(같은 Google 장소가 이미 있으면 그것) + 일정 넣기. 접근할 수 없는 여행이거나 "누구"가 쓸 수 없는 값이면
 // (forUserAllowed 를 t 에 넣음) 아무것도 넣지 않고 null.
 // 좌표는 서버가 Google 에서 받은 값만 받는다.
-// 기록 여행(#103)에서는 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 기록 여행(#103)에서는 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(detached_at IS NULL, 설계 §5.5).
+// 보기만(#104)은 내 나만 일정(forUserId = 나)일 때만 지나간다(forUserAllowed). 장소는 모두의 '가 볼 곳'에 들어간다
+// (#104 설계: 보기만도 내 나만 일정의 새 장소는 만든다). 같은 장소가 있으면 새로 만들지 않고 그것으로 잇는다.
 export async function createScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -324,7 +338,8 @@ export async function createScheduleItemWithNewPlace(
     .where(
       and(
         eq(trips.id, tripId),
-        editableTrips(userId),
+        accessibleTrips(userId),
+        isNull(trips.detachedAt),
         forUserAllowed(userId, tripId, input.forUserId, null),
       ),
     )
@@ -339,9 +354,11 @@ export async function createScheduleItemWithNewPlace(
   return result.rows[0]?.id ?? null;
 }
 
-// 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행에 있음"과 "누구" 조건(forUserAllowed)을
+// 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행에 있고 쓸 수 있음"과 "누구" 조건(forUserAllowed)을
 // 넣어, 둘 중 하나라도 안 맞으면 장소도 들어가지 않는다. 바뀐 행이 없으면 false.
-// 기록 여행(#103)에서는 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 기록 여행(#103)에서는 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(detached_at IS NULL, 설계 §5.5).
+// 보기만(#104)은 지금 내 나만 일정(for_user_id = 나)을 내 것 그대로 고칠 때만 지나간다(writableItemCondition 과 같은 조건).
+// 모두 일정을 고치려 하면 장소도 생기지 않는다.
 export async function updateScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -357,8 +374,10 @@ export async function updateScheduleItemWithNewPlace(
     .where(
       and(
         eq(trips.id, tripId),
-        editableTrips(userId),
-        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id})`,
+        accessibleTrips(userId),
+        isNull(trips.detachedAt),
+        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id}
+          and (not ${sharedReadOnlySql(userId, tripId)} or ${scheduleItems.forUserId} = ${userId}::text))`,
         forUserAllowed(userId, tripId, input.forUserId, itemId),
       ),
     )
@@ -382,7 +401,7 @@ export async function updateScheduleItemWithNewPlace(
 
 // 바뀐 행이 없으면(없거나 남의 것이거나 id 형식이 틀림, 이을 장소나 "누구"가 조건에 안 맞음) false.
 // 장소를 이으면 place 글자는 그 장소의 이름표로, 잇지 않으면 place_id 를 비우고 적은 글자를 그대로 둔다.
-// 기록 여행(#103)에서는 내 나만 일정만, 그대로 내 것으로 고친다(writableItemCondition + forUserAllowed).
+// 기록이나 보기만이면(#103, #104) 내 나만 일정만, 그대로 내 것으로 고친다(writableItemCondition + forUserAllowed).
 export async function updateScheduleItem(
   userId: string,
   tripId: string,
@@ -416,7 +435,7 @@ export async function updateScheduleItem(
   return rows.length > 0;
 }
 
-// 기록 여행(#103)에서는 내 나만 일정만 끝냄을 표시한다(writableItemCondition, 모두 일정 사본은 0행 → false).
+// 기록이나 보기만이면(#103, #104) 내 나만 일정만 끝냄을 표시한다(writableItemCondition, 모두 일정은 0행 → false).
 export async function setScheduleItemDone(
   userId: string,
   tripId: string,
@@ -446,7 +465,7 @@ export async function setScheduleItemDone(
 //   moved 의 스냅숏에 없어 옮겨지지 않고 cascade 로 지워진다. 창은 이 문 하나 길이로 좁고, 받아들인다.
 // 이 동작은 마이그레이션 적용 뒤 실제 DB 에서 확인한다(구현 계획 Task 9 Step 4). 어긋나면 moved 를 먼저 따로 실행한다.
 // 제목은 일정 밖 항목 이름 상한(EXTRA_TITLE_MAX)에 맞춰 자른다(LEFT 와 입력 검증 모두 글자(코드 포인트) 수).
-// 기록 여행(#103)에서는 내 나만 일정만 지운다(s 에 writableItemCondition, 모두 일정 사본이면 s 가 비어 아무것도 안 바뀜).
+// 기록이나 보기만이면(#103, #104) 내 나만 일정만 지운다(s 에 writableItemCondition, 모두 일정이면 s 가 비어 아무것도 안 바뀜).
 export async function deleteScheduleItem(
   userId: string,
   tripId: string,

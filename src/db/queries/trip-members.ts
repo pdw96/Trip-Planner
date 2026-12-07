@@ -15,7 +15,8 @@ import type { CompanionRow } from "@/lib/trip-people";
 import { detachMembersCtes, reattachRecordCtes } from "./trip-records";
 import { accessibleTrips, ownedTrips } from "./trips";
 
-// 함께하는 사람·초대 링크 쿼리(#15). 보기는 accessibleTrips, 링크·내보내기는 ownedTrips 를 같은 SQL 문 안에 넣는다.
+// 함께하는 사람·초대 링크 쿼리(#15). 보기는 accessibleTrips, 링크·내보내기·권한 바꾸기(setMemberRole, #104)는
+// ownedTrips 를 같은 SQL 문 안에 넣는다.
 // 이메일은 고르지 않는다(이름·사진만).
 
 export const MAX_MEMBERS_PER_TRIP = 20;
