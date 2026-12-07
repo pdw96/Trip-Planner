@@ -136,6 +136,18 @@ test("hangBones hangs a bone after the last spine whose base time <= its time", 
   );
 });
 
+test("hangBones compares DB-style HH:MM:SS times with HH:MM", () => {
+  assert.deepEqual(
+    hung([
+      sp("A", "10:00"),
+      sp("B", "13:00"),
+      sp("C", "18:00"),
+      bn("x", "13:00:00"),
+    ]),
+    ["A", "B", "x", "C"],
+  );
+});
+
 test("hangBones puts an equal-time bone after the spine item", () => {
   assert.deepEqual(
     hung([

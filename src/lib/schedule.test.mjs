@@ -129,6 +129,28 @@ test("groupSchedule splits days and outside", () => {
   );
 });
 
+test("groupSchedule hangs bones within an outside-date group", () => {
+  const sp = (id, date, time) => ({ ...item(id, date, time), forUserId: null });
+  const bone = (id, date, time) => ({
+    ...item(id, date, time),
+    forUserId: "b",
+  });
+  const { outside } = groupSchedule(
+    [
+      sp("s1", "2026-12-06", "09:00:00"),
+      sp("s2", "2026-12-06", "15:00:00"),
+      bone("x", "2026-12-06", "10:00:00"),
+      bone("y", "2026-12-06", null),
+    ],
+    "2026-12-03",
+    "2026-12-05",
+  );
+  assert.deepEqual(
+    outside.map((g) => g.items.map((i) => i.id)),
+    [["s1", "x", "s2", "y"]],
+  );
+});
+
 test("groupSchedule shows year on outside dates in another year", () => {
   const { outside } = groupSchedule(
     [item("next", "2027-01-03", null)],
