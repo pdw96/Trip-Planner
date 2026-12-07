@@ -18,13 +18,9 @@ import {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-test("2026-12-12 판은 12-13 에 끝나고 12-13 판이 지금 판이 된다", () => {
+test("첫 판은 2026-12-12 이고 지금 판이다", () => {
   assert.deepEqual(privacyVersionAt(new Date("2026-12-12T00:00:00+09:00")), {
     effective: "2026-12-12",
-    until: "2026-12-13",
-  });
-  assert.deepEqual(privacyVersionAt(new Date("2026-12-13T00:00:00+09:00")), {
-    effective: "2026-12-13",
     until: null,
   });
 });
@@ -38,10 +34,6 @@ test("목록에 없는 날짜·형식이 틀린 값은 null", () => {
 test("목록에 있는 시행일은 그 판을 돌려준다", () => {
   assert.deepEqual(findPrivacyVersion("2026-12-12"), {
     effective: "2026-12-12",
-    until: "2026-12-13",
-  });
-  assert.deepEqual(findPrivacyVersion("2026-12-13"), {
-    effective: "2026-12-13",
     until: null,
   });
 });
@@ -112,13 +104,10 @@ test("지금 목록에는 표지 판이 없어 수집하지 않는다", () => {
   assert.equal(memberAccessLogActive(new Date("2030-01-01T00:00:00Z")), false);
 });
 
-test("첫 판의 시행일 전에는 첫 판이 시행 중이고 그 뒤 판만 예정 판이다", () => {
+test("첫 판의 시행일 전에는 첫 판이 시행 중이고 예정 판은 없다", () => {
   const now = new Date("2026-12-04T00:00:00Z");
   assert.equal(privacyVersionAt(now).effective, "2026-12-12");
-  assert.equal(
-    upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now)?.effective,
-    "2026-12-13",
-  );
+  assert.equal(upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now), null);
   assert.equal(memberAccessLogActiveIn(PRIVACY_VERSIONS, now), false);
 });
 
