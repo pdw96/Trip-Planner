@@ -379,6 +379,18 @@ async function resolveGooglePlace(
   return { kind: "new", coords: point, region: await fetchRegionIds(point) };
 }
 
+// 장소를 이으려던 쓰기가 0행일 때 "장소를 다시 골라 주세요"로 돌려줘도 되는가: 여행이 여전히 보이고, 이 쓰기를
+// 지금도 할 수 있는 자리(모두의 것을 고칠 수 있거나(canEdit) 내 나만 일정 쓰기(mine))여야 한다. 양식을 연 사이
+// 보기만이 된 사람이 모두 일정·남의 일정을 쓰다 걸리면 장소 탓이 아니므로 찾을 수 없음으로 돌린다(#104).
+async function placeGoneApplies(
+  userId: string,
+  tripId: string,
+  mine: boolean,
+): Promise<boolean> {
+  const trip = await getTrip(userId, tripId);
+  return trip !== null && (trip.canEdit || mine);
+}
+
 // 쓰기 결과. placeLinked: 장소를 이으려 했는가(0행일 때 "장소를 다시 골라 주세요"로 돌려줄지 정한다).
 type WriteOutcome =
   | { kind: "written" }
@@ -517,8 +529,16 @@ export async function createScheduleItemAction(
     }
     // 장소를 골랐는데 쓰기가 걸리지 않았고 여행은 여전히 보이면, 고른 장소가 그 사이 지워진 것이다
     // (Google 장소면 넣는 사이 다른 쪽에서 같은 장소가 들어온 경우 등).
-    // 내 여행 안의 일이므로 notFound 대신 장소를 다시 고르게 한다. 여행이 안 보이면 지금처럼 찾을 수 없음.
-    if (outcome.placeLinked && (await getTrip(user.id, tripId))) {
+    // 내 여행 안의 일이므로 notFound 대신 장소를 다시 고르게 한다. 여행이 안 보이거나 이 쓰기를 더는 할 수 없으면
+    // (보기만이 됐는데 내 나만 일정이 아님) 찾을 수 없음.
+    if (
+      outcome.placeLinked &&
+      (await placeGoneApplies(
+        user.id,
+        tripId,
+        parsed.value.forUserId === user.id,
+      ))
+    ) {
       revalidatePath(tripPath(tripId));
       return {
         values: { ...withoutGoogle(values), placeId: "" },
@@ -660,7 +680,15 @@ export async function updateScheduleItemAction(
           savedAt: prev.savedAt,
         };
       }
-      if (outcome.placeLinked) {
+      // 이 쓰기를 더는 할 수 없으면(보기만이 됐는데 이 일정의 "누구"가 바꾸기 전이나 뒤에 내가 아님) 찾을 수 없음.
+      if (
+        outcome.placeLinked &&
+        (await placeGoneApplies(
+          user.id,
+          tripId,
+          current.forUserId === user.id && parsed.value.forUserId === user.id,
+        ))
+      ) {
         revalidatePath(tripPath(tripId));
         return {
           values: {
