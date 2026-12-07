@@ -22,7 +22,8 @@ import { isUuid } from "@/lib/ids";
 import type { TripInput } from "@/lib/trip-input";
 import { detachMembersCtes } from "./trip-records";
 
-// 이 사용자가 보고 고칠 수 있는 여행의 조건: 주인이거나 함께하는 사람(#15). 여행·일정·장소·기준점·예산의 모든 쿼리가 이것을 거친다.
+// 이 사용자가 볼 수 있는 여행의 조건: 주인이거나 함께하는 사람(#15, 권한과 상관없이). 여행·일정·장소·기준점·예산의 모든 쿼리가 이것을 거친다.
+// 모두의 것을 쓰는 쿼리는 이것 대신 editableTrips(고치기만, #104)를 건다.
 // trips 를 별칭 없이 FROM 에 둔 쿼리 안에서만 쓴다(하위 쿼리가 바깥 trips.id 를 가리킨다).
 export function accessibleTrips(userId: string): SQL {
   return or(
@@ -38,15 +39,47 @@ export function accessibleTrips(userId: string): SQL {
   ) as SQL;
 }
 
-// 보고 고칠 수 있는 여행: accessibleTrips 에서 떼어 낸 기록(detached_at)을 뺀다. 기록은 읽기 전용이다(#103).
+// 모두의 것을 고칠 수 있는 여행: 기록(detached_at, #103)이 아니고, 주인이거나 고치기(editor)인 함께하는 사람(#104).
+// 보기만(viewer)인 사람은 accessibleTrips 로 보기만 하고 여기에는 들지 않는다. 기록은 주인에게도 읽기 전용이다.
 // accessibleTrips 와 같은 제약: trips 를 별칭 없이 FROM 에 둔 쿼리에서만 쓴다.
+// getTrip 의 canEdit 도 이 조각을 그대로 고른다(화면 버튼과 쓰기 조건이 어긋나지 않게).
 export function editableTrips(userId: string): SQL {
-  return and(accessibleTrips(userId), isNull(trips.detachedAt)) as SQL;
+  return and(
+    isNull(trips.detachedAt),
+    or(
+      eq(trips.userId, userId),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(tripMembers)
+          .where(
+            and(
+              eq(tripMembers.tripId, trips.id),
+              eq(tripMembers.userId, userId),
+              eq(tripMembers.role, "editor"),
+            ),
+          ),
+      ),
+    ),
+  ) as SQL;
 }
 
 // 이 id 가 떼어 낸 기록인지(하위 쿼리라 어느 쿼리에서나 쓴다). 일정·장소 등 쓰기 쿼리가 기록을 거르는 데 쓴다.
 export function isRecordTripSql(tripId: string): SQL {
   return sql`EXISTS (SELECT 1 FROM trips r WHERE r.id = ${tripId}::uuid AND r.detached_at IS NOT NULL)`;
+}
+
+// 이 사람이 이 여행의 보기만(viewer)인 함께하는 사람인지(#104). 하위 쿼리라 어느 쿼리에서나 쓴다.
+// tripId 는 isUuid 를 거친 값이어야 한다(::uuid 변환이 틀린 형식에 오류를 낸다).
+export function isViewerSql(userId: string, tripId: string): SQL {
+  return sql`EXISTS (SELECT 1 FROM trip_members v WHERE v.trip_id = ${tripId}::uuid AND v.user_id = ${userId}::text AND v.role = 'viewer')`;
+}
+
+// 이 사람이 이 여행에서 모두의 것을 쓸 수 없음 — 내 몫만 쓴다(#104). 기록(#103)이거나 내가 보기만인 멤버.
+// isRecordTripSql 과 달리 userId 에 달린 조건이다: 같은 여행이라도 사람마다 값이 다르다.
+// 내 몫 쓰기 조건(이 값이 참이면 "그 행이 내 것"일 때만)이 기록과 보기만을 한 갈래로 다루려고 묶는다.
+export function sharedReadOnlySql(userId: string, tripId: string): SQL {
+  return sql`(${isRecordTripSql(tripId)} OR ${isViewerSql(userId, tripId)})`;
 }
 
 // 주인만 하는 일(여행 삭제, 초대 링크, 내보내기)의 조건.
@@ -100,17 +133,22 @@ export async function listTrips(userId: string): Promise<TripListItem[]> {
     .where(accessibleTrips(userId));
 }
 
-export type TripWithAccess = TripRow & { isOwner: boolean };
+export type TripWithAccess = TripRow & { isOwner: boolean; canEdit: boolean };
 
 // 없거나 접근할 수 없거나 id 형식이 틀리면 모두 null. 일정·장소·예산도 여행 접근 확인에 이것을 쓴다.
-// isOwner 는 화면이 버튼을 고르는 데만 쓴다. 권한 판단은 각 쿼리의 조건이 한다.
+// isOwner·canEdit 는 화면이 버튼을 고르는 데만 쓴다. 권한 판단은 각 쿼리의 조건이 한다.
+// canEdit = 모두의 것을 고칠 수 있음(주인 OR 고치기, 기록이면 false, #104). 쓰기 쿼리와 같은 editableTrips 조각이다.
 export async function getTrip(
   userId: string,
   tripId: string,
 ): Promise<TripWithAccess | null> {
   if (!isUuid(tripId)) return null;
   const [trip] = await db
-    .select({ ...tripColumns, isOwner: isOwnerColumn(userId) })
+    .select({
+      ...tripColumns,
+      isOwner: isOwnerColumn(userId),
+      canEdit: sql<boolean>`${editableTrips(userId)}`,
+    })
     .from(trips)
     .where(and(eq(trips.id, tripId), accessibleTrips(userId)))
     .limit(1);

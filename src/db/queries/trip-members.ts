@@ -3,7 +3,13 @@ import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { cache } from "react";
 import { db } from "@/db";
-import { tripMembers, tripRecordCompanions, trips, user } from "@/db/schema";
+import {
+  type MemberRole,
+  tripMembers,
+  tripRecordCompanions,
+  trips,
+  user,
+} from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { CompanionRow } from "@/lib/trip-people";
 import { detachMembersCtes, reattachRecordCtes } from "./trip-records";
@@ -19,6 +25,8 @@ export type TripPerson = {
   name: string;
   image: string | null;
   isOwner: boolean;
+  // 주인 행은 "owner", 함께하는 사람은 그 사람의 권한(#104). isOwner 처럼 화면 표시·버튼 고르기에만 쓴다.
+  role: MemberRole | "owner";
 };
 
 // 접근할 수 없으면 null. 주인 먼저, 그다음 참여한 순서.
@@ -40,7 +48,12 @@ export const listTripPeople = cache(async function listTripPeople(
     .limit(1);
   if (!trip) return null;
   const members = await db
-    .select({ userId: user.id, name: user.name, image: user.image })
+    .select({
+      userId: user.id,
+      name: user.name,
+      image: user.image,
+      role: tripMembers.role,
+    })
     .from(tripMembers)
     .innerJoin(user, eq(user.id, tripMembers.userId))
     .where(
@@ -62,6 +75,7 @@ export const listTripPeople = cache(async function listTripPeople(
       name: trip.ownerName,
       image: trip.ownerImage ?? null,
       isOwner: true,
+      role: "owner",
     },
     ...members.map((m) => ({ ...m, image: m.image ?? null, isOwner: false })),
   ];
@@ -159,6 +173,8 @@ export type JoinResult = {
 };
 
 // 링크 확인과 넣기를 한 문으로 한다. 주인·상한 초과·틀린 해시·이미 멤버면 null.
+// 링크로 들어온 사람은 보기만(viewer)으로 시작한다(#104). DB 기본값과 같은 값이지만 코드에서 읽히게 적는다.
+// 기록을 붙이며 다시 들어오는 사람도 예전 권한을 이어받지 않고 보기만이다(주인이 다시 고른다).
 // 동시에 참여하면 상한을 조금 넘을 수 있다(설계 §5.1).
 // 기록 여행(#103)에는 참여하지 않는다(t.detached_at IS NULL, 링크가 남아 있어도 null).
 // 같은 문에서 이 사람이 이 여행에서 떼어 낸 기록 하나를 붙인다(#103 §5.4, trip-records.ts 의 reattachRecordCtes).
@@ -175,8 +191,8 @@ export async function joinTrip(
     item_time: string | null;
   }>(sql`
     WITH joined AS (
-      INSERT INTO trip_members (trip_id, user_id)
-      SELECT t.id, ${userId}::text FROM trips t
+      INSERT INTO trip_members (trip_id, user_id, role)
+      SELECT t.id, ${userId}::text, 'viewer' FROM trips t
       WHERE t.invite_token_hash = ${hash}::text
         AND t.detached_at IS NULL
         AND t.user_id <> ${userId}::text
@@ -212,6 +228,38 @@ export async function countTripMembers(tripId: string): Promise<number> {
     .from(tripMembers)
     .where(eq(tripMembers.tripId, tripId));
   return row?.n ?? 0;
+}
+
+// 함께하는 사람의 권한(보기만/고치기)을 바꾼다(#104). 한 문으로 "주인이고 기록 아님 AND 대상이 지금 멤버"일 때만.
+// 자격이 맞지 않으면 false: 부른 사람이 주인이 아님(고치기인 멤버도 바꾸지 못한다), 기록 여행, 대상이 멤버 아님
+// (주인 자신도 멤버 행이 없어 여기에 든다), id 형식이 틀림.
+// role 은 타입으로 막지만 Server Action 입력이 잘못 와도 CHECK 오류 대신 false 가 되게 한 번 더 거른다.
+export async function setMemberRole(
+  ownerId: string,
+  tripId: string,
+  memberUserId: string,
+  role: MemberRole,
+): Promise<boolean> {
+  if (!isUuid(tripId)) return false;
+  if (role !== "viewer" && role !== "editor") return false;
+  const rows = await db
+    .update(tripMembers)
+    .set({ role })
+    .where(
+      and(
+        eq(tripMembers.tripId, tripId),
+        eq(tripMembers.userId, memberUserId),
+        inArray(
+          tripMembers.tripId,
+          db
+            .select({ id: trips.id })
+            .from(trips)
+            .where(and(ownedTrips(ownerId), isNull(trips.detachedAt))),
+        ),
+      ),
+    )
+    .returning({ tripId: tripMembers.tripId });
+  return rows.length > 0;
 }
 
 // 주인만 내보낸다. 내보낸 사람의 몫은 그 사람의 떼어 낸 기록으로 남는다(#103, trip-records.ts 의 detachMembersCtes).
