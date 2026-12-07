@@ -24,7 +24,7 @@
     "@vercel/functions": "^3.12.0",
     "@vercel/oidc": "^5.0.0",
     "@vis.gl/react-google-maps": "^1.10.2",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.29",
     "drizzle-orm": "^0.45.4",
     "google-auth-library": "^11.3.4",
     "next": "16.4.6",
