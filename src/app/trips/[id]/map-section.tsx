@@ -277,7 +277,14 @@ async function refreshStaleBoneCoords(
         ? now
         : new Date(now.getTime() - RETRY_AFTER_FAILURE_AGO_MS);
     try {
-      await setBoneCoords(userId, item.tripId, item.id, coords, fetchedAt);
+      await setBoneCoords(
+        userId,
+        item.tripId,
+        item.id,
+        item.placeGoogleId,
+        coords,
+        fetchedAt,
+      );
     } catch {
       console.error("[schedule-items] coords: 좌표 저장 실패");
       return { ...item, placeLat: null, placeLng: null };

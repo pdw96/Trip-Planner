@@ -219,8 +219,12 @@ export function buildDayRoute(
 }
 
 // 잔뼈 장소의 동선 열쇠. 장소(places) id 와 겹치지 않는다(uuid 에는 ':' 가 없다).
-export function boneRoutePlaceId(itemId: string): string {
-  return `item:${itemId}`;
+// Google 장소 번호를 함께 넣는다: 같은 일정의 장소만 바꿔도 열쇠가 바뀌어 daySignature 가 달라지고 구간을 다시 묻는다.
+export function boneRoutePlaceId(
+  itemId: string,
+  googlePlaceId: string,
+): string {
+  return `item:${itemId}:${googlePlaceId}`;
 }
 
 // 잔뼈 중 장소(placeGoogleId)가 있는 행은 placeId 를 잔뼈 열쇠로 바꾼 사본으로, 그 열쇠의 RoutePlace 를 places 로 돌려준다.
@@ -237,7 +241,7 @@ export function withBonePlaces<
   const places: RoutePlace[] = [];
   const rows = items.map((item) => {
     if (item.forUserId === null || item.placeGoogleId === null) return item;
-    const id = boneRoutePlaceId(item.id);
+    const id = boneRoutePlaceId(item.id, item.placeGoogleId);
     places.push({
       id,
       // 이름표가 비었으면(옛 데이터 등) 핀·구간 글자가 비지 않게 일정 제목을 쓴다.

@@ -495,7 +495,7 @@ test("daySignature 는 시작점·끝점을 담는다", () => {
   assert.notEqual(s({ start: "A", end: "B" }), s({ start: "B", end: "A" }));
 });
 
-test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id> 열쇠", () => {
+test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>:<Google 장소> 열쇠", () => {
   const base = {
     date: "2026-12-03",
     time: null,
@@ -518,13 +518,13 @@ test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>
   const noPlace = { ...base, id: "b2", placeId: null, forUserId: "me" };
   const { rows, places: extra } = withBonePlaces([spine, bone, noPlace]);
   assert.equal(rows[0], spine);
-  assert.equal(rows[1].placeId, "item:b1");
-  assert.equal(rows[1].placeId, boneRoutePlaceId("b1"));
+  assert.equal(rows[1].placeId, "item:b1:g-bone");
+  assert.equal(rows[1].placeId, boneRoutePlaceId("b1", "g-bone"));
   assert.equal(bone.placeId, null, "원본은 바꾸지 않는다");
   assert.equal(rows[2].placeId, null);
   assert.deepEqual(extra, [
     {
-      id: "item:b1",
+      id: "item:b1:g-bone",
       label: "잔뼈 카페",
       googlePlaceId: "g-bone",
       lat: 5,
@@ -548,7 +548,7 @@ test("withBonePlaces: 이름이 없으면 빈 이름, 좌표 없으면 null 그�
     },
   ]);
   assert.deepEqual(extra, [
-    { id: "item:b", label: "", googlePlaceId: "g", lat: null, lng: null },
+    { id: "item:b:g", label: "", googlePlaceId: "g", lat: null, lng: null },
   ]);
 });
 
@@ -589,7 +589,7 @@ test("routesByDate: 잔뼈 정류장이 hangBones 순서(척추 사이에 시각
   ).get("2026-12-03");
   assert.deepEqual(
     r.stops.map((s) => s.place.id),
-    ["B", "item:b1", "C"],
+    ["B", "item:b1:g-b", "C"],
   );
 });
 
@@ -653,4 +653,8 @@ test("withBonePlaces: 잔뼈 장소 이름표가 비면 일정 제목을 이름�
     withBonePlaces([{ ...bone, title: null, place: null }]).places[0].label,
     "",
   );
+});
+
+test("boneRoutePlaceId: 같은 일정이라도 Google 장소가 바뀌면 열쇠(동선 서명)가 바뀐다", () => {
+  assert.notEqual(boneRoutePlaceId("b1", "gA"), boneRoutePlaceId("b1", "gB"));
 });

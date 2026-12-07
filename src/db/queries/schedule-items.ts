@@ -117,10 +117,12 @@ export async function setBoneCoords(
   userId: string,
   tripId: string,
   itemId: string,
+  googlePlaceId: string,
   coords: { lat: number; lng: number } | null,
   fetchedAt: Date,
 ): Promise<void> {
   if (!validIds(tripId, itemId)) return;
+  // 조회한 Google 장소가 지금도 그 일정의 장소일 때만 쓴다(조회 도중 주인이 장소를 바꾸면 옛 좌표로 덮지 않음).
   await db.execute(sql`
     UPDATE schedule_items SET
       place_lat = ${coords?.lat ?? null}::double precision,
@@ -129,7 +131,7 @@ export async function setBoneCoords(
     WHERE ${and(
       itemCondition(userId, tripId, itemId),
       isNotNull(scheduleItems.forUserId),
-      isNotNull(scheduleItems.placeGoogleId),
+      eq(scheduleItems.placeGoogleId, googlePlaceId),
       visibleItem(userId),
     )}
   `);
