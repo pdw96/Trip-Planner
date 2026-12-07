@@ -452,7 +452,7 @@ export async function setScheduleItemDone(
 }
 
 // #89 §5.4: 일정을 지우면 그 일정의 내 돈 행(누구 것이든)은 일정 밖 항목으로 남기고(제목 = 일정 제목 → 장소 이름표 →
-// 적은 장소 글자 → "지운 일정", 날짜 = 일정 날짜), 모임 행은 지금처럼 FK cascade 로 함께 지운다.
+// 적은 장소 글자 → "지운 일정", 날짜 = 일정 날짜), 모임 행은 FK cascade 로 함께 지운다(보기만·기록이면 옮긴다, 아래).
 // 남의 내 돈 행을 옮기는 것은 지우는 사람이 볼 수 없어도 하는 시스템 동작이라, 돌려주는 값은 지운 일정 id(d)뿐이다.
 // 옮기기는 s(접근 조건을 통과한 일정)가 있을 때만 일어난다. 접근할 수 없는 일정이면 s 가 비어 아무것도 바뀌지 않는다.
 //
@@ -466,6 +466,10 @@ export async function setScheduleItemDone(
 // 이 동작은 마이그레이션 적용 뒤 실제 DB 에서 확인한다(구현 계획 Task 9 Step 4). 어긋나면 moved 를 먼저 따로 실행한다.
 // 제목은 일정 밖 항목 이름 상한(EXTRA_TITLE_MAX)에 맞춰 자른다(LEFT 와 입력 검증 모두 글자(코드 포인트) 수).
 // 기록이나 보기만이면(#103, #104) 내 나만 일정만 지운다(s 에 writableItemCondition, 모두 일정이면 s 가 비어 아무것도 안 바뀜).
+// 그때는 모임 행도 지우지 않고 내 돈 행처럼 일정 밖으로 옮긴다(#104 §2: 보기만은 어느 길로도 모두의 것을 바꾸지 않는다).
+// 주인·고치기가 붙여 준 모임 금액이나 보기만이 되기 전에 넣은 모임 금액이 내 나만 일정에 붙어 있을 수 있어서다.
+// 나가기·탈퇴(trip-records.ts·user-deletion.ts)가 남의 나만 일정에 붙은 모임 행을 옮기는 것과 같은 모양(제목·날짜)이다.
+// sharedReadOnlySql 은 부르는 사람과 여행에 묶인 값이라 행마다 달라지지 않는다. 주인·고치기면 거짓이라 모임 행은 지금처럼 cascade.
 export async function deleteScheduleItem(
   userId: string,
   tripId: string,
@@ -484,7 +488,8 @@ export async function deleteScheduleItem(
       UPDATE budget_items
       SET schedule_item_id = NULL, title = s.title, date = s.date, updated_at = now()
       FROM s
-      WHERE budget_items.schedule_item_id = s.id AND budget_items.owner_user_id IS NOT NULL
+      WHERE budget_items.schedule_item_id = s.id
+        AND (budget_items.owner_user_id IS NOT NULL OR ${sharedReadOnlySql(userId, tripId)})
       RETURNING budget_items.id
     ),
     d AS (
