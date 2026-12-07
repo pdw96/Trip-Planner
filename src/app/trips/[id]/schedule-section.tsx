@@ -14,8 +14,8 @@ import {
   type DayRoute,
   daySignature,
   type RoutePlace,
-  routeItemsFor,
   routesByDate,
+  withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { directionsUrl, usesNaverMap } from "@/lib/leg-display";
@@ -129,15 +129,19 @@ export async function ScheduleSection({
       },
     ]),
   );
-  const placeLabels = Object.fromEntries(placeRows.map((p) => [p.id, p.label]));
+  // 잔뼈의 장소는 item:<id> 열쇠의 정류장으로 더한다(§5.7). 지도 칸·loadDayRoute 와 같은 서명이 나와야 한다.
+  const { rows: routeRows, places: bonePlaces } = withBonePlaces(items);
+  for (const place of bonePlaces) routePlaces.set(place.id, place);
+  const placeLabels = Object.fromEntries(
+    [...routePlaces.values()].map((p) => [p.id, p.label]),
+  );
   const routes = routesByDate(
     days.map(({ day }) => day.date),
-    items,
+    routeRows,
     baseRows,
     { startDate: trip.startDate, endDate: trip.endDate },
     routePlaces,
     distanceMeters,
-    userId,
   );
   const dayOptions: DateOption[] = days.map(({ day }) => ({
     value: day.date,
@@ -223,7 +227,7 @@ export async function ScheduleSection({
                 dateOptions={dayOptions}
                 travel={
                   // 일정 없이 숙소만 옮기는 날(A → B, #91)이나 남의 일정뿐인 날은 이동 줄을 그릴 자리가 없으니 묻지 않는다(지도 탭에는 보인다).
-                  routeItemsFor(dayItems, userId).length > 0
+                  dayItems.length > 0
                     ? dayTravel(day.date, routes.get(day.date), placeLabels)
                     : null
                 }

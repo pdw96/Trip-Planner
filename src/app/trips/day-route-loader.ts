@@ -8,6 +8,7 @@ import {
   type RoutePlace,
   routesByDate,
   type TripRange,
+  withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance, type LatLng } from "@/lib/geo";
 import {
@@ -149,6 +150,8 @@ export async function loadDayRoute(
     return { ok: false };
   }
 
+  // 잔뼈의 장소는 item:<id> 열쇠의 정류장으로 더한다(§5.7). itemRows 는 이미 이 사용자가 볼 수 있는 잔뼈뿐이다.
+  const { rows: routeRows, places: bonePlaces } = withBonePlaces(itemRows);
   const placesById = new Map<string, RoutePlace>(
     placeRows.map((p) => [
       p.id,
@@ -161,15 +164,15 @@ export async function loadDayRoute(
       },
     ]),
   );
-  // 그날 장소가 이어진 일정만, #12 정렬(listScheduleItems 순서) 그대로. 지도 칸·일정 칸과 같은 함수다.
+  for (const place of bonePlaces) placesById.set(place.id, place);
+  // 그날 장소가 이어진 일정만, 척추 순서 + 잔뼈는 시각으로 건 순서(hangBones). 지도 칸·일정 칸과 같은 함수다.
   const route = routesByDate(
     [date],
-    itemRows,
+    routeRows,
     baseRows,
     tripRange,
     placesById,
     distanceMeters,
-    userId,
   ).get(date);
   if (!route) return { ok: false };
 

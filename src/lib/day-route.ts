@@ -1,9 +1,13 @@
 // 그날 밤 숙소(기준점, #91)와 하루 동선. N일차 동선 = 전날 밤 숙소(시작점) → 그날 일정들 → 그날 밤 숙소(끝점).
 // 여행은 N박 N+1일이라 첫날은 시작점이, 마지막 날은 끝점이 없다. 서버에서 쓰고 node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
-// 거리는 호출하는 쪽이 넘긴다(geo.ts 의 distanceMeters).
+// 서버·브라우저가 같이 쓰므로 schedule-order.ts 말고는 import 하지 않는다. 거리는 호출하는 쪽이 넘긴다(geo.ts 의 distanceMeters).
 // routesByDate: 지도 칸·일정 칸·loadDayRoute 가 같은 규칙으로 날짜별 뼈대를 만든다(#37).
 // daySignature: 구간 결과 저장소의 키. 동선 모양·시각·일정 id 가 바뀌면 달라진다(#37).
-// routeItemsFor: 사람별 일정(#90). 동선은 모두 것 + 보는 사람 것만으로 만든다. forUserId 가 없거나 null 이면 모두.
+// 사람별 일정(#90, #104): 볼 수 없는 잔뼈는 SQL(visibleItem)이 이미 걸러 온다. 여기서는 오는 대로 쓴다.
+// withBonePlaces: 잔뼈의 장소(일정 행 안 값)를 척추 장소와 겹치지 않는 열쇠(item:<id>)의 정류장으로 바꾼다(§5.7).
+// 하루 안 순서는 hangBones(척추 순서 + 잔뼈는 시각으로 걸기, §5.5)로 일정표와 같다.
+
+import { hangBones } from "./schedule-order.ts";
 
 export type RoutePlace = {
   id: string;
@@ -30,8 +34,8 @@ export type ScheduleRow = {
   date: string;
   placeId: string | null;
   time: string | null;
-  // 이 일정의 주인. 없거나 null 이면 모두(#90).
-  forUserId?: string | null;
+  // 이 일정의 주인(잔뼈). null 이면 척추(#104).
+  forUserId: string | null;
 };
 
 export type LegTiming =
@@ -214,18 +218,38 @@ export function buildDayRoute(
   };
 }
 
-// 모두 것(forUserId 없음/null) + viewerId 것만, 순서 유지(#90).
-export function routeItemsFor<T extends { forUserId?: string | null }>(
-  items: T[],
-  viewerId: string,
-): T[] {
-  return items.filter((item) => {
-    const owner = item.forUserId ?? null;
-    return owner === null || owner === viewerId;
-  });
+// 잔뼈 장소의 동선 열쇠. 장소(places) id 와 겹치지 않는다(uuid 에는 ':' 가 없다).
+export function boneRoutePlaceId(itemId: string): string {
+  return `item:${itemId}`;
 }
 
-// 날짜마다 그날 장소가 이어진 일정(items 순서 그대로, listScheduleItems 정렬)으로 뼈대를 만든다.
+// 잔뼈 중 장소(placeGoogleId)가 있는 행은 placeId 를 잔뼈 열쇠로 바꾼 사본으로, 그 열쇠의 RoutePlace 를 places 로 돌려준다.
+// 척추 행과 장소 없는 잔뼈는 그대로. 좌표가 없으면(null) 공유 장소처럼 동선에서 빠진다.
+export function withBonePlaces<
+  T extends ScheduleRow & {
+    placeGoogleId: string | null;
+    place: string | null;
+    placeLat: number | null;
+    placeLng: number | null;
+  },
+>(items: T[]): { rows: T[]; places: RoutePlace[] } {
+  const places: RoutePlace[] = [];
+  const rows = items.map((item) => {
+    if (item.forUserId === null || item.placeGoogleId === null) return item;
+    const id = boneRoutePlaceId(item.id);
+    places.push({
+      id,
+      label: item.place ?? "",
+      googlePlaceId: item.placeGoogleId,
+      lat: item.placeLat,
+      lng: item.placeLng,
+    });
+    return { ...item, placeId: id };
+  });
+  return { rows, places };
+}
+
+// 날짜마다 그날 장소가 이어진 일정으로 뼈대를 만든다. 순서는 일정표와 같다: listScheduleItems 정렬을 hangBones 로 걸어 둔다.
 export function routesByDate(
   dates: string[],
   items: ScheduleRow[],
@@ -233,17 +257,18 @@ export function routesByDate(
   trip: TripRange,
   places: Map<string, RoutePlace>,
   distance: (a: LatLng, b: LatLng) => number,
-  viewerId: string,
 ): Map<string, DayRoute> {
   const stopsByDate = new Map<string, DayStop[]>(dates.map((d) => [d, []]));
-  for (const item of routeItemsFor(items, viewerId)) {
-    const stops = stopsByDate.get(item.date);
-    if (!stops || item.placeId === null) continue;
-    stops.push({
-      itemId: item.id,
-      placeId: item.placeId,
-      time: item.time === null ? null : item.time.slice(0, 5),
-    });
+  for (const date of dates) {
+    const stops = stopsByDate.get(date) as DayStop[];
+    for (const item of hangBones(items.filter((i) => i.date === date))) {
+      if (item.placeId === null) continue;
+      stops.push({
+        itemId: item.id,
+        placeId: item.placeId,
+        time: item.time === null ? null : item.time.slice(0, 5),
+      });
+    }
   }
   const routes = new Map<string, DayRoute>();
   for (const [date, stops] of stopsByDate) {

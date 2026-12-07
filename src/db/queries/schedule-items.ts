@@ -112,6 +112,30 @@ export const listScheduleItems = cache(
   },
 );
 
+// 잔뼈 장소 좌표 갱신(§5.7, 시스템 동작 — setPlaceCoords 와 같은 모양). 이 사용자가 볼 수 있는 잔뼈의 장소 칸에만 쓴다
+// (visibleItem + 여행 접근을 같은 문에서). 척추·장소 없는 잔뼈·볼 수 없는 잔뼈는 바뀌지 않는다. 일정 내용 변경이 아니므로 updated_at 은 두고 SQL 로 쓴다.
+export async function setBoneCoords(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  coords: { lat: number; lng: number } | null,
+  fetchedAt: Date,
+): Promise<void> {
+  if (!validIds(tripId, itemId)) return;
+  await db.execute(sql`
+    UPDATE schedule_items SET
+      place_lat = ${coords?.lat ?? null}::double precision,
+      place_lng = ${coords?.lng ?? null}::double precision,
+      place_coords_fetched_at = ${fetchedAt.toISOString()}::timestamptz
+    WHERE ${and(
+      itemCondition(userId, tripId, itemId),
+      isNotNull(scheduleItems.forUserId),
+      isNotNull(scheduleItems.placeGoogleId),
+      visibleItem(userId),
+    )}
+  `);
+}
+
 // 그날 척추의 지금 순서(id·시각). 순서 저장 검증과 넣기·고치기 뒤 자리 계산에 쓴다. 잔뼈는 순서가 없어 읽지 않는다(#104).
 export async function listDayOrder(
   userId: string,
