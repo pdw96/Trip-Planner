@@ -157,6 +157,8 @@ export type NewTrip = typeof trips.$inferInsert;
 // --- 함께하는 사람 (#15) ---
 // 주인은 trips.user_id 이고 여기에는 주인이 아닌 사람만 넣는다.
 
+export type MemberRole = "viewer" | "editor";
+
 export const tripMembers = pgTable(
   "trip_members",
   {
@@ -169,10 +171,12 @@ export const tripMembers = pgTable(
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    role: text("role").$type<MemberRole>().notNull().default("viewer"),
   },
   (t) => [
     primaryKey({ columns: [t.tripId, t.userId] }),
     index("trip_members_user_id_idx").on(t.userId),
+    check("trip_members_role_check", sql`${t.role} IN ('viewer', 'editor')`),
   ],
 );
 
