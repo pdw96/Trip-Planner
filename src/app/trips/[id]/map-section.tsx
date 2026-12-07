@@ -260,7 +260,8 @@ async function refreshStaleBoneCoords(
   rows: ScheduleItem[],
 ): Promise<ScheduleItem[]> {
   const now = new Date();
-  // 잔뼈 수에는 상한이 없어 한꺼번에 몰리지 않게 동시 3건까지만 부른다(장소 쪽은 장소 수 상한 100 이 묶는다).
+  // 잔뼈 수에는 상한이 없어 한꺼번에 몰리지 않게 동시 호출 수를 묶는다(장소 쪽은 장소 수 상한 100 이 묶는다).
+  // 30일이 지난 좌표는 이번 방문에 모두 갱신하거나 비워야 해(약관) 방문당 개수는 자르지 않는다.
   return mapWithLimit(rows, BONE_COORDS_CONCURRENCY, async (item) => {
     if (item.forUserId === null || item.placeGoogleId === null) return item;
     if (
@@ -290,7 +291,7 @@ async function refreshStaleBoneCoords(
   });
 }
 
-const BONE_COORDS_CONCURRENCY = 3;
+const BONE_COORDS_CONCURRENCY = 10;
 
 function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
   const region = {
