@@ -3,13 +3,14 @@ import { test } from "node:test";
 import {
   baseForDate,
   basesForDay,
+  boneRoutePlaceId,
   buildDayRoute,
   DEFAULT_DEPART,
   daySignature,
   needsCoordsRefresh,
   previousDate,
-  routeItemsFor,
   routesByDate,
+  withBonePlaces,
 } from "./day-route.ts";
 
 const mk = (id, lat, lng) => ({
@@ -314,9 +315,15 @@ test("좌표 없는 장소의 일정은 건너뛴다", () => {
 
 test("routesByDate: 날짜별로 그날 장소 일정만, 시각은 앞 5자", () => {
   const items = [
-    { id: "i1", date: "2026-12-03", placeId: "B", time: "09:30:00" },
-    { id: "x", date: "2026-12-03", placeId: null, time: null },
-    { id: "i2", date: "2026-12-04", placeId: "C", time: null },
+    {
+      id: "i1",
+      date: "2026-12-03",
+      placeId: "B",
+      time: "09:30:00",
+      forUserId: null,
+    },
+    { id: "x", date: "2026-12-03", placeId: null, time: null, forUserId: null },
+    { id: "i2", date: "2026-12-04", placeId: "C", time: null, forUserId: null },
   ];
   const m = routesByDate(
     ["2026-12-03", "2026-12-04"],
@@ -325,7 +332,6 @@ test("routesByDate: 날짜별로 그날 장소 일정만, 시각은 앞 5자", (
     { startDate: "2026-12-03", endDate: "2026-12-05" },
     places,
     dist,
-    "me",
   );
   // 12-03 은 첫날이라 전날 밤 숙소가 없다: 첫 일정에서 시작해 그날 밤 숙소 A 로.
   assert.deepEqual(summary(m.get("2026-12-03")), ["B>A departure 09:30"]);
@@ -450,7 +456,9 @@ test("buildDayRoute: 좌표 없는 끝점은 빠진다", () => {
 });
 
 test("routesByDate: 날짜 하나만 넘겨도 전날 밤 숙소에서 시작", () => {
-  const items = [{ id: "i1", date: "2026-12-02", placeId: "C", time: null }];
+  const items = [
+    { id: "i1", date: "2026-12-02", placeId: "C", time: null, forUserId: null },
+  ];
   const one = routesByDate(
     ["2026-12-02"],
     items,
@@ -458,7 +466,6 @@ test("routesByDate: 날짜 하나만 넘겨도 전날 밤 숙소에서 시작", 
     trip3,
     places,
     dist,
-    "me",
   ).get("2026-12-02");
   const all = routesByDate(
     ["2026-12-01", "2026-12-02", "2026-12-03"],
@@ -467,7 +474,6 @@ test("routesByDate: 날짜 하나만 넘겨도 전날 밤 숙소에서 시작", 
     trip3,
     places,
     dist,
-    "me",
   ).get("2026-12-02");
   assert.deepEqual(summary(one), [
     "A>C departure 10:00",
@@ -489,123 +495,166 @@ test("daySignature 는 시작점·끝점을 담는다", () => {
   assert.notEqual(s({ start: "A", end: "B" }), s({ start: "B", end: "A" }));
 });
 
-test("routeItemsFor: 모두 + 나만, 순서 유지", () => {
-  const items = [
-    { id: "a", forUserId: "me" },
-    { id: "b", forUserId: "friend" },
-    { id: "c", forUserId: null },
-    { id: "d" },
-  ];
-  assert.deepEqual(
-    routeItemsFor(items, "me").map((i) => i.id),
-    ["a", "c", "d"],
-  );
-  assert.deepEqual(
-    routeItemsFor(items, "friend").map((i) => i.id),
-    ["b", "c", "d"],
-  );
+test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>:<Google 장소> 열쇠", () => {
+  const base = {
+    date: "2026-12-03",
+    time: null,
+    place: null,
+    placeGoogleId: null,
+    placeLat: null,
+    placeLng: null,
+  };
+  const spine = { ...base, id: "s1", placeId: "B", forUserId: null };
+  const bone = {
+    ...base,
+    id: "b1",
+    placeId: null,
+    forUserId: "me",
+    place: "잔뼈 카페",
+    placeGoogleId: "g-bone",
+    placeLat: 5,
+    placeLng: 6,
+  };
+  const noPlace = { ...base, id: "b2", placeId: null, forUserId: "me" };
+  const { rows, places: extra } = withBonePlaces([spine, bone, noPlace]);
+  assert.equal(rows[0], spine);
+  assert.equal(rows[1].placeId, "item:b1:g-bone");
+  assert.equal(rows[1].placeId, boneRoutePlaceId("b1", "g-bone"));
+  assert.equal(bone.placeId, null, "원본은 바꾸지 않는다");
+  assert.equal(rows[2].placeId, null);
+  assert.deepEqual(extra, [
+    {
+      id: "item:b1:g-bone",
+      label: "잔뼈 카페",
+      googlePlaceId: "g-bone",
+      lat: 5,
+      lng: 6,
+    },
+  ]);
 });
 
-test("routesByDate: 첫날 각자 오는 길 → 합류, 사람마다 동선이 다름", () => {
-  // B = 부산역, C = 동대구역, A = 서울역(모두). 첫날, 밤 숙소 없음.
-  const items = [
+test("withBonePlaces: 이름이 없으면 빈 이름, 좌표 없으면 null 그대로", () => {
+  const { places: extra } = withBonePlaces([
     {
-      id: "me1",
-      date: "2026-12-03",
-      placeId: "B",
-      time: "08:00:00",
+      id: "b",
+      date: "d",
+      time: null,
+      placeId: null,
       forUserId: "me",
+      place: null,
+      placeGoogleId: "g",
+      placeLat: null,
+      placeLng: null,
     },
-    {
-      id: "fr1",
-      date: "2026-12-03",
-      placeId: "C",
-      time: "08:30:00",
-      forUserId: "friend",
-    },
-    {
-      id: "all",
-      date: "2026-12-03",
-      placeId: "A",
-      time: "11:00:00",
-      forUserId: null,
-    },
-  ];
-  const run = (viewer) =>
-    routesByDate(
-      ["2026-12-03"],
-      items,
-      [],
-      { startDate: "2026-12-03", endDate: "2026-12-03" },
-      places,
-      dist,
-      viewer,
-    ).get("2026-12-03");
-  assert.deepEqual(summary(run("me")), ["B>A arrival 11:00"]);
-  assert.deepEqual(summary(run("friend")), ["C>A arrival 11:00"]);
-  assert.deepEqual(
-    run("me").stops.map((s) => s.place.id),
-    ["B", "A"],
-  );
+  ]);
+  assert.deepEqual(extra, [
+    { id: "item:b:g", label: "", googlePlaceId: "g", lat: null, lng: null },
+  ]);
 });
 
-test("routesByDate: 마지막 날 해산 → 각자", () => {
+test("routesByDate: 잔뼈 정류장이 hangBones 순서(척추 사이에 시각으로)로 들어간다", () => {
+  const mkRow = (id, placeId, time, forUserId, extra = {}) => ({
+    id,
+    date: "2026-12-03",
+    placeId,
+    time,
+    forUserId,
+    place: null,
+    placeGoogleId: null,
+    placeLat: null,
+    placeLng: null,
+    ...extra,
+  });
+  // 입력 순서: 척추 B(09:00), 척추 C(13:00), 잔뼈(11:00). 잔뼈는 B 와 C 사이에 걸린다.
   const items = [
-    {
-      id: "all",
-      date: "2026-12-05",
-      placeId: "A",
-      time: "15:00:00",
-      forUserId: null,
-    },
-    {
-      id: "me2",
-      date: "2026-12-05",
-      placeId: "B",
-      time: "18:00:00",
-      forUserId: "me",
-    },
-    {
-      id: "fr2",
-      date: "2026-12-05",
-      placeId: "C",
-      time: "18:30:00",
-      forUserId: "friend",
-    },
+    mkRow("s1", "B", "09:00:00", null),
+    mkRow("s2", "C", "13:00:00", null),
+    mkRow("b1", null, "11:00:00", "me", {
+      place: "잔뼈",
+      placeGoogleId: "g-b",
+      placeLat: 9,
+      placeLng: 9,
+    }),
   ];
+  const { rows, places: extra } = withBonePlaces(items);
+  const all = new Map(places);
+  for (const p of extra) all.set(p.id, p);
   const r = routesByDate(
-    ["2026-12-05"],
-    items,
+    ["2026-12-03"],
+    rows,
     [],
-    { startDate: "2026-12-03", endDate: "2026-12-05" },
-    places,
+    { startDate: "2026-12-03", endDate: "2026-12-03" },
+    all,
     dist,
-    "friend",
-  ).get("2026-12-05");
-  assert.deepEqual(summary(r), ["A>C arrival 18:30"]);
+  ).get("2026-12-03");
+  assert.deepEqual(
+    r.stops.map((s) => s.place.id),
+    ["B", "item:b1:g-b", "C"],
+  );
 });
 
-test("routesByDate: 모두뿐이면 viewer 와 상관없이 같은 결과", () => {
+test("routesByDate: 좌표 없는 잔뼈 장소는 공유 장소처럼 동선에서 빠진다", () => {
   const items = [
     {
-      id: "i1",
+      id: "s1",
       date: "2026-12-03",
       placeId: "B",
-      time: "09:30:00",
+      time: null,
       forUserId: null,
+      place: null,
+      placeGoogleId: null,
+      placeLat: null,
+      placeLng: null,
     },
-    { id: "i2", date: "2026-12-03", placeId: "C", time: null, forUserId: null },
+    {
+      id: "b1",
+      date: "2026-12-03",
+      placeId: null,
+      time: null,
+      forUserId: "me",
+      place: "x",
+      placeGoogleId: "g",
+      placeLat: null,
+      placeLng: null,
+    },
   ];
-  const args = [
+  const { rows, places: extra } = withBonePlaces(items);
+  const all = new Map(places);
+  for (const p of extra) all.set(p.id, p);
+  const r = routesByDate(
     ["2026-12-03"],
-    items,
-    [{ startDate: "2026-12-03", placeId: "A" }],
-    { startDate: "2026-12-03", endDate: "2026-12-05" },
-    places,
+    rows,
+    [],
+    { startDate: "2026-12-03", endDate: "2026-12-03" },
+    all,
     dist,
-  ];
+  ).get("2026-12-03");
   assert.deepEqual(
-    daySignature(routesByDate(...args, "me").get("2026-12-03")),
-    daySignature(routesByDate(...args, "x").get("2026-12-03")),
+    r.stops.map((s) => s.place.id),
+    ["B"],
   );
+});
+
+test("withBonePlaces: 잔뼈 장소 이름표가 비면 일정 제목을 이름표로", () => {
+  const bone = {
+    id: "b1",
+    date: "2026-12-03",
+    time: null,
+    placeId: null,
+    forUserId: "me",
+    title: "기념품",
+    place: "",
+    placeGoogleId: "g-bone",
+    placeLat: 5,
+    placeLng: 6,
+  };
+  assert.equal(withBonePlaces([bone]).places[0].label, "기념품");
+  assert.equal(
+    withBonePlaces([{ ...bone, title: null, place: null }]).places[0].label,
+    "",
+  );
+});
+
+test("boneRoutePlaceId: 같은 일정이라도 Google 장소가 바뀌면 열쇠(동선 서명)가 바뀐다", () => {
+  assert.notEqual(boneRoutePlaceId("b1", "gA"), boneRoutePlaceId("b1", "gB"));
 });

@@ -1,8 +1,12 @@
-// 일정표의 날짜 칸, 일정 묶기·정렬, 표시 문구. node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
+// 일정표의 날짜 칸, 일정 묶기·정렬, 표시 문구. node --test 로 시험하므로 schedule-order.ts 말고는 import 하지 않는다.
 // 날짜는 "YYYY-MM-DD" 문자열, 계산은 UTC 로만 해서 서버·브라우저 시간대의 영향을 받지 않는다.
+
+import { hangBones } from "./schedule-order.ts";
 
 export type SortableItem = {
   id: string;
+  // 척추는 null, 잔뼈는 주인(#104). 잔뼈는 position 이 없고 시각으로 척추 사이에 걸린다.
+  forUserId: string | null;
   date: string;
   time: string | null;
   createdAt: Date;
@@ -89,7 +93,7 @@ export function groupSchedule<T extends SortableItem>(
   const sortedItems = [...items].sort(compareScheduleItems);
   const days = tripDays(startDate, endDate).map((day) => ({
     day,
-    items: sortedItems.filter((item) => item.date === day.date),
+    items: hangBones(sortedItems.filter((item) => item.date === day.date)),
   }));
   const startYear = startDate.slice(0, 4);
   const outside: ScheduleGroups<T>["outside"] = [];
@@ -106,6 +110,7 @@ export function groupSchedule<T extends SortableItem>(
       });
     }
   }
+  for (const group of outside) group.items = hangBones(group.items);
   return { days, outside };
 }
 

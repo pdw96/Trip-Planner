@@ -16,19 +16,25 @@ import {
   MAX_PLACES_PER_TRIP,
 } from "@/db/queries/places";
 import {
+  type BonePlace,
+  createBoneItem,
   createScheduleItem,
   createScheduleItemWithNewPlace,
   deleteScheduleItem,
   getScheduleItem,
+  leaveScheduleItem,
   listDayOrder,
+  listScheduleItems,
+  MAX_SCHEDULE_ITEM_PEOPLE,
   setScheduleItemDone,
+  setScheduleItemPeople,
+  updateBoneItem,
   updateScheduleItem,
   updateScheduleItemWithNewPlace,
   writeDayOrder,
 } from "@/db/queries/schedule-items";
-import { listTripPeople } from "@/db/queries/trip-members";
 import { getTrip } from "@/db/queries/trips";
-import type { BudgetItem } from "@/db/schema";
+import type { BudgetItem, ScheduleItem } from "@/db/schema";
 import type { ActualMoney, Money } from "@/lib/budget";
 import {
   type AmountFields,
@@ -42,7 +48,6 @@ import { isUuid } from "@/lib/ids";
 import type { FetchedRegion } from "@/lib/region-ids";
 import {
   EMPTY_SCHEDULE_FIELDS,
-  FOR_USER_INVALID,
   type GooglePlacePick,
   parseScheduleInput,
   type ScheduleFieldErrors,
@@ -61,6 +66,8 @@ import { isValidIsoDate } from "@/lib/trip-input";
 import { moneyParsers, resolveActualRate } from "./budget-rate";
 import {
   MONEY_SAVE_FAILED,
+  PEOPLE_INVALID,
+  PEOPLE_SAVE_FAILED,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
   SAVE_FAILED,
@@ -69,8 +76,8 @@ import {
 // tripId·itemId·date 는 bind 로 오지만 클라이언트가 바꿀 수 있는 값이다.
 // 쿼리의 uuid 검사와 여행 접근 조건(userId 범위), 입력 검증의 날짜 규칙이 막는다.
 // Google 장소(#35)는 여행(·일정) 접근을 확인한 뒤에만 Google 을 부르고, 좌표는 서버가 직접 받는다.
-// "누구"(forUserId, #90)는 쓰는 문이 같은 문 안에서 여행 사람인지 확인한다. 액션의 사전 확인은 쓰기 전에
-// 필드 오류로 돌려주고, 쓰기가 0행일 때 까닭을 가리는 데만 쓴다.
+// "누구"(#104 §5.4): 넣기는 양식의 who 로 척추(모두의 일정)·잔뼈(내 일정, 주인 = 나)를 고르고, 고치기는 지금 일정이
+// 어느 쪽인지로 고른다(양식의 who 는 보지 않음). 권한은 쿼리가 item-access 규칙으로 같은 문 안에서 확인한다.
 
 // 고른 장소가 이 여행의 장소가 아니어서(그 사이 지워짐 등) 쓰기가 걸리지 않았을 때의 문구.
 const PLACE_GONE = "장소를 다시 골라 주세요.";
@@ -107,23 +114,35 @@ function readScheduleFields(
     mineActualCurrency: field("mineActualCurrency"),
     mineActualPaidOn: field("mineActualPaidOn"),
     mineActualRate: field("mineActualRate"),
-    // 칸이 없으면 빈 값(모두). 고치기는 칸이 없을 때 지금 값을 그대로 둔다(updateScheduleItemAction).
-    forUserId: field("forUserId"),
+    // 칸이 없으면 빈 값(모두). 고치기는 보지 않는다.
+    who: field("who"),
   };
 }
 
-// "누구" 값이 이 여행 사람인지(#90). null(모두)이나 keep(고치기에서 그 일정의 지금 값, 나간 사람이어도 그대로 저장할
-// 수 있다, 설계 §5.6)이면 묻지 않고 ok. 사람 목록을 읽을 수 없으면(여행에 접근할 수 없음) gone.
-async function checkForUser(
+// 잔뼈의 "같이 갈 사람"(여러 값 people, 사용자 id). 양식이 그 칸을 그렸다는 표시(peopleShown=1)가 있을 때만 읽는다:
+// 체크칸은 아무도 고르지 않으면 값을 보내지 않으므로, 표시 없이 읽으면 칸이 없는 양식이 사람을 모두 지운다.
+// undefined = 칸 없음(바꾸지 않음), null = 틀린 값(문자열이 아님, 중복을 빼고 상한을 넘음). 여행 사람인지는 쿼리가 본다.
+function readPeople(formData: FormData): string[] | null | undefined {
+  if (formData.get("peopleShown") !== "1") return undefined;
+  const raw = formData.getAll("people");
+  if (!raw.every((value) => typeof value === "string")) return null;
+  const ids = [...new Set(raw as string[])].filter((id) => id !== "");
+  return ids.length > MAX_SCHEDULE_ITEM_PEOPLE ? null : ids;
+}
+
+// 잔뼈 쓰기가 성공한 뒤 같이 갈 사람을 바꾼다. 실패해도 일정은 저장됐으므로 false 로만 알린다.
+async function savePeople(
   userId: string,
   tripId: string,
-  forUserId: string | null,
-  keep: string | null,
-): Promise<"ok" | "invalid" | "gone"> {
-  if (forUserId === null || forUserId === keep) return "ok";
-  const people = await listTripPeople(userId, tripId);
-  if (people === null) return "gone";
-  return people.some((p) => p.userId === forUserId) ? "ok" : "invalid";
+  itemId: string,
+  people: string[] | undefined,
+): Promise<boolean> {
+  if (people === undefined) return true;
+  try {
+    return await setScheduleItemPeople(userId, tripId, itemId, people);
+  } catch {
+    return false;
+  }
 }
 
 // 양식이 금액 칸을 그린 쪽(hidden "sides", 예 "shared,mine", #89). 모르는 글자는 버린다.
@@ -379,6 +398,78 @@ async function resolveGooglePlace(
   return { kind: "new", coords: point, region: await fetchRegionIds(point) };
 }
 
+type BonePlaceResolution =
+  | {
+      kind: "ok";
+      place: BonePlace | null | "keep";
+      copyFromPlaceId: string | null;
+    }
+  | { kind: "error"; message: string };
+
+// 잔뼈의 장소(#104 §5.7). 잔뼈는 '가 볼 곳'(places)에 넣지 않고 값을 잔뼈 칸에 적는다(기록 여행에서도 됨).
+// - 이 여행 장소를 고름(placeId) 또는 같은 Google 장소가 이 여행에 있음 → 그 장소 값 복사(Google 을 부르지 않음).
+// - 새 Google 장소 → 좌표만 받는다(지역 Place ID 는 채우지 않음, 장소 수 상한 없음: places 에 넣지 않으므로).
+// - 고치기에서 지금 잔뼈 장소와 같은 Google 장소이거나, Google 장소가 있는 잔뼈의 이름표 글자를 그대로 보냄 → 그대로("keep").
+//   (지금 양식은 잔뼈의 Google 장소를 글자 칸에 이름표로 채워 보낸다. 제목만 고쳐도 좌표가 지워지지 않게.)
+// - 그 밖 → Google 장소 없음(적은 글자만).
+// 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
+async function resolveBonePlace(
+  userId: string,
+  tripId: string,
+  input: ScheduleInput,
+  current: Pick<ScheduleItem, "place" | "placeGoogleId"> | null,
+): Promise<BonePlaceResolution> {
+  const { google } = input;
+  if (google) {
+    if (current && current.placeGoogleId === google.googlePlaceId) {
+      return { kind: "ok", place: "keep", copyFromPlaceId: null };
+    }
+    let existing: string | null;
+    try {
+      existing = await findPlaceIdByGoogleId(
+        userId,
+        tripId,
+        google.googlePlaceId,
+      );
+    } catch {
+      return { kind: "error", message: SAVE_FAILED };
+    }
+    if (existing) {
+      return { kind: "ok", place: null, copyFromPlaceId: existing };
+    }
+    const coords = await fetchPlaceCoords(google.googlePlaceId);
+    if (!coords.ok) {
+      return {
+        kind: "error",
+        message: coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED,
+      };
+    }
+    return {
+      kind: "ok",
+      place: {
+        googlePlaceId: google.googlePlaceId,
+        label: google.label,
+        lat: coords.lat,
+        lng: coords.lng,
+        fetchedAt: new Date(),
+      },
+      copyFromPlaceId: null,
+    };
+  }
+  if (input.placeId !== null) {
+    return { kind: "ok", place: null, copyFromPlaceId: input.placeId };
+  }
+  if (
+    current &&
+    current.placeGoogleId !== null &&
+    input.place !== null &&
+    input.place === current.place
+  ) {
+    return { kind: "ok", place: "keep", copyFromPlaceId: null };
+  }
+  return { kind: "ok", place: null, copyFromPlaceId: null };
+}
+
 // 쓰기 결과. placeLinked: 장소를 이으려 했는가(0행일 때 "장소를 다시 골라 주세요"로 돌려줄지 정한다).
 type WriteOutcome =
   | { kind: "written" }
@@ -433,6 +524,80 @@ async function writeWithPlace(
   };
 }
 
+// 잔뼈에는 내 돈만 적는다(#104 §5.6). 양식이 모임 쪽을 보내도 읽지 않는다(쿼리도 잔뼈의 모임 돈을 막는다, Task 4).
+function sidesFor(sides: Side[], bone: boolean): Side[] {
+  return bone ? sides.filter((side) => side === "mine") : sides;
+}
+
+// 잔뼈 넣기(#104 §5.4): 주인 = 나, 여행 접근만 필요(기록 여행도 됨). 그날 순서(척추 position)는 건드리지 않는다.
+async function createBone(
+  userId: string,
+  tripId: string,
+  date: string,
+  input: ScheduleInput,
+  values: ScheduleFields,
+  people: string[] | undefined,
+  plan: MoneyPlan,
+  prev: ScheduleFormState,
+): Promise<ScheduleFormState> {
+  const resolved = await resolveBonePlace(userId, tripId, input, null);
+  if (resolved.kind === "error") {
+    return {
+      values,
+      errors: { place: resolved.message },
+      formError: null,
+      savedAt: prev.savedAt,
+    };
+  }
+  let id: string | null;
+  try {
+    id = await createBoneItem(
+      userId,
+      tripId,
+      input,
+      resolved.place === "keep" ? null : resolved.place,
+      resolved.copyFromPlaceId,
+    );
+  } catch {
+    return {
+      values,
+      errors: {},
+      formError: SAVE_FAILED,
+      savedAt: prev.savedAt,
+    };
+  }
+  if (id === null) {
+    // 복사할 장소가 그 사이 지워졌고 여행은 여전히 보이면 장소를 다시 고르게 한다. 아니면 찾을 수 없음.
+    if (resolved.copyFromPlaceId !== null && (await getTrip(userId, tripId))) {
+      revalidatePath(tripPath(tripId));
+      return {
+        values: { ...withoutGoogle(values), placeId: "" },
+        errors: { place: PLACE_GONE },
+        formError: null,
+        savedAt: prev.savedAt,
+      };
+    }
+    notFound();
+  }
+  const peopleSaved =
+    people === undefined || people.length === 0
+      ? true
+      : await savePeople(userId, tripId, id, people);
+  const moneySaved = await writeMoney(userId, tripId, id, plan, null);
+  revalidatePath(tripPath(tripId));
+  return {
+    values: { ...EMPTY_SCHEDULE_FIELDS, date },
+    errors: {},
+    formError: null,
+    savedAt: Date.now(),
+    notice: !peopleSaved
+      ? PEOPLE_SAVE_FAILED
+      : moneySaved
+        ? null
+        : MONEY_SAVE_FAILED,
+  };
+}
+
 export async function createScheduleItemAction(
   tripId: string,
   date: string,
@@ -446,27 +611,41 @@ export async function createScheduleItemAction(
   const trip = await getTrip(user.id, tripId);
   if (!trip) notFound();
   const parsed = parseScheduleInput(values, trip);
+  const bone = parsed.ok && parsed.value.mine;
   // 추가 양식에는 실제 지출 칸이 없다(실제는 완료 체크칸이나 고치기 양식에서, §5.7.3).
-  const money = await parseMoney(user.id, tripId, values, readSides(formData), {
-    actualShown: { shared: false, mine: false },
-    defaultPaidOn: values.date,
-  });
-  const person = parsed.ok
-    ? await checkForUser(user.id, tripId, parsed.value.forUserId, null)
-    : "ok";
-  if (person === "gone") notFound();
-  if (person === "invalid") revalidatePath(tripPath(tripId));
-  if (!parsed.ok || !money.ok || person === "invalid") {
+  const money = await parseMoney(
+    user.id,
+    tripId,
+    values,
+    sidesFor(readSides(formData), bone),
+    {
+      actualShown: { shared: false, mine: false },
+      defaultPaidOn: values.date,
+    },
+  );
+  const people = bone ? readPeople(formData) : undefined;
+  if (!parsed.ok || !money.ok || people === null) {
     return {
       values,
       errors: {
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
-        ...(person === "invalid" ? { forUserId: FOR_USER_INVALID } : {}),
       },
-      formError: null,
+      formError: people === null ? PEOPLE_INVALID : null,
       savedAt: prev.savedAt,
     };
+  }
+  if (parsed.value.mine) {
+    return createBone(
+      user.id,
+      tripId,
+      date,
+      parsed.value,
+      values,
+      people,
+      money.plan,
+      prev,
+    );
   }
 
   const before = await dayOrderBeforeWrite(user.id, tripId, parsed.value.date);
@@ -501,20 +680,6 @@ export async function createScheduleItemAction(
     };
   }
   if (outcome.kind === "missed") {
-    // "누구"로 고른 사람이 그 사이 여행을 나갔으면 사람을 다시 고르게 한다(사람 목록이 바뀌었으니 새로 그린다).
-    // 사람 확인은 다시 읽어 확실히 가릴 수 있으므로 장소보다 먼저 본다.
-    if (
-      (await checkForUser(user.id, tripId, parsed.value.forUserId, null)) ===
-      "invalid"
-    ) {
-      revalidatePath(tripPath(tripId));
-      return {
-        values,
-        errors: { forUserId: FOR_USER_INVALID },
-        formError: null,
-        savedAt: prev.savedAt,
-      };
-    }
     // 장소를 골랐는데 쓰기가 걸리지 않았고 여행은 여전히 보이면, 고른 장소가 그 사이 지워진 것이다
     // (Google 장소면 넣는 사이 다른 쪽에서 같은 장소가 들어온 경우 등).
     // 내 여행 안의 일이므로 notFound 대신 장소를 다시 고르게 한다. 여행이 안 보이면 지금처럼 찾을 수 없음.
@@ -554,6 +719,87 @@ export async function createScheduleItemAction(
   };
 }
 
+// 잔뼈 고치기(#104 §5.4): 주인만(쿼리의 editableItem). 장소·같이 갈 사람·내 돈을 고친다. 그날 순서는 건드리지 않는다.
+async function updateBone(
+  userId: string,
+  tripId: string,
+  item: ScheduleItem,
+  input: ScheduleInput,
+  values: ScheduleFields,
+  people: string[] | undefined,
+  plan: MoneyPlan,
+  budgetRows: PreviousRows,
+  prev: ScheduleFormState,
+): Promise<ScheduleFormState> {
+  const resolved = await resolveBonePlace(userId, tripId, input, item);
+  if (resolved.kind === "error") {
+    return {
+      values,
+      errors: { place: resolved.message },
+      formError: null,
+      savedAt: prev.savedAt,
+    };
+  }
+  let written: boolean;
+  try {
+    written = await updateBoneItem(
+      userId,
+      tripId,
+      item.id,
+      input,
+      resolved.place,
+      resolved.copyFromPlaceId,
+    );
+  } catch {
+    return {
+      values,
+      errors: {},
+      formError: SAVE_FAILED,
+      savedAt: prev.savedAt,
+    };
+  }
+  if (!written) {
+    // 복사할 장소가 그 사이 지워졌고 일정은 여전히 보이면 장소를 다시 고르게 한다. 아니면 찾을 수 없음.
+    const current =
+      resolved.copyFromPlaceId !== null
+        ? await getScheduleItem(userId, tripId, item.id)
+        : null;
+    if (current) {
+      revalidatePath(tripPath(tripId));
+      return {
+        values: {
+          ...withoutGoogle(values),
+          placeId: "",
+          place: current.place ?? "",
+        },
+        errors: { place: PLACE_GONE },
+        formError: null,
+        savedAt: prev.savedAt,
+      };
+    }
+    notFound();
+  }
+  const peopleSaved = await savePeople(userId, tripId, item.id, people);
+  const moneySaved = await writeMoney(
+    userId,
+    tripId,
+    item.id,
+    plan,
+    budgetRows,
+  );
+  revalidatePath(tripPath(tripId));
+  if (!peopleSaved || !moneySaved) {
+    // 일정은 저장됐다. 양식을 연 채 알리고, 다시 저장하면 같은 일정에 사람·금액만 다시 쓴다.
+    return {
+      values,
+      errors: {},
+      formError: peopleSaved ? MONEY_SAVE_FAILED : PEOPLE_SAVE_FAILED,
+      savedAt: prev.savedAt,
+    };
+  }
+  return { values, errors: {}, formError: null, savedAt: Date.now() };
+}
+
 export async function updateScheduleItemAction(
   tripId: string,
   itemId: string,
@@ -563,17 +809,21 @@ export async function updateScheduleItemAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
-  const read = readScheduleFields(formData, null);
+  // 고치기는 "누구"를 바꾸지 않는다(#104 §5.4). 양식이 who 를 보내도 보지 않는다.
+  const values: ScheduleFields = {
+    ...readScheduleFields(formData, null),
+    who: "",
+  };
   const [trip, item, budgetRows] = await Promise.all([
     getTrip(user.id, tripId),
     getScheduleItem(user.id, tripId, itemId),
     getScheduleBudgetRows(user.id, tripId, itemId),
   ]);
   if (!trip || !item) notFound();
-  // "누구" 칸이 없으면(칸이 생기기 전의 낡은 양식, 칸을 숨긴 양식) 지금 값을 그대로 둔다(몰래 모두로 바뀌지 않게, #90).
-  const values: ScheduleFields = formData.has("forUserId")
-    ? read
-    : { ...read, forUserId: item.forUserId ?? "" };
+  // 척추·잔뼈는 지금 일정으로 정한다.
+  const bone = item.forUserId !== null;
+  // 남이 더해 준 잔뼈는 고칠 수 없다. 권한은 쿼리(editableItem)가 정하지만, Google 을 부르기 전에 끝낸다.
+  if (bone && item.forUserId !== user.id) notFound();
   const parsed = parseScheduleInput(values, {
     startDate: trip.startDate,
     endDate: trip.endDate,
@@ -583,34 +833,43 @@ export async function updateScheduleItemAction(
   // 그 쪽 실제 칸은 그 칸을 실제로 그린 양식이 보낸 표시(모임 actualShown=1, 내 돈 mineActualShown=1)가 있을 때만 읽는다.
   // 표시가 없으면 칸이 없던 낡은 양식이 다른 탭에서 적은 실제를 지우지 않게 저장된 실제를 그대로 둔다.
   // (완료 풀기가 더는 실제를 지우지 않으므로 "지금도 완료됐거나 실제가 있는가" 검사는 없앴다.)
-  const money = await parseMoney(user.id, tripId, values, readSides(formData), {
-    actualShown: {
-      shared: formData.get("actualShown") === "1",
-      mine: formData.get("mineActualShown") === "1",
+  const money = await parseMoney(
+    user.id,
+    tripId,
+    values,
+    sidesFor(readSides(formData), bone),
+    {
+      actualShown: {
+        shared: formData.get("actualShown") === "1",
+        mine: formData.get("mineActualShown") === "1",
+      },
+      defaultPaidOn: parsed.ok ? parsed.value.date : item.date,
     },
-    defaultPaidOn: parsed.ok ? parsed.value.date : item.date,
-  });
-  const person = parsed.ok
-    ? await checkForUser(
-        user.id,
-        tripId,
-        parsed.value.forUserId,
-        item.forUserId,
-      )
-    : "ok";
-  if (person === "gone") notFound();
-  if (person === "invalid") revalidatePath(tripPath(tripId));
-  if (!parsed.ok || !money.ok || person === "invalid") {
+  );
+  const people = bone ? readPeople(formData) : undefined;
+  if (!parsed.ok || !money.ok || people === null) {
     return {
       values,
       errors: {
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
-        ...(person === "invalid" ? { forUserId: FOR_USER_INVALID } : {}),
       },
-      formError: null,
+      formError: people === null ? PEOPLE_INVALID : null,
       savedAt: prev.savedAt,
     };
+  }
+  if (bone) {
+    return updateBone(
+      user.id,
+      tripId,
+      item,
+      parsed.value,
+      values,
+      people,
+      money.plan,
+      budgetRows,
+      prev,
+    );
   }
 
   // 옮겨 갈(또는 그대로인) 날의 고치기 전 순서. 같은 날이면 이 일정의 고치기 전 자리가 들어 있다.
@@ -640,39 +899,23 @@ export async function updateScheduleItemAction(
     };
   }
   if (outcome.kind === "missed") {
-    // 추가와 같다. 일정이 여전히 보이면 먼저 "누구"를 다시 확인하고(그 사이 사람이 나갔거나, 다른 창에서 이 일정의
-    // "누구"가 바뀌어 지금 값과 달라짐), 아니면 고른 장소가 그 사이 지워진 것이므로 장소를 다시 고르게 한다.
+    // 추가와 같다. 일정이 여전히 보이면 고른 장소가 그 사이 지워진 것이므로 장소를 다시 고르게 한다.
     // 글자 칸은 지금 일정의 장소 글자(이어졌던 장소의 이름표)로 채워 돌려준다.
-    const current = await getScheduleItem(user.id, tripId, itemId);
+    const current = outcome.placeLinked
+      ? await getScheduleItem(user.id, tripId, itemId)
+      : null;
     if (current) {
-      const person = await checkForUser(
-        user.id,
-        tripId,
-        parsed.value.forUserId,
-        current.forUserId,
-      );
-      if (person === "invalid") {
-        revalidatePath(tripPath(tripId));
-        return {
-          values,
-          errors: { forUserId: FOR_USER_INVALID },
-          formError: null,
-          savedAt: prev.savedAt,
-        };
-      }
-      if (outcome.placeLinked) {
-        revalidatePath(tripPath(tripId));
-        return {
-          values: {
-            ...withoutGoogle(values),
-            placeId: "",
-            place: current.place ?? "",
-          },
-          errors: { place: PLACE_GONE },
-          formError: null,
-          savedAt: prev.savedAt,
-        };
-      }
+      revalidatePath(tripPath(tripId));
+      return {
+        values: {
+          ...withoutGoogle(values),
+          placeId: "",
+          place: current.place ?? "",
+        },
+        errors: { place: PLACE_GONE },
+        formError: null,
+        savedAt: prev.savedAt,
+      };
     }
     notFound();
   }
@@ -792,18 +1035,27 @@ export async function reorderScheduleItemsAction(
 
   try {
     const current = await listDayOrder(user.id, tripId, date);
+    // 잔뼈는 순서를 저장하지 않는다(#104). 잔뼈가 보이는 화면이 그날 전체 id 를 보내도 되도록 내게 보이는
+    // 그날 잔뼈 id 만 떼고 척추 순서만 저장한다. 그 밖에 모르는 id 는 그대로 남아 isReorderOf 가 거른다.
+    const boneIds = new Set(
+      (await listScheduleItems(user.id, tripId))
+        .filter((item) => item.date === date && item.forUserId !== null)
+        .map((item) => item.id),
+    );
+    const spineIds = orderedIds.filter((id) => !boneIds.has(id));
+    if (spineIds.length === 0) return { ok: false };
     const byId = new Map(current.map((item) => [item.id, item]));
     if (
       !isReorderOf(
-        orderedIds,
+        spineIds,
         current.map((item) => item.id),
       )
     ) {
       return { ok: false };
     }
-    const next = orderedIds.map((id) => byId.get(id) as OrderItem);
+    const next = spineIds.map((id) => byId.get(id) as OrderItem);
     if (!keepsTimeOrder(next)) return { ok: false };
-    if (!(await writeDayOrder(user.id, tripId, date, orderedIds))) {
+    if (!(await writeDayOrder(user.id, tripId, date, spineIds))) {
       return { ok: false };
     }
   } catch {
@@ -846,6 +1098,21 @@ export async function deleteScheduleItemAction(
   if (!user) redirect("/");
 
   if (!(await deleteScheduleItem(user.id, tripId, itemId))) notFound();
+
+  revalidatePath(tripPath(tripId));
+}
+
+// 남이 더해 준 잔뼈에서 스스로 빠진다(#104 §5.4). 내 그 잔뼈 내 돈은 일정 밖으로 옮긴다(쿼리 한 문).
+// 사람이 아니거나(내 잔뼈·척추 포함) 볼 수 없으면 찾을 수 없음.
+export async function leaveScheduleItemAction(
+  tripId: string,
+  itemId: string,
+): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  if (typeof tripId !== "string" || typeof itemId !== "string") notFound();
+
+  if (!(await leaveScheduleItem(user.id, tripId, itemId))) notFound();
 
   revalidatePath(tripPath(tripId));
 }

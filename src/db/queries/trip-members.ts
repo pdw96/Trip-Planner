@@ -154,15 +154,14 @@ export type JoinResult = {
   tripId: string;
   // 붙인 기록 R 의 id(같은 문에서 지웠다). 붙지 않았으면 null.
   reattachedRecordId: string | null;
-  // R 에서 T 로 옮긴 나만 일정(날짜 "YYYY-MM-DD", 시각 "HH:MM:SS"). 부르는 쪽이 그날 순서를 맞춘다.
-  movedItems: { id: string; date: string; time: string | null }[];
 };
 
 // 링크 확인과 넣기를 한 문으로 한다. 주인·상한 초과·틀린 해시·이미 멤버면 null.
 // 동시에 참여하면 상한을 조금 넘을 수 있다(설계 §5.1).
 // 기록 여행(#103)에는 참여하지 않는다(t.detached_at IS NULL, 링크가 남아 있어도 null).
 // 같은 문에서 이 사람이 이 여행에서 떼어 낸 기록 하나를 붙인다(#103 §5.4, trip-records.ts 의 reattachRecordCtes).
-// 행은 옮긴 일정마다 하나(없으면 일정 칸이 빈 한 행), 참여하지 못했으면 0행이다.
+// 돌아온 일정은 잔뼈라 순서를 저장하지 않아(#104 §5.5) 부르는 쪽이 맞출 것이 없다. 데이터를 바꾸는 CTE 는 바깥 SELECT 가
+// 읽지 않아도 끝까지 돈다(Postgres). 행은 참여했으면 하나, 참여하지 못했으면 0행이다.
 export async function joinTrip(
   userId: string,
   hash: string,
@@ -170,9 +169,6 @@ export async function joinTrip(
   const result = await db.execute<{
     trip_id: string;
     reattached_record_id: string | null;
-    item_id: string | null;
-    item_date: string | null;
-    item_time: string | null;
   }>(sql`
     WITH joined AS (
       INSERT INTO trip_members (trip_id, user_id)
@@ -185,22 +181,13 @@ export async function joinTrip(
       RETURNING trip_id, user_id
     ),
     ${reattachRecordCtes(userId)}
-    SELECT j.trip_id, (SELECT id FROM gone_record) AS reattached_record_id,
-      bi.id AS item_id, bi.date::text AS item_date, bi.time::text AS item_time
-    FROM joined j
-    LEFT JOIN back_items bi ON true
-    LEFT JOIN item_src src ON src.id = bi.id
-    ORDER BY bi.date, src.old_position NULLS LAST, bi.time NULLS LAST, bi.id`);
+    SELECT j.trip_id, (SELECT id FROM gone_record) AS reattached_record_id
+    FROM joined j`);
   const first = result.rows[0];
   if (!first) return null;
   return {
     tripId: first.trip_id,
     reattachedRecordId: first.reattached_record_id ?? null,
-    movedItems: result.rows.flatMap((row) =>
-      row.item_id !== null && row.item_date !== null
-        ? [{ id: row.item_id, date: row.item_date, time: row.item_time }]
-        : [],
-    ),
   };
 }
 

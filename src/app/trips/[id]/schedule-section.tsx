@@ -1,7 +1,7 @@
 import { sectionTitleClass } from "@/app/ui/styles";
 import { listPlaces } from "@/db/queries/places";
 import {
-  listScheduleForUserNames,
+  listScheduleItemPeople,
   listScheduleItems,
 } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
@@ -14,8 +14,8 @@ import {
   type DayRoute,
   daySignature,
   type RoutePlace,
-  routeItemsFor,
   routesByDate,
+  withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { directionsUrl, usesNaverMap } from "@/lib/leg-display";
@@ -26,10 +26,10 @@ import { type DayTravel, ScheduleDayItems } from "./schedule-day-items";
 import {
   AddScheduleItem,
   type DateOption,
+  type PersonOption,
+  type RowBone,
   type RowItem,
   ScheduleEditorProvider,
-  type Who,
-  type WhoPerson,
 } from "./schedule-editor";
 import { ShownWhen } from "./selected-day";
 
@@ -73,37 +73,43 @@ export async function ScheduleSection({
   trip: Trip;
   today: string;
 }) {
-  const [items, placeRows, baseRows, budget, tripPeople, forUserNames] =
+  const [items, placeRows, baseRows, budget, tripPeople, itemPeople] =
     await Promise.all([
       listScheduleItems(userId, trip.id),
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
       loadBudget(userId, trip),
       listTripPeople(userId, trip.id),
-      listScheduleForUserNames(userId, trip.id),
+      listScheduleItemPeople(userId, trip.id),
     ]);
-  // 일정 양식 "누구"의 사람(#90 §5.6): 보는 사람("나") 먼저, 그다음 여행 사람 순서(주인 먼저).
-  const people: WhoPerson[] = [
-    { userId, label: "나" },
-    ...(tripPeople ?? [])
-      .filter((person) => person.userId !== userId)
-      .map((person) => ({ userId: person.userId, label: person.name })),
-  ];
-  const currentIds = new Set(people.map((person) => person.userId));
-  // 일정의 "누구" → 이름표. 지금 여행 사람이 아니면 나간 사람이다(§5.4).
-  function whoOf(forUserId: string | null): Who {
-    if (forUserId === null) return { kind: "all" };
-    if (forUserId === userId) return { kind: "me" };
-    if (currentIds.has(forUserId)) {
-      const label =
-        people.find((person) => person.userId === forUserId)?.label ?? "";
-      return { kind: "other", userId: forUserId, label };
-    }
-    const name = forUserNames.get(forUserId);
+  // 여행 사람 이름(이메일 없이 이름만, #15). 잔뼈 "같이 갈 사람" 칸은 나를 뺀 여행 사람 순서(주인 먼저).
+  const nameOf = new Map(
+    (tripPeople ?? []).map((person) => [person.userId, person.name]),
+  );
+  const companions: PersonOption[] = (tripPeople ?? [])
+    .filter((person) => person.userId !== userId)
+    .map((person) => ({ userId: person.userId, label: person.name }));
+  // 잔뼈마다 더해진 사람(#104 §5.4). listScheduleItemPeople 은 내가 볼 수 있는 잔뼈의 행만 돌려준다.
+  const peopleOf = new Map<string, string[]>();
+  for (const row of itemPeople) {
+    const list = peopleOf.get(row.itemId) ?? [];
+    list.push(row.userId);
+    peopleOf.set(row.itemId, list);
+  }
+  // 잔뼈 줄의 주인·사람 이름표(§5.10). 남의 잔뼈는 나가면 기록으로 옮겨지므로 주인은 지금 여행 사람이다.
+  // 이름을 모르면(그 사이 나감) 사람은 빼고, 주인은 "나간 사람"으로 보인다.
+  function boneOf(item: ScheduleItem): RowBone | null {
+    if (item.forUserId === null) return null;
+    const people = (peopleOf.get(item.id) ?? []).flatMap((id) => {
+      const label = nameOf.get(id);
+      return label === undefined ? [] : [{ userId: id, label }];
+    });
+    const mine = item.forUserId === userId;
     return {
-      kind: "other",
-      userId: forUserId,
-      label: name ? `${name} (나감)` : "나간 사람",
+      ownerId: item.forUserId,
+      ownerLabel: mine ? "나" : (nameOf.get(item.forUserId) ?? "나간 사람"),
+      people,
+      mine,
     };
   }
   // 일정 양식의 장소 고르기(숙소 먼저)와 이어진 장소의 링크에 쓴다.
@@ -129,15 +135,19 @@ export async function ScheduleSection({
       },
     ]),
   );
-  const placeLabels = Object.fromEntries(placeRows.map((p) => [p.id, p.label]));
+  // 잔뼈의 장소는 item:<id> 열쇠의 정류장으로 더한다(§5.7). 지도 칸·loadDayRoute 와 같은 서명이 나와야 한다.
+  const { rows: routeRows, places: bonePlaces } = withBonePlaces(items);
+  for (const place of bonePlaces) routePlaces.set(place.id, place);
+  const placeLabels = Object.fromEntries(
+    [...routePlaces.values()].map((p) => [p.id, p.label]),
+  );
   const routes = routesByDate(
     days.map(({ day }) => day.date),
-    items,
+    routeRows,
     baseRows,
     { startDate: trip.startDate, endDate: trip.endDate },
     routePlaces,
     distanceMeters,
-    userId,
   );
   const dayOptions: DateOption[] = days.map(({ day }) => ({
     value: day.date,
@@ -158,9 +168,10 @@ export async function ScheduleSection({
       title: item.title,
       place: item.place,
       placeId: item.placeId,
+      placeGoogleId: item.forUserId === null ? null : item.placeGoogleId,
       memo: item.memo,
       done: item.done,
-      who: whoOf(item.forUserId),
+      bone: boneOf(item),
       money: {
         shared: moneyOf(budget?.bySchedule.get(item.id)?.shared ?? null),
         mine: moneyOf(budget?.bySchedule.get(item.id)?.mine ?? null),
@@ -176,8 +187,7 @@ export async function ScheduleSection({
       <ScheduleEditorProvider
         places={placeOptions}
         browserKey={browserKey}
-        viewerId={userId}
-        people={people}
+        companions={companions}
         naverMap={usesNaverMap(trip.countryCode)}
         record={trip.detachedAt !== null}
         budget={
@@ -222,8 +232,8 @@ export async function ScheduleSection({
                 items={dayItems.map(rowItem)}
                 dateOptions={dayOptions}
                 travel={
-                  // 일정 없이 숙소만 옮기는 날(A → B, #91)이나 남의 일정뿐인 날은 이동 줄을 그릴 자리가 없으니 묻지 않는다(지도 탭에는 보인다).
-                  routeItemsFor(dayItems, userId).length > 0
+                  // 일정 없이 숙소만 옮기는 날(A → B, #91)은 이동 줄을 그릴 자리가 없으니 묻지 않는다(지도 탭에는 보인다).
+                  dayItems.length > 0
                     ? dayTravel(day.date, routes.get(day.date), placeLabels)
                     : null
                 }

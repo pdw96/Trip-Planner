@@ -26,6 +26,7 @@ import type {
   ScheduleFields,
   ScheduleFormState,
 } from "@/lib/schedule-input";
+import { PEOPLE_INVALID } from "../messages";
 import { SideSwitch } from "./budget-forms";
 import { PrivateBadge } from "./budget-meter";
 import { GooglePlaceSearch } from "./google-place-search";
@@ -44,8 +45,11 @@ export type DateOption = {
   dayNumber: number | null;
 };
 
-// "누구" 선택지(#90). value "" = 모두.
+// "누구의 일정" 선택지(#104). value "all" = 모두의 일정, "mine" = 내 일정.
 export type WhoOption = { value: string; label: string };
+
+// 잔뼈 "같이 갈 사람" 칸의 사람(이름만, #104).
+export type PersonOption = { userId: string; label: string };
 
 type ScheduleItemFormProps = {
   action: (
@@ -66,17 +70,26 @@ type ScheduleItemFormProps = {
   deleting?: boolean;
   // 예산 금액 칸(#14). undefined = 보이지 않음, null = 예산 설정 없음(안내 한 줄).
   budget?: BudgetCurrencies | null;
-  // 금액 칸을 그릴 쪽(#89, visibleSides). 둘이면 [모임] [내 돈] 전환. 기본은 모임만.
+  // 금액 칸을 그릴 쪽(#89, itemSides). 둘이면 [모임] [내 돈] 전환. 기본은 모임만.
   sides?: Side[];
+  // "누구의 일정" 값마다 그릴 쪽(넣기 양식, #104: 내 일정은 내 돈만). 있으면 sides 대신 쓴다.
+  sidesForWho?: (who: string) => Side[];
   // 처음 보일 쪽(방식의 기본 쪽). sides 에 없으면 첫 쪽.
   initialSide?: Side;
-  // "누구" 값마다 처음 보일 쪽(#90: 둘 다 여행의 나만 일정은 내 돈). 금액을 아직 건드리지 않았으면 "누구"를 바꿀 때 따른다.
-  sideFor?: (forUserId: string) => Side;
-  // "누구" 선택지(#90, 첫 값 "" = 모두). 없으면 칸을 그리지 않는다: forUserId 를 보내지 않으므로
-  // 추가는 모두로, 고치기는 지금 값 그대로 저장된다.
+  // "누구" 값마다 처음 보일 쪽(#90: 둘 다 여행의 내 일정은 내 돈). 금액을 아직 건드리지 않았으면 "누구"를 바꿀 때 따른다.
+  sideFor?: (who: string) => Side;
+  // "누구" 선택지(#104: "all" = 모두의 일정, "mine" = 내 일정). 넣기 양식에만 쓴다. 없으면 칸을 그리지 않는다:
+  // who 를 보내지 않으므로 모두의 일정으로 저장된다. 고치기는 서버가 who 를 보지 않는다.
   whoOptions?: WhoOption[];
-  // "누구" 칸 없이 늘 이 값으로 보낸다(떼어 낸 기록 #103: 새 일정·고친 일정은 언제나 나만). whoOptions 와 함께 쓰지 않는다.
-  fixedForUserId?: string;
+  // "누구" 칸 없이 늘 이 값으로 보낸다(떼어 낸 기록 #103: 새 일정은 언제나 내 일정 "mine"). whoOptions 와 함께 쓰지 않는다.
+  fixedWho?: string;
+  // 잔뼈 고치기(#104). 장소 안내 문구와 "같이 갈 사람" 칸에 쓴다(서버는 지금 일정으로 정한다).
+  bone?: boolean;
+  // 잔뼈 "같이 갈 사람" 칸의 여행 사람(나 빼고). 잔뼈일 때(내 일정을 고름, 잔뼈 고치기, 기록의 새 일정)만,
+  // 사람이 있을 때만 칸을 그린다. 칸을 그리면 peopleShown=1 을 함께 보낸다(서버는 그 표시가 있을 때만 사람을 바꾼다).
+  companions?: PersonOption[];
+  // 처음 체크된 사람(잔뼈 고치기).
+  initialPeople?: string[];
   // 고치기 양식의 실제 지출 칸(완료와 상관없이, #89 §5.6). 쪽마다 처음부터 펼칠지(실제가 있으면)와 환율 출처.
   // undefined = 실제 칸 없음(추가 양식).
   actual?: Record<Side, { open: boolean; rateSource: RateSource | null }>;
@@ -156,10 +169,14 @@ function ScheduleItemFields({
   deleting = false,
   budget,
   sides,
+  sidesForWho,
   initialSide,
   sideFor,
   whoOptions,
-  fixedForUserId,
+  fixedWho,
+  bone = false,
+  companions,
+  initialPeople,
   actual,
   notice,
   onSaved,
@@ -191,16 +208,49 @@ function ScheduleItemFields({
 
   const busy = pending || deleting;
 
+  // "누구의 일정"(넣기). 고른 값에 따라 금액 칸의 쪽·장소 안내·"같이 갈 사람" 칸이 바뀐다.
+  const [who, setWho] = useState<string>(() =>
+    whoOptions
+      ? whoOptions.some((option) => option.value === initialValues.who)
+        ? initialValues.who
+        : (whoOptions[0]?.value ?? "")
+      : (fixedWho ?? ""),
+  );
+  const isBone = whoOptions ? who === "mine" : bone || fixedWho === "mine";
+  // 체크한 "같이 갈 사람". 결과마다 다시 그리는 칸(key) 밖에 두어 검증 오류로 돌아와도 고른 사람이 남게 한다.
+  const [people, setPeople] = useState<string[]>(() => initialPeople ?? []);
+  const showPeople =
+    isBone && companions !== undefined && companions.length > 0;
+  // 사람 칸이 보이면 사람 오류는 그 칸 아래에 보인다.
+  const peopleError =
+    showPeople && state.formError === PEOPLE_INVALID ? state.formError : null;
+
   // 금액 칸의 쪽 상태(#89). 결과마다 다시 그리는 금액 칸(key) 밖에 두어, 검증 오류로 돌아와도 고른 쪽·펼침·
   // 고친 쪽 표시가 남게 한다. 쪽 목록은 양식을 연 때로 고정한다(고치는 사이 칸이 사라지지 않게).
-  const [moneySides] = useState<Side[]>(() =>
-    sides && sides.length > 0 ? sides : ["shared"],
-  );
-  const [activeSide, setActiveSide] = useState<Side>(() =>
+  // 넣기 양식은 "누구의 일정"마다 쪽이 다르므로(내 일정은 내 돈만) 모든 선택지의 쪽을 그려 두고 지금 쪽만 보인다
+  // (선택을 바꿔도 적던 값이 남는다).
+  const [allSides] = useState<Side[]>(() => {
+    if (sidesForWho && whoOptions) {
+      const union = new Set(
+        whoOptions.flatMap((option) => sidesForWho(option.value)),
+      );
+      return (["shared", "mine"] as const).filter((side) => union.has(side));
+    }
+    return sides && sides.length > 0 ? sides : ["shared"];
+  });
+  const shownSides =
+    sidesForWho && whoOptions
+      ? allSides.filter((side) => sidesForWho(who).includes(side))
+      : allSides;
+  const moneySides = shownSides.length > 0 ? shownSides : allSides;
+  const [chosenSide, setActiveSide] = useState<Side>(() =>
     initialSide && moneySides.includes(initialSide)
       ? initialSide
       : moneySides[0],
   );
+  const activeSide = moneySides.includes(chosenSide)
+    ? chosenSide
+    : moneySides[0];
   // 이 양식에서 고친 쪽. hidden "sides" 에는 이 쪽들만 보낸다: 서버는 저장할 때 DB 와 비교하므로
   // 건드리지 않은 쪽의 처음 값을 보내면 그 사이 다른 사람이 고친 금액을 덮을 수 있다.
   const [dirty, setDirty] = useState<Record<Side, boolean>>({
@@ -232,10 +282,10 @@ function ScheduleItemFields({
   }
   // 쪽 전환을 직접 누르면 "누구"를 바꿔도 쪽을 따라 바꾸지 않는다.
   const sideChosen = useRef(false);
-  function onWhoChange(forUserId: string) {
+  function onWhoChange(next: string) {
+    setWho(next);
     if (!sideFor || sideChosen.current || dirty.shared || dirty.mine) return;
-    const preferred = sideFor(forUserId);
-    if (moneySides.includes(preferred)) setActiveSide(preferred);
+    setActiveSide(sideFor(next));
   }
   const markDirty = (side: Side) =>
     setDirty((current) =>
@@ -253,7 +303,7 @@ function ScheduleItemFields({
           {notice}
         </output>
       )}
-      {state.formError && (
+      {state.formError && !peopleError && (
         <p
           role="alert"
           className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
@@ -314,6 +364,16 @@ function ScheduleItemFields({
           />
         )}
       </Field>
+      {whoOptions && (
+        <WhoField
+          key={`who-${resultKey(state)}`}
+          idPrefix={idPrefix}
+          options={whoOptions}
+          value={who}
+          error={errors.who}
+          onChange={onWhoChange}
+        />
+      )}
       <PlaceField
         key={resultKey(state)}
         idPrefix={idPrefix}
@@ -321,23 +381,24 @@ function ScheduleItemFields({
         searchEnabled={searchEnabled}
         values={values}
         error={errors.place}
+        bone={isBone}
       />
-      {whoOptions && (
-        <WhoField
-          key={`who-${resultKey(state)}`}
+      {showPeople && companions && (
+        <PeopleField
+          key={`people-${resultKey(state)}`}
           idPrefix={idPrefix}
-          options={whoOptions}
-          value={values.forUserId}
-          error={errors.forUserId}
-          onChange={onWhoChange}
+          companions={companions}
+          checked={people}
+          error={peopleError}
+          onChange={setPeople}
         />
       )}
-      {!whoOptions && fixedForUserId !== undefined && (
-        <input type="hidden" name="forUserId" value={fixedForUserId} />
+      {!whoOptions && fixedWho !== undefined && (
+        <input type="hidden" name="who" value={fixedWho} />
       )}
-      {!whoOptions && errors.forUserId && (
+      {!whoOptions && errors.who && (
         <p role="alert" className={errorTextClass}>
-          {errors.forUserId}
+          {errors.who}
         </p>
       )}
       {budget === null && (
@@ -364,7 +425,7 @@ function ScheduleItemFields({
               }}
             />
           )}
-          {moneySides.map((side) => (
+          {allSides.map((side) => (
             <SideMoneyFields
               key={side}
               side={side}
@@ -435,13 +496,14 @@ function ScheduleItemFields({
   );
 }
 
-// 떼어 낸 기록(#103)의 모두 일정 사본에서 내 돈만 적는 양식. 일정 칸(날짜·시각·제목·장소·누구·메모)은 없고
+// 떼어 낸 기록(#103)의 모두 일정 사본과 남이 더해 준 잔뼈(#104)에서 내 돈만 적는 양식. 일정 칸(날짜·시각·제목·장소·누구·메모)은 없고
 // 모임 금액은 글자로만 보인다(사본은 보기만). 내 돈 예상·실제를 넣고 고치고, 비워 저장하면 지운다.
 // ScheduleItemForm 의 내 돈 쪽과 같은 규칙: 고쳤을 때만 sides="mine" 을, 실제 칸을 고쳤을 때만 mineActualShown 을 보낸다.
 export function ScheduleMoneyForm({
   action,
   initialValues,
   name,
+  note,
   sharedLines,
   budget,
   actual,
@@ -454,6 +516,8 @@ export function ScheduleMoneyForm({
   initialValues: ScheduleFields;
   // 일정 이름(제목, 없으면 장소).
   name: string;
+  // 왜 내 돈만 적는지 한 줄(기록의 모두 일정 사본, 남이 더해 준 잔뼈).
+  note: string;
   // 모임 금액 글자(예 "예상 ₩10,000"). 없으면 빈 배열.
   sharedLines: string[];
   budget: BudgetCurrencies;
@@ -490,9 +554,7 @@ export function ScheduleMoneyForm({
     >
       <div className="flex flex-col gap-1">
         <p className="font-medium break-words">{name}</p>
-        <p className="text-sm text-sub">
-          함께 쓰던 일정이라 내 돈만 적을 수 있어요.
-        </p>
+        <p className="text-sm text-sub">{note}</p>
         {sharedLines.length > 0 && (
           <p className="text-sm text-sub">모임 {sharedLines.join(" · ")}</p>
         )}
@@ -648,8 +710,9 @@ function SideMoneyFields({
   );
 }
 
-// "누구" 칸(#90 §5.6): 라디오 모양 단추 줄, 많으면 줄바꿈. 제어하지 않는다(defaultChecked):
-// React 19 는 제출마다 form.reset() 을 하므로 결과마다 key 로 다시 만들어 돌려받은 값으로 맞춘다(장소 칸과 같은 방식).
+// "누구의 일정" 칸(#104 §5.10): 라디오 모양 단추 줄. 제어하지 않는다(defaultChecked):
+// React 19 는 제출마다 form.reset() 을 하므로 결과마다 key 로 다시 만들어 고른 값으로 맞춘다(장소 칸과 같은 방식).
+// 내 일정을 고르면 누가 보는지 안내를 한 줄 보인다.
 function WhoField({
   idPrefix,
   options,
@@ -661,19 +724,21 @@ function WhoField({
   options: WhoOption[];
   value: string;
   error: string | undefined;
-  onChange: (forUserId: string) => void;
+  onChange: (who: string) => void;
 }) {
-  const errorId = `${idPrefix}-forUserId-error`;
-  // 값이 보기에 없으면(나간 사람 등) 맨 앞 "모두"를 골라 보이고 보낸다.
+  const errorId = `${idPrefix}-who-error`;
+  const hintId = `${idPrefix}-who-hint`;
+  // 값이 보기에 없으면(빈 값 등) 맨 앞 "모두의 일정"을 골라 보이고 보낸다.
   const checkedValue = options.some((option) => option.value === value)
     ? value
     : (options[0]?.value ?? "");
+  const describedBy =
+    [checkedValue === "mine" ? hintId : null, error ? errorId : null]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
-    <fieldset
-      className="flex flex-col gap-1.5"
-      aria-describedby={error ? errorId : undefined}
-    >
-      <legend className="mb-1.5 text-sm font-medium">누구</legend>
+    <fieldset className="flex flex-col gap-1.5" aria-describedby={describedBy}>
+      <legend className="mb-1.5 text-sm font-medium">누구의 일정</legend>
       <div className="flex flex-wrap gap-1.5">
         {options.map((option) => (
           <label
@@ -682,13 +747,78 @@ function WhoField({
           >
             <input
               type="radio"
-              name="forUserId"
+              name="who"
               value={option.value}
               defaultChecked={option.value === checkedValue}
               onChange={() => onChange(option.value)}
               className="sr-only"
             />
             {option.label}
+          </label>
+        ))}
+      </div>
+      {checkedValue === "mine" && (
+        <p id={hintId} className="text-sm text-sub">
+          내 일정은 나와 같이 갈 사람에게만 보여요.
+        </p>
+      )}
+      {error && (
+        <p id={errorId} role="alert" className={errorTextClass}>
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+// 잔뼈 "같이 갈 사람" 칸(#104 §5.4): 여행 사람(나 빼고) 체크. 고른 사람은 그 일정을 보고 자기 내 돈을 적는다.
+// 체크칸은 아무도 고르지 않으면 값을 보내지 않으므로 칸을 그렸다는 표시(peopleShown=1)를 함께 보낸다.
+// 제어하지 않는다(defaultChecked): 결과마다 key 로 다시 만들어 부르는 쪽이 들고 있는 체크(checked)로 맞춘다.
+function PeopleField({
+  idPrefix,
+  companions,
+  checked,
+  error,
+  onChange,
+}: {
+  idPrefix: string;
+  companions: PersonOption[];
+  checked: string[];
+  error: string | null;
+  onChange: (people: string[]) => void;
+}) {
+  const errorId = `${idPrefix}-people-error`;
+  return (
+    <fieldset
+      className="flex flex-col gap-1.5"
+      aria-describedby={error ? errorId : undefined}
+      aria-invalid={error ? true : undefined}
+      onChange={(event) => {
+        onChange(
+          [
+            ...event.currentTarget.querySelectorAll<HTMLInputElement>(
+              'input[name="people"]:checked',
+            ),
+          ].map((input) => input.value),
+        );
+      }}
+    >
+      <legend className="mb-1.5 text-sm font-medium">같이 갈 사람</legend>
+      <input type="hidden" name="peopleShown" value="1" />
+      <div className="flex flex-wrap gap-1.5">
+        {companions.map((person) => (
+          <label
+            key={person.userId}
+            className="inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-field-line bg-field px-3 text-[13px] font-semibold text-sub transition-colors has-checked:border-foreground has-checked:bg-foreground has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
+          >
+            <input
+              type="checkbox"
+              name="people"
+              value={person.userId}
+              defaultChecked={checked.includes(person.userId)}
+              className="sr-only"
+            />
+            <span className="truncate">{person.label}</span>
           </label>
         ))}
       </div>
@@ -717,7 +847,7 @@ function resultKey(state: object): number {
 // 장소 칸(§5.4, #35): Google 검색(브라우저 키가 있을 때) + 이 여행의 장소 중 고르기(장소가 있을 때, 맨 위 "직접 적기")
 // + 직접 적기일 때만 보이는 글자 칸. Google 후보를 고르면 고르기·글자 칸 대신 고른 장소를 보이고 숨은 값으로 보낸다.
 // 고른 Google 장소가 이미 이 여행의 장소면 placeId 로 보낸다(서버도 같은 경우를 다시 확인한다).
-// 저장할 때만 '가 볼 곳'에 들어간다. 고르기만 하고 닫으면 아무것도 생기지 않는다.
+// 저장할 때만 '가 볼 곳'에 들어간다(잔뼈는 넣지 않고 그 일정에만 적는다, #104). 고르기만 하고 닫으면 아무것도 생기지 않는다.
 // 장소를 고르면 서버가 그 장소의 이름표를 place 글자로 저장하므로 글자 칸은 보내지 않는다.
 // select 는 제어하지 않는다(defaultValue). 제어하면 form.reset() 뒤 화면은 "직접 적기"로 돌아가는데
 // React 상태는 고른 장소로 남아 글자 칸이 숨은 채 placeId="" 가 제출된다. onChange 는 글자 칸 보이기만 바꾼다.
@@ -729,12 +859,15 @@ function PlaceField({
   searchEnabled,
   values,
   error,
+  bone,
 }: {
   idPrefix: string;
   places: PlaceOption[];
   searchEnabled: boolean;
   values: ScheduleFields;
   error: string | undefined;
+  // 잔뼈(#104 §5.7): 고른 장소는 '가 볼 곳'에 넣지 않고 이 일정에만 적는다.
+  bone: boolean;
 }) {
   // 검증 오류로 돌아오면 고른 Google 장소를 그대로 보인다.
   const [picked, setPicked] = useState<PickedPlace | null>(
@@ -783,7 +916,12 @@ function PlaceField({
           <p className="min-w-0 flex-1 break-words">
             📍 {picked.label}{" "}
             <span className="text-sm text-sub">
-              · {existingId ? "가 볼 곳에 있는 장소" : "가 볼 곳에 새로 넣어요"}
+              ·{" "}
+              {bone
+                ? "이 일정에만 적어요"
+                : existingId
+                  ? "가 볼 곳에 있는 장소"
+                  : "가 볼 곳에 새로 넣어요"}
             </span>
           </p>
           <button

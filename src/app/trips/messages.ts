@@ -13,6 +13,13 @@ export const REGION_INVALID = "지역을 다시 골라 주세요.";
 export const PLACE_SEARCH_UNAVAILABLE =
   "지금은 장소를 검색할 수 없어요. 직접 적거나 잠시 뒤 다시 해 주세요.";
 
+// --- 잔뼈(내 일정)의 같이 갈 사람 (#104) ---
+
+export const PEOPLE_INVALID = "같이 갈 사람을 다시 골라 주세요.";
+
+export const PEOPLE_SAVE_FAILED =
+  "일정은 저장했지만 같이 갈 사람은 저장하지 못했어요. 다시 저장해 주세요.";
+
 export const ORDER_SAVE_FAILED = "순서를 저장하지 못했어요. 다시 해 주세요.";
 
 export const ORDER_TIME_RULE = "시각 순서대로만 옮길 수 있어요";

@@ -273,10 +273,19 @@ export const scheduleItems = pgTable(
     // 그날 안의 순서(작을수록 위). 비어 있으면 그날은 아직 순서를 저장한 적이 없어 시각 순 정렬을 쓴다(#41).
     // 순서에 영향을 주는 쓰기는 그날 전체를 0, 1, 2, … 로 다시 쓴다.
     position: integer("position"),
-    // 이 일정이 누구의 것인지(#90). null = 모두, 값 = 그 사람만(내 동선에 들어간다).
-    // 그 사람이 여행을 나가도 행은 남는다. 계정이 지워질 때만 함께 지운다.
+    // 잔뼈(개인 일정)의 주인 = 만든 사람(#104 재설계 §5.1). null = 척추(모두의 일정).
+    // 잔뼈는 주인과 schedule_item_people 에 더해진 사람에게만 보인다. 주인이 나가면 기록으로 따라가고,
+    // 계정이 지워지면 함께 지운다.
     forUserId: text("for_user_id").references(() => user.id, {
       onDelete: "cascade",
+    }),
+    // 잔뼈의 장소(§5.7). 잔뼈는 모두의 places 를 잇지 않고(place_id 없음) 값을 여기에 둔다. 이름표는 place 칸.
+    // Google 값 저장 규칙은 places 와 같다(Place ID 무기한, 좌표 30일 = place_coords_fetched_at 기준).
+    placeGoogleId: text("place_google_id"),
+    placeLat: doublePrecision("place_lat"),
+    placeLng: doublePrecision("place_lng"),
+    placeCoordsFetchedAt: timestamp("place_coords_fetched_at", {
+      withTimezone: true,
     }),
     // 기록 안 모두 일정 사본의 원래 일정 id(#103). 다시 붙일 때 내 돈을 원래 일정에 잇는 데만 쓴다.
     copiedFromId: uuid("copied_from_id"),
@@ -292,6 +301,30 @@ export const scheduleItems = pgTable(
 );
 
 export type ScheduleItem = typeof scheduleItems.$inferSelect;
+
+// --- 잔뼈에 더해진 사람 (#104 재설계 §5.1) ---
+// 잔뼈 주인이 더한 사람. 주인 본인은 넣지 않는다. 일정이나 사람이 지워지면 행도 함께 지운다.
+
+export const scheduleItemPeople = pgTable(
+  "schedule_item_people",
+  {
+    scheduleItemId: uuid("schedule_item_id")
+      .notNull()
+      .references(() => scheduleItems.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scheduleItemId, t.userId] }),
+    index("schedule_item_people_user_id_idx").on(t.userId),
+  ],
+);
+
+export type ScheduleItemPerson = typeof scheduleItemPeople.$inferSelect;
 
 // --- 기준 숙소 ---
 // 여행의 날짜별 기준점(숙소 장소). 장소가 지워지면 행도 함께 지운다.

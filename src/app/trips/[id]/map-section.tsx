@@ -4,10 +4,10 @@ import {
   setPlaceCoords,
   setPlaceRegion,
 } from "@/db/queries/places";
-import { listScheduleItems } from "@/db/queries/schedule-items";
+import { listScheduleItems, setBoneCoords } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import type { TripRow as Trip } from "@/db/queries/trips";
-import type { Place } from "@/db/schema";
+import type { Place, ScheduleItem } from "@/db/schema";
 import { mapWithLimit } from "@/lib/concurrency";
 import {
   baseForDate,
@@ -15,13 +15,13 @@ import {
   daySignature,
   needsCoordsRefresh,
   type RoutePlace,
-  routeItemsFor,
   routesByDate,
+  withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { usesNaverMap } from "@/lib/leg-display";
-import { needsRegionCheck } from "@/lib/region-ids";
+import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
 import { placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
@@ -38,12 +38,16 @@ export async function MapSection({
   userId: string;
   trip: Trip;
 }) {
-  const [placeRows, baseRows, itemRows] = await Promise.all([
+  const [placeRows, baseRows, listedItems] = await Promise.all([
     listPlaces(userId, trip.id),
     listTripBases(userId, trip.id),
     listScheduleItems(userId, trip.id),
   ]);
-  const placesNow = await refreshStaleCoords(userId, placeRows);
+  // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7).
+  const [placesNow, itemRows] = await Promise.all([
+    refreshStaleCoords(userId, placeRows),
+    refreshStaleBoneCoords(userId, listedItems),
+  ]);
   // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
   const now = new Date();
   const missing = placesNow.filter((p) => needsRegionCheck(p, now));
@@ -89,20 +93,22 @@ export async function MapSection({
     ]),
   );
 
+  // 잔뼈의 장소는 item:<id> 열쇠의 정류장으로 더한다. "가 볼 곳"·[전체] 핀(places)에는 넣지 않는다(§5.7).
+  const { rows: routeRows, places: bonePlaces } = withBonePlaces(itemRows);
+  for (const place of bonePlaces) routePlaces.set(place.id, place);
   const tripRange = { startDate: trip.startDate, endDate: trip.endDate };
-  // 동선 순서는 #12 정렬(listScheduleItems 순서) 그대로. day-route-loader·일정 칸과 같은 함수다.
+  // 동선 순서는 척추 순서 + 잔뼈는 시각으로 건 순서(hangBones). day-route-loader·일정 칸과 같은 함수다.
   const routes = routesByDate(
     days.map((d) => d.date),
-    itemRows,
+    routeRows,
     baseRows,
     tripRange,
     routePlaces,
     distanceMeters,
-    userId,
   );
   const panelDays: PanelDay[] = days.map((day) => {
-    // 내 동선에 드는 일정만(#90). [전체] 탭의 scheduleDays 는 모든 일정 그대로.
-    const dayItems = routeItemsFor(itemRows, userId).filter(
+    // 그날 장소가 이어진 일정(내가 볼 수 있는 것뿐, 잔뼈 장소 포함).
+    const dayItems = routeRows.filter(
       (item) => item.date === day.date && item.placeId !== null,
     );
     // 저장된 시작·끝 숙소(#91). 장소 목록에서 사라진 id 는 없음으로 본다.
@@ -134,6 +140,11 @@ export async function MapSection({
         placeId: s.place.id,
         number: s.number,
       })),
+      // 그날 동선에 든 잔뼈 장소(좌표가 있어 정류장이 된 것만). 그날 보기에서만 핀·구간에 더한다.
+      bonePlaces: bonePanelPlaces(
+        route.stops.map((s) => s.place),
+        day.dayNumber,
+      ),
       unlocatedCount: dayItems.filter((item) => {
         const place = routePlaces.get(item.placeId as string);
         return !place || place.lat === null || place.lng === null;
@@ -185,6 +196,25 @@ export async function MapSection({
   );
 }
 
+const BONE_PREFIX = "item:";
+
+function bonePanelPlaces(stops: RoutePlace[], dayNumber: number): PanelPlace[] {
+  return stops
+    .filter((p) => p.id.startsWith(BONE_PREFIX))
+    .map((p) => ({
+      id: p.id,
+      label: p.label,
+      category: "etc",
+      memo: null,
+      googlePlaceId: p.googlePlaceId,
+      lat: p.lat,
+      lng: p.lng,
+      scheduleDays: [dayNumber],
+      regionLabel: "",
+      region: EMPTY_REGION_IDS,
+    }));
+}
+
 // coords_fetched_at 이 30일 지난 장소만 Google 에서 좌표를 다시 받아 덮어쓴다(병렬). 화면은 갱신된 값으로 그린다.
 // 실패하면 어느 경우든 30일 지난 좌표는 지운다(§3.2). 받은 시각은 경우에 따라 다르게 둔다:
 // - 장소가 Google 에서 사라짐(notFound): 지금 시각으로 둔다. 다시 물어도 같으므로 30일 동안 묻지 않는다.
@@ -222,6 +252,53 @@ async function refreshStaleCoords(
     }),
   );
 }
+
+// 잔뼈 장소의 좌표도 같은 규칙으로 갱신한다(§5.7). 장소와 같은 Google 호출 하나씩(30일 지났거나 받은 적 없는 것만),
+// 실패 처리·받은 시각도 refreshStaleCoords 와 같다. 보이는 잔뼈에만 쓴다(setBoneCoords).
+async function refreshStaleBoneCoords(
+  userId: string,
+  rows: ScheduleItem[],
+): Promise<ScheduleItem[]> {
+  const now = new Date();
+  // 잔뼈 수에는 상한이 없어 한꺼번에 몰리지 않게 동시 호출 수를 묶는다(장소 쪽은 장소 수 상한 100 이 묶는다).
+  // 30일이 지난 좌표는 이번 방문에 모두 갱신하거나 비워야 해(약관) 방문당 개수는 자르지 않는다.
+  return mapWithLimit(rows, BONE_COORDS_CONCURRENCY, async (item) => {
+    if (item.forUserId === null || item.placeGoogleId === null) return item;
+    if (
+      item.placeCoordsFetchedAt !== null &&
+      !needsCoordsRefresh(item.placeCoordsFetchedAt, now)
+    ) {
+      return item;
+    }
+    const result = await fetchPlaceCoords(item.placeGoogleId);
+    const coords = result.ok ? { lat: result.lat, lng: result.lng } : null;
+    const fetchedAt =
+      result.ok || result.notFound
+        ? now
+        : new Date(now.getTime() - RETRY_AFTER_FAILURE_AGO_MS);
+    try {
+      await setBoneCoords(
+        userId,
+        item.tripId,
+        item.id,
+        item.placeGoogleId,
+        coords,
+        fetchedAt,
+      );
+    } catch {
+      console.error("[schedule-items] coords: 좌표 저장 실패");
+      return { ...item, placeLat: null, placeLng: null };
+    }
+    return {
+      ...item,
+      placeLat: coords?.lat ?? null,
+      placeLng: coords?.lng ?? null,
+      placeCoordsFetchedAt: fetchedAt,
+    };
+  });
+}
+
+const BONE_COORDS_CONCURRENCY = 10;
 
 function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
   const region = {

@@ -192,8 +192,20 @@ function PanelBody({
       ? { lat: overviewBase.lat, lng: overviewBase.lng }
       : null;
 
+  // 그날 보기에는 그날 동선의 잔뼈 장소도 더한다(§5.7). "가 볼 곳"·[전체]는 places 그대로.
+  const dayPlacesById = useMemo(
+    () =>
+      day && day.bonePlaces.length > 0
+        ? new Map([
+            ...placesById,
+            ...day.bonePlaces.map((p) => [p.id, p] as const),
+          ])
+        : placesById,
+    [day, placesById],
+  );
+
   const view = day
-    ? dayView(day, placesById, routeResult)
+    ? dayView(day, dayPlacesById, routeResult)
     : overviewView(places, overviewBase?.id ?? null, overviewBaseCoords);
   // 가 볼 곳 목록은 [전체]에서만 보이므로(§5.4.1) 늘 [전체] 보기의 핀을 찾는다.
   // 포커스는 FocusPin 이 그 핀으로 적용한다. 좌표가 없으면 강조만 한다.
@@ -282,7 +294,7 @@ function PanelBody({
             {(day.stops.length > 0 || day.legs.length > 0) && (
               <DayLegs
                 dayNumber={day.dayNumber}
-                rows={legRows(day, placesById, routeResult, naverMap)}
+                rows={legRows(day, dayPlacesById, routeResult, naverMap)}
                 notices={routeResult?.ok ? routeResult.notices : []}
               />
             )}

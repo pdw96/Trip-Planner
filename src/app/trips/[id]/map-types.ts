@@ -63,6 +63,8 @@ export type PanelDay = {
   // 그날 장소가 이어진 일정 중 좌표가 없어 동선에서 빠진 것의 수.
   unlocatedCount: number;
   legs: SkeletonLeg[];
+  // 그날 동선에 든 잔뼈 장소(§5.7). id 는 item:<일정 id>. 그날 보기에서만 핀·구간에 더하고 "가 볼 곳"·[전체]에는 넣지 않는다.
+  bonePlaces: PanelPlace[];
 };
 
 // 일정 양식의 장소 고르기에 쓰는 장소.

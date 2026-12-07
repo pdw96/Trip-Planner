@@ -1,5 +1,14 @@
 import "server-only";
-import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { cache } from "react";
 import { db } from "@/db";
 import { type Place, places, scheduleItems, trips } from "@/db/schema";
@@ -229,6 +238,8 @@ export async function updatePlace(
           ),
           eq(scheduleItems.tripId, tripId),
           inArray(scheduleItems.tripId, editableTripIds(userId)),
+          // 척추만(#104). 잔뼈는 장소를 잇지 않지만 배포 사이 옛 코드가 이은 잔뼈가 남을 수 있다.
+          isNull(scheduleItems.forUserId),
         ),
       )
       .returning({ id: scheduleItems.id }),
