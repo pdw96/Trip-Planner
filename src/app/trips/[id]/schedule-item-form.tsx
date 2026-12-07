@@ -496,7 +496,7 @@ export function ScheduleMoneyForm({
         <p className="text-sm text-sub">
           {record
             ? "함께 쓰던 일정이라 내 돈만 적을 수 있어요."
-            : "모두의 일정이라 내 돈만 적을 수 있어요."}
+            : "보기만이라 모두의 일정에는 내 돈만 적을 수 있어요."}
         </p>
         {sharedLines.length > 0 && (
           <p className="text-sm text-sub">모임 {sharedLines.join(" · ")}</p>

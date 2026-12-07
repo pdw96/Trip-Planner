@@ -7,7 +7,7 @@ import {
   type TripBudgetConfig,
 } from "@/db/queries/budget";
 import { listScheduleItems } from "@/db/queries/schedule-items";
-import type { TripRow as Trip } from "@/db/queries/trips";
+import type { TripRow as Trip, TripWithAccess } from "@/db/queries/trips";
 import { type BudgetLine, summarizeBudget, totalsByPeriod } from "@/lib/budget";
 import {
   personalTotalFor,
@@ -87,15 +87,16 @@ export async function loadBudget(
 
 export function toPanelBudget(
   loaded: LoadedBudget | null,
-  trip: Trip,
+  trip: TripWithAccess,
 ): PanelBudget {
   if (!loaded) return null;
   const { config, shared, mine } = loaded;
   const personal = personalTotalFor(config.myBudget, config.currency);
-  // 떼어 낸 기록(#103)에서는 내 몫만 쓰므로 방식과 관계없이 내 돈 카드를 늘 보인다.
+  // 떼어 낸 기록(#103)과 보기만(#104)은 내 몫만 쓰므로(canEdit false) 방식과 관계없이 내 돈 카드를 늘 보인다.
+  // 내 돈 행이 아직 없어도 이 카드에서 내 예산을 정한다.
   const sides = visibleSides(config.mode, {
     shared: shared.length > 0,
-    mine: mine.length > 0 || trip.detachedAt !== null,
+    mine: mine.length > 0 || !trip.canEdit,
   });
   const wallets: PanelWallet[] = sides.map((side) => {
     const lines = side === "shared" ? shared : mine;
