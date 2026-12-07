@@ -344,7 +344,7 @@ export function recordWithoutMembersSql(recordAlias: string): SQL {
 //               place_id·position NULL, 옛 모양 행의 이은 장소는 잔뼈 칸으로 복사). 잔뼈는 순서를 저장하지 않으므로 그날
 //               자리는 화면이 시각으로 척추 사이에 건다(hangBones, #104 §5.5). 따로 순서를 맞추는 단계가 없다.
 //  money_src    R 의 P 내 돈마다 T 에서 이을 일정: P 나만 일정에 붙은 것 → 그대로(일정과 함께 간다). 사본 일정에 붙은 것 →
-//               원래 일정(copied_from_id)이 아직 T 에 있고 T 에 그 일정·P 의 행이 없을 때만 원래 일정(budget_items_schedule_owner_idx
+//               원래 일정(copied_from_id)이 아직 T 에 있는 척추이고 T 에 그 일정·P 의 행이 없을 때만 원래 일정(budget_items_schedule_owner_idx
 //               를 깨지 않음), 아니면 일정 밖 지출(제목·날짜는 사본 일정에서, deleteScheduleItem 과 같은 제목 규칙). 일정 밖 → 그대로.
 //  back_money   그 행을 T 로.
 //  back_budget  P 의 내 예산을 T 로. T 에 (T, P) 행이 이미 있으면 옮기지 않는다(R 과 함께 지워진다).
@@ -390,8 +390,8 @@ export function reattachRecordCtes(userId: string): SQL {
         CASE
           WHEN b.schedule_item_id IS NULL THEN NULL
           WHEN ri.for_user_id = ${userId}::text THEN b.schedule_item_id
-          -- X 가 그 사이 다른 멤버의 나만 일정이 됐어도 잇는다(T 에서 남의 나만 일정에 내 돈을 붙이는 지금 동작과 같음).
-          WHEN x.id IS NOT NULL AND NOT EXISTS (
+          -- X 가 그 사이 남의 잔뼈가 됐으면(옛 코드·배포 사이) 잇지 않고 일정 밖으로 둔다(내가 못 보는 일정에 내 돈이 붙지 않게, §5.4).
+          WHEN x.id IS NOT NULL AND x.for_user_id IS NULL AND NOT EXISTS (
             SELECT 1 FROM budget_items tb
             WHERE tb.schedule_item_id = x.id AND tb.owner_user_id = ${userId}::text
           ) THEN x.id
