@@ -32,6 +32,7 @@
 - **롤백 금지선**(`.claude/rules/migrations.md`): 아래 배포보다 이전 배포로 Instant Rollback 하지 않고, 고친 코드를 새로 배포한다.
   - 마이그레이션 0008(#89, 머지 커밋 `7ff21c0`): 옛 코드가 `budget_items.owner_user_id` 를 몰라 남의 내 돈 지출이 모두에게 보인다.
   - DB 전환(#146): 2026-12-04 의 전환 배포(`dpl_DEMrtYB…`)보다 이전 배포는 Neon 을 가리키도록 빌드돼 있다. 그 배포로 되돌리지 않는다 — Neon 은 같은 날 통합 해제·삭제해 그 배포는 DB 에 붙지 못한다.
+  - 권한 나누기(#104, 머지 커밋 머지 뒤 채움): 옛 코드가 `trip_members.role` 을 몰라 보기만인 사람이 모두 고친다.
 - **Dependabot ignore**: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
 - **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다). 초대 비밀값이 잠깐 남는 곳(요청 로그, 로그인 중 Better Auth `verification` 행 — 10분 뒤 쓸 수 없고 매시간 정리(#194)가 지움, 옛 `/invite/<토큰>` 링크의 경로)은 공유 설계 §5.3 의 6 과 `/invite#<토큰>` 변경(#149) — #142 에 적을 때 지금 코드로 다시 본다.
 - **배포**:
