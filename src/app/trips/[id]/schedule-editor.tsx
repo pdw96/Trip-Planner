@@ -226,15 +226,8 @@ export function AddScheduleItem({
   tripId: string;
   date: string;
 }) {
-  const {
-    openKey,
-    setOpenKey,
-    places,
-    searchEnabled,
-    budget,
-    people,
-    record,
-  } = useOpen();
+  const { openKey, setOpenKey, places, searchEnabled, budget, people, record } =
+    useOpen();
   const key = `add:${date}`;
 
   if (openKey !== key) {
