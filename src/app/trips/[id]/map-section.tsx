@@ -260,36 +260,37 @@ async function refreshStaleBoneCoords(
   rows: ScheduleItem[],
 ): Promise<ScheduleItem[]> {
   const now = new Date();
-  return Promise.all(
-    rows.map(async (item) => {
-      if (item.forUserId === null || item.placeGoogleId === null) return item;
-      if (
-        item.placeCoordsFetchedAt !== null &&
-        !needsCoordsRefresh(item.placeCoordsFetchedAt, now)
-      ) {
-        return item;
-      }
-      const result = await fetchPlaceCoords(item.placeGoogleId);
-      const coords = result.ok ? { lat: result.lat, lng: result.lng } : null;
-      const fetchedAt =
-        result.ok || result.notFound
-          ? now
-          : new Date(now.getTime() - RETRY_AFTER_FAILURE_AGO_MS);
-      try {
-        await setBoneCoords(userId, item.tripId, item.id, coords, fetchedAt);
-      } catch {
-        console.error("[schedule-items] coords: 좌표 저장 실패");
-        return { ...item, placeLat: null, placeLng: null };
-      }
-      return {
-        ...item,
-        placeLat: coords?.lat ?? null,
-        placeLng: coords?.lng ?? null,
-        placeCoordsFetchedAt: fetchedAt,
-      };
-    }),
-  );
+  // 잔뼈 수에는 상한이 없어 한꺼번에 몰리지 않게 동시 3건까지만 부른다(장소 쪽은 장소 수 상한 100 이 묶는다).
+  return mapWithLimit(rows, BONE_COORDS_CONCURRENCY, async (item) => {
+    if (item.forUserId === null || item.placeGoogleId === null) return item;
+    if (
+      item.placeCoordsFetchedAt !== null &&
+      !needsCoordsRefresh(item.placeCoordsFetchedAt, now)
+    ) {
+      return item;
+    }
+    const result = await fetchPlaceCoords(item.placeGoogleId);
+    const coords = result.ok ? { lat: result.lat, lng: result.lng } : null;
+    const fetchedAt =
+      result.ok || result.notFound
+        ? now
+        : new Date(now.getTime() - RETRY_AFTER_FAILURE_AGO_MS);
+    try {
+      await setBoneCoords(userId, item.tripId, item.id, coords, fetchedAt);
+    } catch {
+      console.error("[schedule-items] coords: 좌표 저장 실패");
+      return { ...item, placeLat: null, placeLng: null };
+    }
+    return {
+      ...item,
+      placeLat: coords?.lat ?? null,
+      placeLng: coords?.lng ?? null,
+      placeCoordsFetchedAt: fetchedAt,
+    };
+  });
 }
+
+const BONE_COORDS_CONCURRENCY = 3;
 
 function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
   const region = {

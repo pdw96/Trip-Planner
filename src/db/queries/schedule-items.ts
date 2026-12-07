@@ -507,6 +507,8 @@ function moneyMoveSource(where: SQL): SQL {
 // - 다른 연결이 이 문 도중에 같은 일정에 내 돈 금액을 넣고 커밋하면(일정 행 KEY SHARE 잠금을 기다린 뒤) 그 행은
 //   moved 의 스냅숏에 없어 옮겨지지 않고 cascade 로 지워진다. 창은 이 문 하나 길이로 좁고, 받아들인다.
 // 이 동작은 마이그레이션 적용 뒤 실제 DB 에서 확인한다(구현 계획 Task 9 Step 4). 어긋나면 moved 를 먼저 따로 실행한다.
+// 잔뼈(s.owner 있음)는 모임 행도 옮긴다: 잔뼈에는 모임 돈이 없어야 하지만, 마이그레이션 적용과 새 배포 READY 사이
+// 옛 코드가 붙인 모임 행이 둘째 마이그레이션 전까지 남을 수 있다(#104 §6). cascade 로 지우면 모임 돈이 되돌릴 수 없게 사라진다.
 // 고칠 수 있는 일정만 지운다(s 에 editableItem. 기록 여행(#103)의 척추 사본이나 남의 잔뼈면 s 가 비어 아무것도 안 바뀜).
 export async function deleteScheduleItem(
   userId: string,
@@ -520,7 +522,8 @@ export async function deleteScheduleItem(
       UPDATE budget_items
       SET schedule_item_id = NULL, title = s.title, date = s.date, updated_at = now()
       FROM s
-      WHERE budget_items.schedule_item_id = s.id AND budget_items.owner_user_id IS NOT NULL
+      WHERE budget_items.schedule_item_id = s.id
+        AND (budget_items.owner_user_id IS NOT NULL OR s.owner IS NOT NULL)
       RETURNING budget_items.id
     ),
     d AS (
