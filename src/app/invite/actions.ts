@@ -128,7 +128,9 @@ async function settleReattachedDays(
         ids,
       );
       if (order.length === 0) continue;
-      if (!(await writeDayOrder(userId, tripId, date, order))) {
+      if (
+        !(await writeDayOrder(userId, tripId, date, order, { system: true }))
+      ) {
         console.warn(
           "[schedule-order] 돌아온 일정의 그날 순서를 모두 쓰지 못했어요.",
         );

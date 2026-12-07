@@ -268,9 +268,9 @@ export async function countBudgetItems(
 
 // 설정을 넣거나 고친다. 바꾼 설정에서 이미 적은 금액의 통화가 사라지면 쓰지 않는다(설계 §5.2):
 // 예산 통화는 금액 행이 하나도 없을 때만, 현지 통화 바꾸기·없애기는 그 통화로 적은 금액이 없을 때만.
-// 모임 예산 총액(sharedTotal)은 함께하는 사람 누구나 고친다(비울 수 있음). 방식(mode)은 여행 주인만 바꾼다(#89):
+// 모임 예산 총액(sharedTotal)은 주인·고치기만 고친다(비울 수 있음, #104). 방식(mode)은 여행 주인만 바꾼다(#89):
 // 처음 넣을 때 주인이 아니면 'shared', 고칠 때 주인이 아니면 기존 값을 그대로 둔다.
-// 기록 여행(#103)에서는 예산 설정이 사본이라 쓰지 않는다(t 와 뒤의 확인 모두 editableTrips, "missing").
+// 기록 여행(#103)이나 보기만(#104)이면 쓰지 않는다(t 와 뒤의 확인 모두 editableTrips, "missing").
 export async function upsertTripBudget(
   userId: string,
   tripId: string,

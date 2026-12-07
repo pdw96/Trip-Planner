@@ -333,7 +333,7 @@ async function settleDayOrder(
   const ids = orderWithItem(before, item);
   if (ids === null) return;
   try {
-    if (!(await writeDayOrder(userId, tripId, date, ids))) {
+    if (!(await writeDayOrder(userId, tripId, date, ids, { system: true }))) {
       console.warn("[schedule-order] 그날 순서를 모두 쓰지 못했어요.");
     }
   } catch {
@@ -391,6 +391,21 @@ async function placeGoneApplies(
   return trip !== null && (trip.canEdit || mine);
 }
 
+// Google 장소로 새 장소를 만들어도 되는 자리인가. Google(유료)을 부르기 전에 정한다.
+// record: 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. denied: 모두의 것을 고칠 수 없고(보기만, #104) 내 나만 일정
+// 쓰기도 아니면 DB 조건(writableItemCondition·forUserAllowed)이 어차피 거절하므로, Google 을 부르지 않고 막는다
+// (요청을 지어 보내 Google 호출만 거듭 일으키지 못하게. 장소가 생기지 않아 장소 수 상한도 걸리지 않는다).
+// mine: 새 "누구"가 나이고, 고치기면 지금 일정의 "누구"도 나. 권한은 여전히 쿼리 조건이 정한다.
+type NewPlaceRule = "allowed" | "record" | "denied";
+
+function newPlaceRule(
+  trip: { detachedAt: Date | null; canEdit: boolean },
+  mine: boolean,
+): NewPlaceRule {
+  if (trip.detachedAt !== null) return "record";
+  return trip.canEdit || mine ? "allowed" : "denied";
+}
+
 // 쓰기 결과. placeLinked: 장소를 이으려 했는가(0행일 때 "장소를 다시 골라 주세요"로 돌려줄지 정한다).
 type WriteOutcome =
   | { kind: "written" }
@@ -401,7 +416,7 @@ type WriteOutcome =
 async function writeWithPlace(
   userId: string,
   tripId: string,
-  isRecord: boolean,
+  rule: NewPlaceRule,
   input: ScheduleInput,
   write: (input: ScheduleInput) => Promise<boolean>,
   writeWithNewPlace: (
@@ -412,7 +427,10 @@ async function writeWithPlace(
 ): Promise<WriteOutcome> {
   const { google } = input;
   // 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. Google 을 부르기 전에 막고 "장소를 다시 골라 주세요"로 돌려준다.
-  if (google && isRecord) return { kind: "missed", placeLinked: true };
+  if (google && rule === "record") return { kind: "missed", placeLinked: true };
+  // 할 수 없는 쓰기(#104)는 Google 을 부르기 전에 막고 찾을 수 없음으로 돌린다(장소 탓이 아니므로 placeLinked: false).
+  if (google && rule === "denied")
+    return { kind: "missed", placeLinked: false };
   let resolution: GoogleResolution | null = null;
   if (google) {
     resolution = await resolveGooglePlace(userId, tripId, google.googlePlaceId);
@@ -487,7 +505,7 @@ export async function createScheduleItemAction(
   const outcome = await writeWithPlace(
     user.id,
     tripId,
-    trip.detachedAt !== null,
+    newPlaceRule(trip, parsed.value.forUserId === user.id),
     parsed.value,
     async (input) => {
       created.id = await createScheduleItem(user.id, tripId, input);
@@ -638,7 +656,10 @@ export async function updateScheduleItemAction(
   const outcome = await writeWithPlace(
     user.id,
     tripId,
-    trip.detachedAt !== null,
+    newPlaceRule(
+      trip,
+      parsed.value.forUserId === user.id && item.forUserId === user.id,
+    ),
     parsed.value,
     (input) => updateScheduleItem(user.id, tripId, itemId, input),
     (input, coords, region) =>
@@ -831,11 +852,7 @@ export async function reorderScheduleItemsAction(
     }
     const next = orderedIds.map((id) => byId.get(id) as OrderItem);
     if (!keepsTimeOrder(next)) return { ok: false };
-    if (
-      !(await writeDayOrder(user.id, tripId, date, orderedIds, {
-        direct: true,
-      }))
-    ) {
+    if (!(await writeDayOrder(user.id, tripId, date, orderedIds))) {
       return { ok: false };
     }
   } catch {

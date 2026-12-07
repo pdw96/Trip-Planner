@@ -130,15 +130,16 @@ export async function listDayOrder(
 // 그날 순서를 0, 1, 2, … 로 한 문에 다시 쓴다. 목록의 모든 일정이 이 사용자가 접근할 수 있는 여행 tripId 의
 // 그날 일정일 때만 true(바뀐 행 수가 목록 길이와 같음). 순서는 일정 내용 변경이 아니므로 updated_at 은 두고,
 // 그래서 $onUpdate 가 붙는 query builder 대신 SQL 로 쓴다.
-// direct: 사람이 끌어 옮긴 순서(reorderScheduleItemsAction)면 true. 그날 모두의 일정 자리를 바꾸므로 보기만은 막는다(#104):
-// 기록이거나(#103, 순서는 막지 않음) 주인·고치기일 때만, 같은 문에서. 넣기·고치기·참여 뒤의 다시 매기기는 direct 없이 부른다
-// (규칙대로 자리를 맞추는 시스템 동작이라 보기만이 내 나만 일정을 넣어도 돈다).
+// 그날 모두의 일정 자리를 바꾸므로 기본은 보기만을 막는다(#104): 기록이거나(#103, 순서는 막지 않음) 주인·고치기일 때만,
+// 같은 문에서. 사람이 끌어 옮긴 순서(reorderScheduleItemsAction)는 기본 그대로 부른다.
+// system: 이미 허락된 넣기·고치기·붙이기 뒤에 규칙대로 자리를 맞추는 시스템 동작일 때만 true(보기만이 내 나만 일정을
+// 넣어도 돈다). 빠뜨리면 막히는 쪽으로 틀린다.
 export async function writeDayOrder(
   userId: string,
   tripId: string,
   date: string,
   orderedIds: string[],
-  options?: { direct: boolean },
+  options?: { system: true },
 ): Promise<boolean> {
   if (
     orderedIds.length === 0 ||
@@ -151,16 +152,16 @@ export async function writeDayOrder(
     orderedIds.map((id, i) => sql`(${id}::uuid, ${i}::integer)`),
     sql`, `,
   );
-  const directAllowed = options?.direct
-    ? sql`AND (${isRecordTripSql(tripId)} OR ${ownerOrEditorSql(userId, tripId)})`
-    : sql``;
+  const orderAllowed = options?.system
+    ? sql``
+    : sql`AND (${isRecordTripSql(tripId)} OR ${ownerOrEditorSql(userId, tripId)})`;
   const result = await db.execute<{ id: string }>(sql`
     UPDATE ${scheduleItems} SET position = v.pos
     FROM (VALUES ${values}) AS v(id, pos)
     WHERE ${scheduleItems.id} = v.id
       AND ${scheduleItems.date} = ${date}::date
       AND ${inAccessibleTrip(userId, tripId)}
-      ${directAllowed}
+      ${orderAllowed}
     RETURNING ${scheduleItems.id}`);
   return result.rows.length === orderedIds.length;
 }
