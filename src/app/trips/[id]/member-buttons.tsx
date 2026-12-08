@@ -7,6 +7,7 @@ import {
   leaveTripAction,
   removeMemberAction,
   setMemberRoleAction,
+  transferOwnershipAction,
 } from "../member-actions";
 import { SAVE_FAILED } from "../messages";
 
@@ -48,6 +49,52 @@ export function RemoveMemberButton({
         className={linkButtonClass}
       >
         {pending ? "내보내는 중…" : "내보내기"}
+      </button>
+      {error && (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// 주인 넘기기(#104 설계 §5.5). 확인 창을 거친다(내가 주인 권한을 잃고 되돌리려면 새 주인이 다시 넘겨야 한다).
+export function TransferOwnerButton({
+  tripId,
+  memberUserId,
+  name,
+}: {
+  tripId: string;
+  memberUserId: string;
+  name: string;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function onClick() {
+    if (
+      !window.confirm(
+        `${name}님에게 주인을 넘길까요? 나는 고치기로 남아요. 초대 링크·내보내기·여행 지우기는 ${name}님만 할 수 있게 돼요.`,
+      )
+    ) {
+      return;
+    }
+    startTransition(async () => {
+      const result = await transferOwnershipAction(tripId, memberUserId);
+      setError(result.error);
+    });
+  }
+
+  return (
+    <span className="flex flex-col items-end">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={pending}
+        className="shrink-0 text-sm text-sub hover:text-foreground hover:underline disabled:opacity-50"
+      >
+        {pending ? "넘기는 중…" : "주인 넘기기"}
       </button>
       {error && (
         <span role="alert" className="text-xs text-danger">

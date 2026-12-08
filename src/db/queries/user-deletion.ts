@@ -4,6 +4,8 @@
 import "server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { db } from "@/db";
+import type { MemberRole } from "@/db/schema";
+import type { HeirChoice } from "@/lib/account-deletion";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 
 // 넘겨받을 사람(설계 §5.1-1, #104 §5.6): 그 여행의 고치기인 사람 중 가장 먼저 들어온 사람, 고치기가 없으면 보기만인
@@ -22,31 +24,55 @@ export function heirSql(tripAlias: string): SQL {
   )`;
 }
 
+export type HeirCandidate = {
+  userId: string;
+  name: string;
+  role: MemberRole;
+};
+
 export type DeletionPreview = {
   deleted: { id: string; title: string; isRecord: boolean }[];
-  transferred: { id: string; title: string; newOwnerName: string }[];
+  // heirId = 고르지 않으면 넘겨받을 사람(heirSql). candidates = 그 여행의 지금 멤버 모두(heirSql 과 같은 순서, #104 §5.6).
+  transferred: {
+    id: string;
+    title: string;
+    heirId: string;
+    candidates: HeirCandidate[];
+  }[];
   left: { id: string; title: string; ownerName: string }[];
 };
 
 // 탈퇴 확인 화면(설계 §5.3). U 가 주인인 여행은 넘겨받을 사람이 있으면 transferred, 없으면 deleted.
-// U 가 함께하는 사람인 여행은 left. 이름만 돌려주고 이메일·user id 는 고르지 않는다.
-// 넘겨받을 사람은 deleteUserAccount 와 같은 heirSql 로 고른다. 미리 보기와 실행 사이에 멤버가 바뀌면 실행 때를 따른다.
+// U 가 함께하는 사람인 여행은 left. 이메일은 고르지 않는다. user id 는 넘겨받을 사람 고르기(#104 §5.6)에 쓰도록
+// U 가 주인인 여행의 지금 멤버 것만 돌려준다(여행 화면의 내보내기 버튼과 같은 범위).
+// 기본 넘겨받을 사람은 deleteUserAccount 와 같은 heirSql 로 고른다. 미리 보기와 실행 사이에 멤버가 바뀌면 실행 때를 따른다.
 // 각 목록은 출발일 늦은 순, 같으면 제목 순.
 export async function getDeletionPreview(
   userId: string,
 ): Promise<DeletionPreview> {
-  const [owned, left] = await Promise.all([
+  const [owned, members, left] = await Promise.all([
     db.execute<{
       id: string;
       title: string;
       is_record: boolean;
-      heir_name: string | null;
+      heir_id: string | null;
     }>(sql`
-      SELECT t.id, t.title, t.detached_at IS NOT NULL AS is_record, hu.name AS heir_name
+      SELECT t.id, t.title, t.detached_at IS NOT NULL AS is_record, ${heirSql("t")} AS heir_id
       FROM trips t
-      LEFT JOIN "user" hu ON hu.id = ${heirSql("t")}
       WHERE t.user_id = ${userId}
       ORDER BY t.start_date DESC, t.title`),
+    db.execute<{
+      trip_id: string;
+      user_id: string;
+      name: string;
+      role: MemberRole;
+    }>(sql`
+      SELECT m.trip_id, m.user_id, u.name, m.role
+      FROM trip_members m
+      JOIN trips t ON t.id = m.trip_id
+      JOIN "user" u ON u.id = m.user_id
+      WHERE t.user_id = ${userId}
+      ORDER BY m.trip_id, (m.role = 'editor') DESC, m.joined_at, m.user_id`),
     db.execute<{ id: string; title: string; owner_name: string }>(sql`
       SELECT t.id, t.title, ou.name AS owner_name
       FROM trip_members m
@@ -55,9 +81,22 @@ export async function getDeletionPreview(
       WHERE m.user_id = ${userId}
       ORDER BY t.start_date DESC, t.title`),
   ]);
+  const candidatesByTrip = new Map<string, HeirCandidate[]>();
+  for (const row of members.rows) {
+    const list = candidatesByTrip.get(row.trip_id) ?? [];
+    list.push({ userId: row.user_id, name: row.name, role: row.role });
+    candidatesByTrip.set(row.trip_id, list);
+  }
   const preview: DeletionPreview = { deleted: [], transferred: [], left: [] };
   for (const row of owned.rows) {
-    if (row.heir_name === null) {
+    const candidates = candidatesByTrip.get(row.id) ?? [];
+    // 두 읽기 사이에 멤버가 바뀌어 기본 사람이 후보에 없으면 지워지는 쪽이 아니라 넘어가는 쪽으로 첫 후보를 보인다.
+    const heirId =
+      row.heir_id !== null &&
+      candidates.some((candidate) => candidate.userId === row.heir_id)
+        ? row.heir_id
+        : candidates[0]?.userId;
+    if (heirId === undefined) {
       preview.deleted.push({
         id: row.id,
         title: row.title,
@@ -67,7 +106,8 @@ export async function getDeletionPreview(
       preview.transferred.push({
         id: row.id,
         title: row.title,
-        newOwnerName: row.heir_name,
+        heirId,
+        candidates,
       });
     }
   }
@@ -79,9 +119,39 @@ export async function getDeletionPreview(
   return preview;
 }
 
+// 고른 넘겨받을 사람(#104 §5.6)을 표처럼 읽는 조각. 값은 JSON 한 덩어리로 넘겨 칸마다 형을 정한다.
+function choicesSql(choices: HeirChoice[]): SQL {
+  const json = JSON.stringify(
+    choices.map((choice) => ({
+      trip_id: choice.tripId,
+      user_id: choice.userId,
+    })),
+  );
+  return sql`jsonb_to_recordset(${json}::jsonb) AS c(trip_id uuid, user_id text)`;
+}
+
+// 탈퇴 화면에서 고른 사람이 모두 "U 가 주인인 여행의 지금 멤버"인지(#104 §5.6). 탈퇴 기록(#164)을 쓰기 전에 부른다 —
+// 아니면 아무것도 쓰지 않고 다시 고르게 한다(직접 고른 사람 대신 다른 사람에게 말없이 넘기지 않는다).
+// choices 는 parseHeirChoices 를 거쳐 여행마다 하나다.
+export async function heirChoicesValid(
+  userId: string,
+  choices: HeirChoice[],
+): Promise<boolean> {
+  if (choices.length === 0) return true;
+  const result = await db.execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n
+    FROM ${choicesSql(choices)}
+    JOIN trips t ON t.id = c.trip_id AND t.user_id = ${userId}
+    JOIN trip_members m ON m.trip_id = c.trip_id AND m.user_id = c.user_id`);
+  return result.rows[0]?.n === choices.length;
+}
+
 // 탈퇴(설계 §5.1·§5.2). U(userId)의 user 행을 지우고, 그 전에 같은 문 안에서:
+//  chosen     탈퇴 화면에서 여행마다 고른 넘겨받을 사람(#104 §5.6, 부르는 쪽이 heirChoicesValid 로 먼저 확인).
 //  heirs      U 가 주인이고 함께하는 사람이 있는 여행마다 넘겨받을 사람(기록인지 따지지 않는다 — 옛 배포로 되돌린 동안
-//             기록에 들어온 사람의 행을 cascade 로 지우지 않기 위해, 설계 §5.1-1).
+//             기록에 들어온 사람의 행을 cascade 로 지우지 않기 위해, 설계 §5.1-1). 고른 사람이 이 문의 스냅숏에서 그 여행의
+//             멤버면 그 사람, 아니면(고르지 않음, 확인 뒤 그 사이에 나감) heirSql 의 규칙대로. U 가 주인이 아닌 여행을
+//             고른 값은 t.user_id = U 조건에 걸리지 않아 쓰이지 않는다.
 //  heir_rows  넘겨받는 사람의 멤버 행을 지운다(주인은 멤버 행이 없다).
 //  handed     여행 주인을 넘겨받는 사람으로 바꾼다. 초대 링크·모두의 것은 그대로.
 //  heir_companions  넘긴 것이 기록이면(옛 배포 잔여) 넘겨받는 사람을 그 기록의 동행에서 뺀다(자기 자신과 함께로 보이지 않게).
@@ -112,11 +182,22 @@ export async function getDeletionPreview(
 //   deleteScheduleItem 과 같은 창이라 받아들인다.
 // - 같은 탈퇴가 두 번 오면 두 번째는 gone 이 0행이고 heirs 도 비어 아무것도 바뀌지 않는다.
 // 돌려주는 값: user 행을 지웠으면 true, 이미 없으면 false.
-export async function deleteUserAccount(userId: string): Promise<boolean> {
+export async function deleteUserAccount(
+  userId: string,
+  choices: HeirChoice[] = [],
+): Promise<boolean> {
   const result = await db.execute<{ id: string }>(sql`
-    WITH heirs AS (
+    WITH chosen AS (
+      SELECT c.trip_id, c.user_id FROM ${choicesSql(choices)}
+    ),
+    heirs AS (
       SELECT trip_id, heir_id FROM (
-        SELECT t.id AS trip_id, ${heirSql("t")} AS heir_id
+        SELECT t.id AS trip_id, COALESCE(
+          (SELECT cm.user_id FROM chosen ch
+            JOIN trip_members cm ON cm.trip_id = ch.trip_id AND cm.user_id = ch.user_id
+            WHERE ch.trip_id = t.id),
+          ${heirSql("t")}
+        ) AS heir_id
         FROM trips t
         WHERE t.user_id = ${userId}
           AND EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = t.id)

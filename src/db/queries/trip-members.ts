@@ -235,6 +235,54 @@ export async function setMemberRole(
   return rows.length > 0;
 }
 
+// 주인 넘기기(#104 설계 §5.5). 부른 사람이 그 여행의 주인이고 기록이 아니며 대상이 지금 멤버일 때만, 한 문으로:
+//  target     여행 행과 대상의 멤버 행을 잠그며 조건을 본다(FOR UPDATE). 같은 여행에 동시에 넘기기·내보내기·나가기가 오면
+//             뒤에 온 문은 앞 문이 끝나기를 기다렸다가 바뀐 행으로 조건을 다시 보고(READ COMMITTED 의 재확인) 빈 결과가 된다.
+//             그래서 주인이 둘이거나, 나간 사람에게 넘어가거나, 옛 주인이 두 번 들어가는 일이 없다.
+//  heir_row   대상의 멤버 행을 지운다(주인은 멤버 행이 없다).
+//  old_owner  옛 주인을 고치기인 함께하는 사람으로 넣는다(들어온 시각 = 지금. 탈퇴 때 넘겨받는 순서에서 가장 늦게 들어온 사람).
+//  handed     여행 주인을 대상으로 바꾼다.
+// 그대로 두는 것: 초대 링크(해시·만든 시각), 모두의 것, 각자의 잔뼈·내 돈·내 예산(사람 id 로 묶여 있다), 예산 방식.
+// 멤버 수는 그대로다(한 명 빠지고 한 명 들어옴). 한 행을 두 CTE 가 쓰지 않는다(trip_members 의 지우는 행과 넣는 행은 다른 사람).
+// 조건이 맞지 않으면 target 이 비어 아무것도 바뀌지 않고 false(찾을 수 없음).
+export async function transferTripOwnership(
+  ownerId: string,
+  tripId: string,
+  newOwnerId: string,
+): Promise<boolean> {
+  if (!isUuid(tripId)) return false;
+  const result = await db.execute<{ id: string }>(sql`
+    WITH target AS (
+      SELECT t.id AS trip_id, m.user_id AS new_owner_id
+      FROM trips t
+      JOIN trip_members m ON m.trip_id = t.id
+      WHERE t.id = ${tripId}::uuid
+        AND t.user_id = ${ownerId}::text
+        AND t.detached_at IS NULL
+        AND m.user_id = ${newOwnerId}::text
+      FOR UPDATE OF t, m
+    ),
+    heir_row AS (
+      DELETE FROM trip_members dm
+      USING target
+      WHERE dm.trip_id = target.trip_id AND dm.user_id = target.new_owner_id
+      RETURNING dm.trip_id
+    ),
+    old_owner AS (
+      INSERT INTO trip_members (trip_id, user_id, role, joined_at)
+      SELECT trip_id, ${ownerId}::text, 'editor', now() FROM target
+      RETURNING trip_id
+    ),
+    handed AS (
+      UPDATE trips SET user_id = target.new_owner_id, updated_at = now()
+      FROM target
+      WHERE trips.id = target.trip_id
+      RETURNING trips.id
+    )
+    SELECT id FROM handed`);
+  return result.rows.length > 0;
+}
+
 // [참여] 실패 사유를 가리는 데만 쓴다. 초대 해시로 찾은 여행에만 부른다(findInvite 와 같은 까닭으로 userId 를 받지 않는다).
 export async function countTripMembers(tripId: string): Promise<number> {
   if (!isUuid(tripId)) return 0;

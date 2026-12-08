@@ -7,6 +7,7 @@ import { buttonClass, errorTextClass, quietButtonClass } from "@/app/ui/styles";
 import { authClient } from "@/lib/auth-client";
 import { type DeleteAccountState, deleteAccountAction } from "../actions";
 import { ACCOUNT_REAUTH_REQUIRED } from "../messages";
+import { DELETE_ACCOUNT_FORM_ID } from "./heir-select";
 
 // 회원 탈퇴 확인(#141). 체크해야 버튼이 켜진다. 끝나면 쿠키를 지우고(세션 행은 이미 없어 signOut 은 쿠키만 지움)
 // 전체 새로 불러오기로 홈에 간다(클라이언트 이동은 숨겨 보관된 화면에 지운 계정의 데이터를 남긴다, SignOutButton 과 같은 까닭).
@@ -29,7 +30,12 @@ export function DeleteAccountForm() {
   }, [done]);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    // 넘겨받을 사람 고르기(HeirSelect)는 위 목록에 있고 form 속성으로 이 양식에 붙는다.
+    <form
+      id={DELETE_ACCOUNT_FORM_ID}
+      action={formAction}
+      className="flex flex-col gap-4"
+    >
       <label className="flex items-center gap-2">
         <input
           type="checkbox"

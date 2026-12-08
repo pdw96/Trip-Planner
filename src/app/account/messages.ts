@@ -13,3 +13,7 @@ export const ACCOUNT_DELETED_NOTICE =
 
 export const ACCOUNT_KEPT_NOTICE =
   "함께 가는 여행에 넣은 장소·모두 일정·모임 지출, 넘어가는 여행의 제목·메모는 남은 사람을 위해 남아요. 내 이름은 붙어 있지 않아요.";
+
+// 탈퇴 화면에서 고른 넘겨받을 사람이 그 사이에 여행에서 나갔을 때(#104 설계 §5.6). 아무것도 지우지 않고 돌려보낸다.
+export const ACCOUNT_HEIR_LEFT =
+  "고른 사람이 여행에서 나갔어요. 넘겨받을 사람을 다시 골라 주세요.";

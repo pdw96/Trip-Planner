@@ -11,6 +11,7 @@ import { isFreshSignIn } from "@/lib/account-deletion";
 import { getCurrentAccount, getCurrentUser } from "@/lib/session";
 import { ACCOUNT_KEPT_NOTICE, ACCOUNT_REAUTH_REQUIRED } from "../messages";
 import { DeleteAccountForm } from "./delete-account-form";
+import { HeirSelect } from "./heir-select";
 
 // 회원 탈퇴 확인(#141 설계 §5.5). 지우기 전에 내 여행이 각각 어떻게 되는지 보여 준다.
 export default function DeleteAccountPage() {
@@ -90,10 +91,24 @@ function PreviewLists({ preview }: { preview: DeletionPreview }) {
           </h2>
           <ul className="flex flex-col gap-2">
             {transferred.map((trip) => (
-              <li key={trip.id} className="flex flex-col break-words">
-                <span>
-                  · {trip.title} → {trip.newOwnerName} 님이 주인이 돼요
-                </span>
+              <li key={trip.id} className="flex flex-col gap-1 break-words">
+                {trip.candidates.length === 1 ? (
+                  <span>
+                    · {trip.title} → {trip.candidates[0].name} 님이 주인이 돼요
+                  </span>
+                ) : (
+                  <>
+                    <span>· {trip.title}</span>
+                    {/* 후보가 바뀌면(다시 고르기 뒤 새로 그림) 새 기본값으로 다시 시작한다. */}
+                    <HeirSelect
+                      key={trip.candidates.map((c) => c.userId).join(",")}
+                      tripId={trip.id}
+                      tripTitle={trip.title}
+                      defaultHeirId={trip.heirId}
+                      candidates={trip.candidates}
+                    />
+                  </>
+                )}
                 <span className="pl-3 text-sm text-sub">
                   내 나만 일정·내 돈·내 예산은 지워져요
                 </span>
