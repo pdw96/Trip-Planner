@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import net from "node:net";
 import { test } from "node:test";
 import { createPool, resolveDbConnection } from "./db-connect.ts";
 
@@ -197,5 +198,178 @@ test("createPool attaches an idle error listener and a connect timeout", async (
       Object.assign(new Error("idle reset"), { code: "ECONNRESET" }),
     );
     await pool.end();
+  }
+});
+
+// #214: 쉬다 깨어난 함수는 커넥터가 들고 있는 만료된 인증서·IAM 토큰으로 붙어 28000 이나 연결 오류를 받는다.
+// 그때 커넥터를 닫고 새로 만들어 한 번 다시 붙는지 본다. DB 대신 정한 오류만 돌려주는 가짜 서버를 쓴다.
+
+// 시작 패킷을 받으면 Postgres ErrorResponse(FATAL, code)를 보내고 끊는다.
+async function errorServer(code) {
+  const server = net.createServer((socket) => {
+    socket.once("data", () => {
+      const fields = [
+        ["S", "FATAL"],
+        ["V", "FATAL"],
+        ["C", code],
+        ["M", `fake ${code}`],
+      ]
+        .map(([k, v]) => `${k}${v}\0`)
+        .join("");
+      const body = Buffer.from(`${fields}\0`);
+      const head = Buffer.alloc(5);
+      head.write("E", 0);
+      head.writeInt32BE(body.length + 4, 1);
+      socket.end(Buffer.concat([head, body]));
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { port: server.address().port, close: () => server.close() };
+}
+
+// 아무도 듣지 않는 포트(연결 거부).
+async function refusedPort() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+// n 번째로 만든 커넥터는 ports[n] 으로 붙는 stream 을 준다(커넥터의 이미 연결 중인 소켓처럼).
+function portDeps(ports) {
+  const calls = { connector: 0, getOptions: 0, close: [] };
+  const deps = {
+    getToken: async () => "token",
+    createConnector: () => {
+      const index = calls.connector;
+      calls.connector += 1;
+      return {
+        getOptions: async () => {
+          calls.getOptions += 1;
+          return {
+            stream: () => {
+              const socket = net.connect(ports[index], "127.0.0.1");
+              socket.connect = () => socket;
+              return socket;
+            },
+          };
+        },
+        close: () => {
+          calls.close.push(index);
+        },
+      };
+    },
+  };
+  return { calls, deps };
+}
+
+const RETRY_OPTS = {
+  max: 4,
+  idleTimeoutMillis: 1000,
+  connectionTimeoutMillis: 5000,
+};
+
+test("createPool cloudsql retries once with a new connector after 28000", async () => {
+  const first = await errorServer("28000");
+  const second = await errorServer("53300");
+  const { calls, deps } = portDeps([first.port, second.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    // 두 번째 커넥터의 서버가 돌려준 오류가 나오면 다시 붙은 것이다.
+    await assert.rejects(pool.query("select 1"), { code: "53300" });
+    assert.equal(calls.connector, 2);
+    assert.deepEqual(calls.close, [0]);
+  } finally {
+    await pool.end();
+    first.close();
+    second.close();
+  }
+});
+
+test("createPool cloudsql retries once after a connection error", async () => {
+  const second = await errorServer("53300");
+  const { calls, deps } = portDeps([await refusedPort(), second.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    await assert.rejects(pool.connect(), { code: "53300" });
+    assert.equal(calls.connector, 2);
+  } finally {
+    await pool.end();
+    second.close();
+  }
+});
+
+test("createPool cloudsql retries only once", async () => {
+  const first = await errorServer("28000");
+  const second = await errorServer("28000");
+  const { calls, deps } = portDeps([first.port, second.port, second.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    await assert.rejects(pool.query("select 1"), { code: "28000" });
+    assert.equal(calls.connector, 2);
+  } finally {
+    await pool.end();
+    first.close();
+    second.close();
+  }
+});
+
+test("createPool cloudsql does not retry other Postgres errors", async () => {
+  const first = await errorServer("53300");
+  const { calls, deps } = portDeps([first.port, first.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    await assert.rejects(pool.query("select 1"), { code: "53300" });
+    assert.equal(calls.connector, 1);
+    assert.deepEqual(calls.close, []);
+  } finally {
+    await pool.end();
+    first.close();
+  }
+});
+
+test("createPool cloudsql concurrent failures make one new connector", async () => {
+  const first = await errorServer("28000");
+  const second = await errorServer("53300");
+  const { calls, deps } = portDeps([first.port, second.port, second.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    const results = await Promise.allSettled([
+      pool.query("select 1"),
+      pool.query("select 1"),
+      pool.connect(),
+    ]);
+    for (const r of results) {
+      assert.equal(r.status, "rejected");
+      assert.equal(r.reason.code, "53300");
+    }
+    assert.equal(calls.connector, 2);
+    assert.deepEqual(calls.close, [0]);
+  } finally {
+    await pool.end();
+    first.close();
+    second.close();
   }
 });

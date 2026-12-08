@@ -93,12 +93,27 @@ function cloudSqlAuth(
   );
 }
 
+// 커넥터의 짧게 사는 인증서·IAM 토큰이 낡아 실패한 연결인지 본다(#214).
+// 커넥터는 이것들을 타이머로 갱신하는데, Vercel 함수는 요청이 없으면 얼어 타이머가 돌지 않는다.
+// 깨어난 첫 연결은 만료된 것으로 붙어 인증 실패(Postgres 28000)나 TLS·소켓 오류를 받는다.
+// 서버가 보낸 다른 Postgres 오류(severity 칸이 있다)와 연결 시간 초과는 낡은 인증 때문이 아니므로 다시 붙지 않는다.
+export function isStaleConnectorError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const e = error as Error & { code?: unknown; severity?: unknown };
+  if (e.code === "28000") return true;
+  if (typeof e.severity === "string") return false;
+  return !/timeout/i.test(e.message);
+}
+
 // 첫 연결 때 한 번 연결 옵션(커넥터의 stream 등)을 구해 pool 설정에 더한다. 실패하면 다음 연결 때 다시 구한다.
+// 연결이 낡은 인증으로 실패하면(isStaleConnectorError) 커넥터를 닫고 새로 만들어 한 번 다시 붙는다(#214).
 // end() 때 커넥터도 닫는다(커넥터의 인증서 갱신 타이머가 남으면 마이그레이션 스크립트가 끝나지 않는다).
 class DeferredPool extends pg.Pool {
   #load: () => Promise<Partial<pg.PoolConfig>>;
   #close: () => void;
   #ready: Promise<void> | null = null;
+  // 커넥터를 새로 만들 때마다 오른다. 동시에 실패한 연결들이 커넥터를 한 번만 새로 만들게 한다.
+  #generation = 0;
 
   constructor(
     config: pg.PoolConfig,
@@ -123,18 +138,45 @@ class DeferredPool extends pg.Pool {
     return this.#ready;
   }
 
+  // generation 의 커넥터로 붙다 실패했을 때, 아직 그 커넥터를 쓰고 있으면 닫고 다음 연결 때 새로 만들게 한다.
+  #renew(generation: number): void {
+    if (generation !== this.#generation) return;
+    this.#generation += 1;
+    this.#ready = null;
+    try {
+      this.#close();
+    } catch {
+      // 낡은 커넥터 닫기 실패는 새로 붙기를 막지 않는다.
+    }
+  }
+
+  async #checkout(): Promise<pg.PoolClient> {
+    await this.#prepare();
+    const generation = this.#generation;
+    try {
+      return await super.connect();
+    } catch (error) {
+      if (!isStaleConnectorError(error)) throw error;
+      // 오류는 거르개(src/lib/log-scrub.ts)를 지나 이름과 code 만 남는다.
+      console.warn("[db] 연결 실패 — 커넥터를 새로 만들어 다시 붙는다", error);
+      this.#renew(generation);
+      await this.#prepare();
+      return super.connect();
+    }
+  }
+
   // biome-ignore lint/suspicious/noExplicitAny: pg.Pool.connect 의 두 오버로드(콜백·Promise)를 함께 받는다.
   connect(callback?: any): any {
-    const ready = this.#prepare();
+    const client = this.#checkout();
     if (typeof callback === "function") {
       // 콜백이 던져도 처리되지 않은 Promise 거부가 되지 않게 Promise 체인 밖에서 부른다.
-      ready.then(
-        () => super.connect(callback),
+      client.then(
+        (c) => queueMicrotask(() => callback(undefined, c, c.release)),
         (error: unknown) => queueMicrotask(() => callback(error)),
       );
       return undefined;
     }
-    return ready.then(() => super.connect());
+    return client;
   }
 
   // biome-ignore lint/suspicious/noExplicitAny: pg.Pool.end 의 두 오버로드(콜백·Promise)를 함께 받는다.
@@ -182,7 +224,12 @@ export function createPool(
         ipType: "PUBLIC",
       });
     },
-    () => connector?.close(),
+    () => {
+      // 다음 load 가 새 커넥터(새 인증서·토큰)를 만들게 비운다(#214).
+      const old = connector;
+      connector = null;
+      old?.close();
+    },
   );
   pool.on("error", onIdleError);
   return pool;
