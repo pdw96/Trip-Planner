@@ -53,7 +53,7 @@ export function HeirSelect({
         id={id}
         name={`heir:${tripId}`}
         form={DELETE_ACCOUNT_FORM_ID}
-        aria-label={`${tripTitle}을 넘겨받을 사람`}
+        aria-label={`${tripTitle} — 넘겨받을 사람`}
         value={value}
         onChange={(event) => setValue(event.target.value)}
         className={`${fieldClass} min-w-0 max-w-full`}

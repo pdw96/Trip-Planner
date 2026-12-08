@@ -34,6 +34,8 @@ export function DeleteAccountForm() {
     <form
       id={DELETE_ACCOUNT_FORM_ID}
       action={formAction}
+      // 오류가 나면 React 가 양식을 reset 해 확인 칸 DOM 이 꺼진다. 상태도 맞춰 버튼을 다시 끈다(다시 체크해야 함).
+      onReset={() => setChecked(false)}
       className="flex flex-col gap-4"
     >
       <label className="flex items-center gap-2">

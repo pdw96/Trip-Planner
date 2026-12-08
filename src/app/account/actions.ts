@@ -34,7 +34,8 @@ export async function deleteAccountAction(
   if (formData.get("confirm") !== "yes") {
     return { error: ACCOUNT_CONFIRM_REQUIRED };
   }
-  // 고른 값이 틀린 형식이면 화면을 거치지 않은 요청이다. 아무것도 쓰지 않고 실패로 돌려보낸다.
+  // 고른 값이 틀린 형식이면(상한 500 초과 포함) 화면을 거치지 않은 요청이다. 아무것도 쓰지 않고 실패로 돌려보낸다
+  // (화면이 보내는 값은 늘 형식이 맞아 사용자가 이 문구를 볼 일은 없다).
   const choices = parseHeirChoices(formData.entries());
   if (!choices) return { error: ACCOUNT_DELETE_FAILED };
   const account = await getCurrentAccount();
