@@ -258,7 +258,7 @@ export async function ScheduleSection({
                   여행 기간 밖 일정
                 </h3>
                 <p className="text-sm text-sub">
-                  {trip.detachedAt !== null
+                  {!trip.canEdit
                     ? "여행 날짜를 바꿔 기간 밖에 남은 일정이에요. 내 일정만 눌러서 날짜를 옮기거나 지울 수 있어요."
                     : "여행 날짜를 바꿔 기간 밖에 남은 일정이에요. 눌러서 날짜를 옮기거나 지울 수 있어요."}
                 </p>
