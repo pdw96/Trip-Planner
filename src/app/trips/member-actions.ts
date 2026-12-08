@@ -7,6 +7,7 @@ import {
   leaveTrip,
   removeMember,
   setInviteTokenHash,
+  setMemberRole,
 } from "@/db/queries/trip-members";
 import { generateInviteToken, hashInviteToken } from "@/lib/invite-token";
 import { getCurrentUser } from "@/lib/session";
@@ -80,6 +81,34 @@ export async function removeMemberAction(
     return { error: SAVE_FAILED };
   }
   if (!removed) notFound();
+
+  revalidateTrip(tripId);
+  return { error: null };
+}
+
+export async function setMemberRoleAction(
+  tripId: string,
+  memberUserId: string,
+  role: string,
+): Promise<{ error: string | null }> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  if (
+    typeof memberUserId !== "string" ||
+    memberUserId.length < 1 ||
+    memberUserId.length > 200
+  ) {
+    notFound();
+  }
+  if (role !== "viewer" && role !== "editor") notFound();
+
+  let changed: boolean;
+  try {
+    changed = await setMemberRole(user.id, tripId, memberUserId, role);
+  } catch {
+    return { error: SAVE_FAILED };
+  }
+  if (!changed) notFound();
 
   revalidateTrip(tripId);
   return { error: null };
