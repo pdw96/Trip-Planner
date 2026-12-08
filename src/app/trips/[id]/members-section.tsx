@@ -5,6 +5,7 @@ import {
   LeaveTripButton,
   MemberRoleToggle,
   RemoveMemberButton,
+  TransferOwnerButton,
 } from "./member-buttons";
 
 // 함께하는 사람 칸(#15 설계 §5.4). 이름·사진만 보인다.
@@ -65,15 +66,33 @@ export async function MembersSection({
               return (
                 <li key={person.userId} className="flex items-center gap-3">
                   <Avatar name={person.name} image={person.image} />
-                  <span className="min-w-0 flex-1 break-words">
-                    {person.name}
-                    {person.isOwner && (
-                      <span className="text-sm text-sub"> · 주인</span>
-                    )}
-                    {isMe && <span className="text-sm text-sub"> (나)</span>}
-                    {/* 주인 아닌 사람에게는 보기만인 사람만 표시한다(고치기는 지금 모습 그대로라 표시 없음, #104). */}
-                    {!trip.isOwner && person.role === "viewer" && (
-                      <span className="text-sm text-sub"> · 보기만</span>
+                  <span className="flex min-w-0 flex-1 flex-col items-start">
+                    <span className="max-w-full break-words">
+                      {person.name}
+                      {person.isOwner && (
+                        <span className="text-sm text-sub"> · 주인</span>
+                      )}
+                      {isMe && <span className="text-sm text-sub"> (나)</span>}
+                      {/* 주인 아닌 사람에게는 보기만인 사람만 표시한다(고치기는 지금 모습 그대로라 표시 없음, #104). */}
+                      {!trip.isOwner && person.role === "viewer" && (
+                        <span className="text-sm text-sub"> · 보기만</span>
+                      )}
+                    </span>
+                    {/* 주인의 사람별 동작은 이름 아래 한 줄에(390px 에서 권한 고르기와 한 줄에 다 들어가지 않는다).
+                        권한은 transferTripOwnership·removeMember 의 주인 조건이 막는다. */}
+                    {trip.isOwner && !person.isOwner && (
+                      <span className="flex items-start gap-3">
+                        <TransferOwnerButton
+                          tripId={trip.id}
+                          memberUserId={person.userId}
+                          name={person.name}
+                        />
+                        <RemoveMemberButton
+                          tripId={trip.id}
+                          memberUserId={person.userId}
+                          name={person.name}
+                        />
+                      </span>
                     )}
                   </span>
                   {/* 주인은 사람마다 권한을 바로 고른다(#104). 권한은 setMemberRole 의 주인 조건이 막는다. */}
@@ -83,13 +102,6 @@ export async function MembersSection({
                       memberUserId={person.userId}
                       name={person.name}
                       role={person.role}
-                    />
-                  )}
-                  {trip.isOwner && !person.isOwner && (
-                    <RemoveMemberButton
-                      tripId={trip.id}
-                      memberUserId={person.userId}
-                      name={person.name}
                     />
                   )}
                   {!trip.isOwner && isMe && (

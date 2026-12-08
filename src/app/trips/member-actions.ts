@@ -8,6 +8,7 @@ import {
   removeMember,
   setInviteTokenHash,
   setMemberRole,
+  transferTripOwnership,
 } from "@/db/queries/trip-members";
 import { generateInviteToken, hashInviteToken } from "@/lib/invite-token";
 import { getCurrentUser } from "@/lib/session";
@@ -109,6 +110,34 @@ export async function setMemberRoleAction(
     return { error: SAVE_FAILED };
   }
   if (!changed) notFound();
+
+  revalidateTrip(tripId);
+  return { error: null };
+}
+
+// 주인 넘기기(#104 설계 §5.5). 주인 조건·대상이 지금 멤버인지는 transferTripOwnership 한 문이 본다.
+// 넘긴 사람은 고치기인 함께하는 사람으로 남아 같은 여행 화면을 다시 그린다(무효화).
+export async function transferOwnershipAction(
+  tripId: string,
+  memberUserId: string,
+): Promise<{ error: string | null }> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  if (
+    typeof memberUserId !== "string" ||
+    memberUserId.length < 1 ||
+    memberUserId.length > 200
+  ) {
+    notFound();
+  }
+
+  let handed: boolean;
+  try {
+    handed = await transferTripOwnership(user.id, tripId, memberUserId);
+  } catch {
+    return { error: SAVE_FAILED };
+  }
+  if (!handed) notFound();
 
   revalidateTrip(tripId);
   return { error: null };
