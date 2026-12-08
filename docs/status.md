@@ -50,5 +50,5 @@
   - 머지된 작업 브랜치를 다시 쓸 때 auto 모드에서 `--force-with-lease` 가 막힐 수 있다. 새 main 위 커밋에 옛 원격 브랜치를 merge 해 일반 push 한다(#97).
   - 검사를 `| tail` 로 보면 종료 코드가 가려진다. 커밋 전 `npm run lint` 는 출력을 파일로 보내고 종료 코드를 따로 본다(#15).
   - 컨테이너의 `node_modules` 가 lock 보다 낡을 수 있다. lint 가 `biome.json` 을 못 읽는 등 설정 오류가 나면 `npm ci`(#91).
-  - 운영자에게 프로덕션 DB 의 SQL 을 부탁할 때는 런북 블록을 가리키지 말고 접속 명령과 SQL 을 그대로 준다. 읽기만이면 `PGOPTIONS='-c default_transaction_read_only=on' psql -X`. 개수만 세는 `SELECT` 하나면 Cloud SQL Studio(운영자 IAM 사용자, DB `trip_planner`)에 붙여 넣는 것이 가장 쉽다(2026-12-08 #217). 2026-12-07 에 전환 런북 4단계 블록을 통째로 붙여 복원 명령이 함께 돌았다(파일이 없어 실패, 변경 없음, `docs/access-log-review.md` 점검 기록).
+  - 운영자에게 프로덕션 DB 의 SQL 을 부탁할 때는 런북 블록을 가리키지 말고 접속 명령과 SQL 을 그대로 준다. 읽기만이면 `PGOPTIONS='-c default_transaction_read_only=on' psql -X`. 접속 방법은 Auth Proxy + psql 만이다(`docs/access-log-review.md` '접속 규칙', Studio 는 접속지가 남지 않아 쓰지 않음). 2026-12-08 #217 에서 세션이 이 규칙을 보지 않고 Studio 를 권해 운영자가 Studio 로 집계를 돌렸다 — 운영자에게 접속 방법을 안내하기 전에 그 '접속 규칙' 을 읽는다. 2026-12-07 에 전환 런북 4단계 블록을 통째로 붙여 복원 명령이 함께 돌았다(파일이 없어 실패, 변경 없음, `docs/access-log-review.md` 점검 기록).
   - 단위 시험(`npm test`)이 읽는 순수 모듈(`src/lib/*.ts` 중 시험 대상)은 다른 모듈을 import 하지 않는다.
