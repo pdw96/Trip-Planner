@@ -16,6 +16,7 @@ export function BudgetArea({
   startValues,
   days,
   today,
+  mineOnly,
   record,
 }: {
   tripId: string;
@@ -27,7 +28,10 @@ export function BudgetArea({
   days: TripDay[];
   // 여행 중이면 오늘, 아니면 null.
   today: string | null;
-  // 떼어 낸 기록(#103): 예산 설정·모임 쪽은 보기만, 내 돈·내 예산만 쓴다.
+  // 모두의 것을 고칠 수 없음(= !trip.canEdit, 떼어 낸 기록 #103 또는 보기만 #104): 예산 설정·모임 쪽은 보기만,
+  // 내 돈·내 예산만 쓴다.
+  mineOnly: boolean;
+  // 떼어 낸 기록(#103). 예산 설정이 없을 때 줄을 그릴지만 가른다.
   record: boolean;
 }) {
   const [request, setRequest] = useState<SheetRequest | null>(null);
@@ -41,6 +45,14 @@ export function BudgetArea({
 
   // 기록에 예산 설정이 없으면 정할 수 없으므로(설정은 사본) 줄도 시트도 그리지 않는다.
   if (record && !budget) return null;
+  // 보기만(#104)도 예산 설정을 정할 수 없다(서버도 막는다). 내 돈을 적으려면 통화가 있어야 하니 그 자리에 안내만.
+  if (mineOnly && !budget) {
+    return (
+      <p className="text-sm text-sub">
+        주인이나 고치기인 사람이 예산 통화를 먼저 정해야 내 돈을 적을 수 있어요.
+      </p>
+    );
+  }
 
   return (
     <>
@@ -50,7 +62,7 @@ export function BudgetArea({
           budget={budget}
           days={days}
           today={today}
-          record={record}
+          mineOnly={mineOnly}
           onOpen={() => open("view")}
           openerRef={openerRef}
         />
@@ -63,7 +75,7 @@ export function BudgetArea({
         isOwner={isOwner}
         startValues={startValues}
         days={days}
-        record={record}
+        mineOnly={mineOnly}
         request={request}
         onClose={() => {
           setRequest(null);

@@ -6,7 +6,7 @@ import {
 } from "@/db/queries/places";
 import { listScheduleItems, setBoneCoords } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
-import type { TripRow as Trip } from "@/db/queries/trips";
+import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import type { Place, ScheduleItem } from "@/db/schema";
 import { mapWithLimit } from "@/lib/concurrency";
 import {
@@ -191,7 +191,7 @@ export async function MapSection({
       }
       maps={maps}
       naverMap={usesNaverMap(trip.countryCode)}
-      record={trip.detachedAt !== null}
+      readOnly={!trip.canEdit}
     />
   );
 }

@@ -41,8 +41,11 @@ async function TripDetail({
   const today = todayInSeoul();
 
   const todayInTrip = today >= trip.startDate && today <= trip.endDate;
-  // 떼어 낸 기록(#103): 함께 쓰던 것은 보기만, 내 몫만 쓴다. 각 칸은 trip.detachedAt 으로 같은 판단을 한다.
+  // 떼어 낸 기록(#103): 함께 쓰던 것은 보기만, 내 몫만 쓴다. 보기만인 사람(#104)도 각 칸에서 같은 갈래를 탄다
+  // (trip.canEdit 이 false). 기록에만 맞는 것(기록 띠·함께한 사람 줄·지우기 문구)은 이 값으로 따로 고른다.
   const record = trip.detachedAt !== null;
+  // 보기만인 사람(#104): 주인이 아니고 모두의 것을 고칠 수 없는 함께하는 사람(기록 아님).
+  const viewerOnly = !trip.isOwner && !trip.canEdit && !record;
   const companions = record ? await listRecordCompanions(user.id, trip.id) : [];
 
   return (
@@ -51,7 +54,7 @@ async function TripDetail({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <BackLink />
           <div className="flex gap-2">
-            {!record && (
+            {trip.canEdit && (
               <Link
                 href={`/trips/${trip.id}/edit`}
                 className={buttonClass("secondary", "small")}
@@ -79,6 +82,11 @@ async function TripDetail({
             }
             names={companions.map((person) => person.name)}
           />
+        )}
+        {viewerOnly && (
+          <p className="rounded-[14px] bg-warn-surface px-4 py-3 text-sm break-words">
+            보기만 할 수 있는 여행이에요. 내 일정과 내 돈은 적을 수 있어요.
+          </p>
         )}
         {trip.notes && (
           <p className="whitespace-pre-wrap break-words rounded-[14px] bg-surface px-4 py-3">

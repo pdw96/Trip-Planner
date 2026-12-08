@@ -1,7 +1,11 @@
 import { getInviteCreatedAt, listTripPeople } from "@/db/queries/trip-members";
 import type { TripWithAccess } from "@/db/queries/trips";
 import { InviteLinkPanel } from "./invite-link-panel";
-import { LeaveTripButton, RemoveMemberButton } from "./member-buttons";
+import {
+  LeaveTripButton,
+  MemberRoleToggle,
+  RemoveMemberButton,
+} from "./member-buttons";
 
 // 함께하는 사람 칸(#15 설계 §5.4). 이름·사진만 보인다.
 const MAX_FACES = 5;
@@ -67,7 +71,20 @@ export async function MembersSection({
                       <span className="text-sm text-sub"> · 주인</span>
                     )}
                     {isMe && <span className="text-sm text-sub"> (나)</span>}
+                    {/* 주인 아닌 사람에게는 보기만인 사람만 표시한다(고치기는 지금 모습 그대로라 표시 없음, #104). */}
+                    {!trip.isOwner && person.role === "viewer" && (
+                      <span className="text-sm text-sub"> · 보기만</span>
+                    )}
                   </span>
+                  {/* 주인은 사람마다 권한을 바로 고른다(#104). 권한은 setMemberRole 의 주인 조건이 막는다. */}
+                  {trip.isOwner && person.role !== "owner" && (
+                    <MemberRoleToggle
+                      tripId={trip.id}
+                      memberUserId={person.userId}
+                      name={person.name}
+                      role={person.role}
+                    />
+                  )}
                   {trip.isOwner && !person.isOwner && (
                     <RemoveMemberButton
                       tripId={trip.id}
