@@ -6,7 +6,7 @@ import {
 } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import { listTripPeople } from "@/db/queries/trip-members";
-import type { TripRow as Trip } from "@/db/queries/trips";
+import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import type { ScheduleItem } from "@/db/schema";
 import type { BudgetLine } from "@/lib/budget";
 import { lineClass, lineVar } from "@/lib/day-line";
@@ -190,6 +190,7 @@ export async function ScheduleSection({
         companions={companions}
         naverMap={usesNaverMap(trip.countryCode)}
         record={trip.detachedAt !== null}
+        spineReadOnly={!trip.canEdit}
         budget={
           budget
             ? {
@@ -257,7 +258,7 @@ export async function ScheduleSection({
                   여행 기간 밖 일정
                 </h3>
                 <p className="text-sm text-sub">
-                  {trip.detachedAt !== null
+                  {!trip.canEdit
                     ? "여행 날짜를 바꿔 기간 밖에 남은 일정이에요. 내 일정만 눌러서 날짜를 옮기거나 지울 수 있어요."
                     : "여행 날짜를 바꿔 기간 밖에 남은 일정이에요. 눌러서 날짜를 옮기거나 지울 수 있어요."}
                 </p>

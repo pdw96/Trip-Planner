@@ -18,6 +18,10 @@ export function JoinButton({ token }: { token: string }) {
 
   return (
     <div className="flex flex-col items-center gap-2">
+      {/* 새로 들어온 사람은 보기만으로 시작한다(#104, joinTrip). */}
+      <p className="max-w-md text-sm text-sub">
+        처음에는 보기만 할 수 있어요. 주인이 고치기로 바꿔 줄 수 있어요.
+      </p>
       <button
         type="button"
         onClick={onClick}

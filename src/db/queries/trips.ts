@@ -38,15 +38,37 @@ export function accessibleTrips(userId: string): SQL {
   ) as SQL;
 }
 
-// 보고 고칠 수 있는 여행: accessibleTrips 에서 떼어 낸 기록(detached_at)을 뺀다. 기록은 읽기 전용이다(#103).
+// 모두의 것(여행 정보·장소·숙소·예산 설정·척추·모임 돈)을 고칠 수 있는 여행: 기록(#103)이 아니고, 주인이거나
+// 고치기인 함께하는 사람(#104). 보기만인 사람은 보기만 하고 내 몫(잔뼈·내 돈·내 예산)만 쓴다.
 // accessibleTrips 와 같은 제약: trips 를 별칭 없이 FROM 에 둔 쿼리에서만 쓴다.
 export function editableTrips(userId: string): SQL {
-  return and(accessibleTrips(userId), isNull(trips.detachedAt)) as SQL;
+  return and(
+    isNull(trips.detachedAt),
+    or(
+      eq(trips.userId, userId),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(tripMembers)
+          .where(
+            and(
+              eq(tripMembers.tripId, trips.id),
+              eq(tripMembers.userId, userId),
+              eq(tripMembers.role, "editor"),
+            ),
+          ),
+      ),
+    ),
+  ) as SQL;
 }
 
-// 이 id 가 떼어 낸 기록인지(하위 쿼리라 어느 쿼리에서나 쓴다). 일정·장소 등 쓰기 쿼리가 기록을 거르는 데 쓴다.
-export function isRecordTripSql(tripId: string): SQL {
-  return sql`EXISTS (SELECT 1 FROM trips r WHERE r.id = ${tripId}::uuid AND r.detached_at IS NOT NULL)`;
+// editableTrips 와 같은 판단을 여행 id 로(하위 쿼리라 어느 쿼리에서나 쓴다): 이 사용자가 이 여행의 모두의 것을
+// 쓸 수 있는가. 척추 규칙(item-access.ts 의 spineWritableSql)과 모임 돈 규칙(budget.ts)이 쓴다.
+// userId 에 따라 답이 다르다(보기만이면 거짓). tripId 는 isUuid 를 거친 값이다.
+export function tripWriterSql(userId: string, tripId: string): SQL {
+  return sql`EXISTS (SELECT 1 FROM trips w WHERE w.id = ${tripId}::uuid AND w.detached_at IS NULL
+    AND (w.user_id = ${userId}::text OR EXISTS (SELECT 1 FROM trip_members wm
+      WHERE wm.trip_id = w.id AND wm.user_id = ${userId}::text AND wm.role = 'editor')))`;
 }
 
 // 주인만 하는 일(여행 삭제, 초대 링크, 내보내기)의 조건.
@@ -100,17 +122,22 @@ export async function listTrips(userId: string): Promise<TripListItem[]> {
     .where(accessibleTrips(userId));
 }
 
-export type TripWithAccess = TripRow & { isOwner: boolean };
+export type TripWithAccess = TripRow & { isOwner: boolean; canEdit: boolean };
 
 // 없거나 접근할 수 없거나 id 형식이 틀리면 모두 null. 일정·장소·예산도 여행 접근 확인에 이것을 쓴다.
-// isOwner 는 화면이 버튼을 고르는 데만 쓴다. 권한 판단은 각 쿼리의 조건이 한다.
+// isOwner·canEdit(모두의 것을 고칠 수 있음 = editableTrips, #104)은 화면이 버튼을 고르고 Action 이 Google 호출을
+// 아끼는 데만 쓴다. 권한 판단은 각 쿼리의 조건이 한다.
 export async function getTrip(
   userId: string,
   tripId: string,
 ): Promise<TripWithAccess | null> {
   if (!isUuid(tripId)) return null;
   const [trip] = await db
-    .select({ ...tripColumns, isOwner: isOwnerColumn(userId) })
+    .select({
+      ...tripColumns,
+      isOwner: isOwnerColumn(userId),
+      canEdit: sql<boolean>`${editableTrips(userId)}`,
+    })
     .from(trips)
     .where(and(eq(trips.id, tripId), accessibleTrips(userId)))
     .limit(1);
@@ -129,7 +156,7 @@ export async function createTrip(
 }
 
 // 바뀐 행이 없으면(없거나 남의 것이거나 id 형식이 틀림) false.
-// 기록 여행(#103)에서는 여행 정보가 사본이라 고치지 않는다(editableTrips, 0행 → false).
+// 기록 여행(#103)의 여행 정보는 사본이고 보기만(#104)은 권한이 없어 고치지 않는다(editableTrips, 0행 → false).
 export async function updateTrip(
   userId: string,
   tripId: string,

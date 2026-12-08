@@ -647,6 +647,9 @@ export async function createScheduleItemAction(
       prev,
     );
   }
+  // 척추는 모두의 것이라 기록(#103)·보기만(#104)은 넣지 못한다(canEdit 이 거짓). 막는 것은 쿼리(spineWritableSql)지만,
+  // Google 장소를 고른 요청이면 Google 을 부르기 전에 찾을 수 없음으로 끝낸다.
+  if (!trip.canEdit) notFound();
 
   const before = await dayOrderBeforeWrite(user.id, tripId, parsed.value.date);
   // 콜백 안에서 새 일정 id 를 받아 둔다(그 뒤 그날 순서에 넣는다).
@@ -822,8 +825,10 @@ export async function updateScheduleItemAction(
   if (!trip || !item) notFound();
   // 척추·잔뼈는 지금 일정으로 정한다.
   const bone = item.forUserId !== null;
-  // 남이 더해 준 잔뼈는 고칠 수 없다. 권한은 쿼리(editableItem)가 정하지만, Google 을 부르기 전에 끝낸다.
+  // 남이 더해 준 잔뼈는 고칠 수 없고, 척추는 기록(#103)·보기만(#104)이 고칠 수 없다(canEdit 이 거짓).
+  // 권한은 쿼리(editableItem)가 정하지만, Google 을 부르기 전에 끝낸다.
   if (bone && item.forUserId !== user.id) notFound();
+  if (!bone && !trip.canEdit) notFound();
   const parsed = parseScheduleInput(values, {
     startDate: trip.startDate,
     endDate: trip.endDate,

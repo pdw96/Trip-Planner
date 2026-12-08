@@ -1,7 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { leaveTripAction, removeMemberAction } from "../member-actions";
+import { unstable_rethrow } from "next/navigation";
+import { useId, useOptimistic, useState, useTransition } from "react";
+import type { MemberRole } from "@/db/schema";
+import {
+  leaveTripAction,
+  removeMemberAction,
+  setMemberRoleAction,
+} from "../member-actions";
+import { SAVE_FAILED } from "../messages";
 
 const linkButtonClass =
   "shrink-0 text-sm text-danger hover:underline disabled:opacity-50";
@@ -81,6 +88,85 @@ export function LeaveTripButton({ tripId }: { tripId: string }) {
       </button>
       {error && (
         <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const ROLE_CHOICES: { value: MemberRole; label: string }[] = [
+  { value: "viewer", label: "보기만" },
+  { value: "editor", label: "고치기" },
+];
+
+// 주인이 함께하는 사람마다 고르는 권한(#104 설계 §5.4). 확인 창 없이 바로 바꾼다(되돌리기 쉬움).
+// 누르면 바로 그 값으로 보이고 저장한다. 실패하면 전환이 끝날 때 서버 값으로 돌아가고 문구를 보인다.
+export function MemberRoleToggle({
+  tripId,
+  memberUserId,
+  name,
+  role,
+}: {
+  tripId: string;
+  memberUserId: string;
+  name: string;
+  role: MemberRole;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [shown, setShown] = useOptimistic(role);
+  const [error, setError] = useState<string | null>(null);
+  const id = useId();
+
+  function choose(next: MemberRole) {
+    if (next === shown) return;
+    setError(null);
+    startTransition(async () => {
+      setShown(next);
+      try {
+        const result = await setMemberRoleAction(tripId, memberUserId, next);
+        setError(result.error);
+      } catch (thrown) {
+        // 찾을 수 없음(그 사이 나간 사람 등)은 Next 가 처리하게 둔다. 연결이 끊긴 것은 같은 실패 문구로.
+        unstable_rethrow(thrown);
+        setError(SAVE_FAILED);
+      }
+    });
+  }
+
+  return (
+    <span className="flex shrink-0 flex-col items-end gap-1">
+      <span className="flex items-center gap-1.5">
+        <span aria-hidden className="text-xs text-sub">
+          권한
+        </span>
+        <span
+          role="radiogroup"
+          aria-label={`${name}님의 권한`}
+          aria-describedby={error ? `${id}-error` : undefined}
+          aria-busy={pending || undefined}
+          className="inline-flex rounded-[10px] border border-field-line bg-field p-0.5"
+        >
+          {ROLE_CHOICES.map((choice) => (
+            <label
+              key={choice.value}
+              className="inline-flex h-7 cursor-pointer items-center rounded-[8px] px-2.5 text-[13px] font-semibold text-sub transition-colors has-checked:bg-foreground has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
+            >
+              <input
+                type="radio"
+                name={`${id}-role`}
+                value={choice.value}
+                checked={shown === choice.value}
+                onChange={() => choose(choice.value)}
+                className="sr-only"
+              />
+              {choice.label}
+            </label>
+          ))}
+        </span>
+      </span>
+      {error && (
+        <span id={`${id}-error`} role="alert" className="text-xs text-danger">
           {error}
         </span>
       )}

@@ -156,7 +156,7 @@ function settingsFields(config: BudgetConfig | null): BudgetSettingsFields {
 // 예산 설정(#14) + 방식·내 예산(#89). config 가 null 이면 예산을 처음 정한다(방식은 모임 통장부터).
 // sharedLeftover: 각자 방식인데 모임 행이 남아 모임 카드가 보인다 → 모임 총 예산 칸도 보인다.
 // focus: 처음 초점을 둘 칸("내 예산 정하기"로 열었으면 내 예산).
-// mineOnly: 떼어 낸 기록(#103). 모임 설정은 사본이라 내 예산 칸만 보이고, 나머지는 지금 값을 숨은 칸으로 보낸다
+// mineOnly: 떼어 낸 기록(#103)·보기만(#104). 모임 설정은 사본이거나 고칠 권한이 없어 내 예산 칸만 보이고, 나머지는 지금 값을 숨은 칸으로 보낸다
 // (sharedDirty 가 비어 서버는 모임 설정을 쓰지 않는다).
 export function BudgetSettingsForm({
   tripId,
@@ -463,7 +463,7 @@ function SettingsFields({
   );
 }
 
-// 기록(#103)의 예산 양식: 내 예산 칸 하나. 모임 칸은 지금 값 그대로 숨겨 보내 검증만 통과시킨다.
+// 기록(#103)·보기만(#104)의 예산 양식: 내 예산 칸 하나. 모임 칸은 지금 값 그대로 숨겨 보내 검증만 통과시킨다.
 function MineOnlyFields({ state }: { state: BudgetSettingsFormState }) {
   const { values, errors } = state;
   const id = useId();

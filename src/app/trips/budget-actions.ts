@@ -134,6 +134,16 @@ export async function saveBudgetSettingsAction(
     getTripBudget(user.id, tripId),
   ]);
   if (!trip) notFound();
+  // 모임 값을 쓰는 저장인가(처음 정하기·낡은 양식은 언제나, 아니면 모임 칸을 고쳤을 때만 — 아래 writeShared).
+  const sharedDirty = writesSharedSettings(
+    config !== null,
+    formData.get("sharedDirty"),
+  );
+  // 보기만(#104)은 모임 설정을 쓰지 못한다(통화·방식·모임 총액은 모두의 것이라 주인·고치기만 정한다).
+  // - 설정을 처음 만들기: 화면은 이 양식을 그리지 않아 꾸민 요청만 온다. 설정 없이는 내 예산도 쓸 곳이 없다.
+  // - 모임 칸을 고친 저장: 양식을 연 사이 보기만이 된 사람이다. 모임 값을 말없이 버리고 "저장됨" 을 보이지 않는다.
+  // 둘 다 찾을 수 없음으로 돌린다. 보기만 화면의 양식(mineOnly)은 모임 칸을 숨은 칸으로만 보내 sharedDirty 가 비어 걸리지 않는다.
+  if (!trip.canEdit && sharedDirty) notFound();
   const parsed = parseBudgetSettings(values, moneyParsers, {
     currentMode: config?.mode ?? "shared",
     canChangeMode: trip.userId === user.id,
@@ -144,10 +154,8 @@ export async function saveBudgetSettingsAction(
 
   // 모임 값은 이 양식에서 고쳤을 때만 쓴다(처음 정하기·낡은 양식은 언제나). 내 예산만 저장하면
   // 양식을 연 뒤 다른 사람이 바꾼 모임 총액·환율을 옛 값으로 되돌리지 않게 설정 쓰기를 건너뛴다.
-  const writeShared = writesSharedSettings(
-    config !== null,
-    formData.get("sharedDirty"),
-  );
+  // 보기만(#104)은 모임 설정을 쓰지 않는다(모임 칸을 고친 저장은 위에서 찾을 수 없음). 내 예산만 저장한다.
+  const writeShared = trip.canEdit && sharedDirty;
   // 건너뛰면 방식도 바꾸지 않았으니 내 예산 판단은 지금 방식(config.mode)으로 한다.
   const effectiveMode = writeShared || !config ? mode : config.mode;
 

@@ -30,7 +30,7 @@ import {
 import { type BudgetMode, isBudgetMode, type Side } from "@/lib/budget-wallets";
 import { isUuid } from "@/lib/ids";
 import { spineWritableSql, visibleItem, visibleItemSql } from "./item-access";
-import { accessibleTrips, editableTrips, isRecordTripSql } from "./trips";
+import { accessibleTrips, editableTrips, tripWriterSql } from "./trips";
 
 // 예산 쿼리(#14). 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단하고, 같은 SQL 문 안에 넣는다.
 // 조건 확인과 쓰기를 한 문(조건부 insert/update, 데이터를 바꾸는 CTE)으로 해 그 사이에 다른 요청이 끼지 않게 한다.
@@ -99,21 +99,26 @@ function scheduleConflictTarget(owner: string | null): SQL {
     : sql`(schedule_item_id, owner_user_id) WHERE owner_user_id IS NOT NULL`;
 }
 
-// 기록 여행(#103)에서 모임 쪽(owner null) 쓰기를 막는 조건. 기록의 모임 지출은 사본이라 읽기만 한다.
+// 모임 쪽(owner null) 쓰기는 모두의 것을 쓸 수 있을 때만(tripWriterSql: 기록 아님 + 주인·고치기). 기록(#103)의 모임
+// 지출은 사본이라, 보기만(#104)은 권한이 없어 읽기만 한다. 내 돈 쪽은 그대로 쓴다.
 // owner 는 ownerFor 가 정한 값(null 또는 본인), tripId 는 validIds 를 거친 값이다.
-function sideWritable(owner: string | null, tripId: string): SQL {
-  return sql`(${owner}::text IS NOT NULL OR NOT ${isRecordTripSql(tripId)})`;
+function sideWritable(
+  userId: string,
+  owner: string | null,
+  tripId: string,
+): SQL {
+  return sql`(${owner}::text IS NOT NULL OR ${tripWriterSql(userId, tripId)})`;
 }
 
 // 일정(alias "si")에 이 쪽(owner)의 돈을 쓸 수 있는가(#104). 내 돈(owner)은 볼 수 있는 일정이면 되고,
-// 모임 돈(owner null)은 척추이고 여행 규칙(기록 여행은 막음)을 통과할 때만. 잔뼈에는 모임 돈이 붙지 않는다.
+// 모임 돈(owner null)은 척추이고 여행 규칙(기록·보기만은 막음)을 통과할 때만. 잔뼈에는 모임 돈이 붙지 않는다.
 // 여행 접근(accessibleTripIdsSql)은 부르는 쪽이 따로 건다.
 function scheduleMoneyWritableSql(
   userId: string,
   tripId: string,
   owner: string | null,
 ): SQL {
-  return sql`(${visibleItemSql("si", userId)} AND (${owner}::text IS NOT NULL OR (si.for_user_id IS NULL AND ${spineWritableSql(tripId)})))`;
+  return sql`(${visibleItemSql("si", userId)} AND (${owner}::text IS NOT NULL OR (si.for_user_id IS NULL AND ${spineWritableSql(userId, tripId)})))`;
 }
 
 // budget_items 행(alias)이 붙은 일정이 위 조건을 통과하는가. 일정 없는 행(일정 밖)은 해당 없음.
@@ -126,9 +131,9 @@ function rowScheduleWritableSql(
   return sql`EXISTS (SELECT 1 FROM ${scheduleItems} si WHERE si.id = ${sql.raw(alias)}.schedule_item_id AND ${scheduleMoneyWritableSql(userId, tripId, owner)})`;
 }
 
-// 이미 있는 지출 행(alias)이 기록 여행(#103)의 모임 행이 아닌가.
-function rowWritableSql(alias: string, tripId: string): SQL {
-  return sql`(${sql.raw(alias)}.owner_user_id IS NOT NULL OR NOT ${isRecordTripSql(tripId)})`;
+// 이미 있는 지출 행(alias)을 쓸 수 있는가: 내 돈 행이거나, 모임 행이면 모두의 것을 쓸 수 있을 때(기록·보기만은 막음).
+function rowWritableSql(alias: string, userId: string, tripId: string): SQL {
+  return sql`(${sql.raw(alias)}.owner_user_id IS NOT NULL OR ${tripWriterSql(userId, tripId)})`;
 }
 
 // 접근 가능한 여행 id 서브쿼리(원시 SQL 문 안에서 쓴다).
@@ -286,7 +291,7 @@ export async function countBudgetItems(
 // 예산 통화는 금액 행이 하나도 없을 때만, 현지 통화 바꾸기·없애기는 그 통화로 적은 금액이 없을 때만.
 // 모임 예산 총액(sharedTotal)은 함께하는 사람 누구나 고친다(비울 수 있음). 방식(mode)은 여행 주인만 바꾼다(#89):
 // 처음 넣을 때 주인이 아니면 'shared', 고칠 때 주인이 아니면 기존 값을 그대로 둔다.
-// 기록 여행(#103)에서는 예산 설정이 사본이라 쓰지 않는다(t 와 뒤의 확인 모두 editableTrips, "missing").
+// 기록 여행(#103)은 예산 설정이 사본이고 보기만(#104)은 권한이 없어 쓰지 않는다(t 와 뒤의 확인 모두 editableTrips, "missing").
 export async function upsertTripBudget(
   userId: string,
   tripId: string,
@@ -411,7 +416,7 @@ async function scheduleSideWritable(
         visibleItem(userId),
         owner !== null
           ? sql`true`
-          : sql`(${scheduleItems.forUserId} IS NULL AND ${spineWritableSql(tripId)})`,
+          : sql`(${scheduleItems.forUserId} IS NULL AND ${spineWritableSql(userId, tripId)})`,
       ),
     )
     .limit(1);
@@ -541,7 +546,7 @@ export type ExtraItemWrite = {
 
 // 일정 밖 항목 넣기. 예산 설정이 있는 접근 가능한 여행일 때만. 없으면 null.
 // owner_user_id 는 side 로 서버가 정한다(모임 null, 내 돈 본인).
-// 기록 여행(#103)에서는 모임 쪽을 넣지 않는다(sideWritable, null).
+// 기록 여행(#103)과 보기만(#104)은 모임 쪽을 넣지 않는다(sideWritable, null).
 export async function createExtraItem(
   userId: string,
   tripId: string,
@@ -560,7 +565,7 @@ export async function createExtraItem(
       ${a.amount}::bigint, ${a.currency}::text, ${a.paidOn}::date, ${a.rate}::numeric, ${a.source}::text
     FROM ${tripBudgets} tb
     WHERE tb.trip_id = ${tripId}::uuid AND tb.trip_id IN ${accessibleTripIdsSql(userId)}
-      AND ${sideWritable(owner, tripId)}
+      AND ${sideWritable(userId, owner, tripId)}
       AND ${currencyAllowed(e?.currency ?? null)} AND ${currencyAllowed(a.currency)}
     RETURNING id`);
   return result.rows[0]?.id ?? null;
@@ -568,7 +573,7 @@ export async function createExtraItem(
 
 // 일정 밖 항목 고치기. 항목 id·여행 id·접근 조건·보이는 범위(모임 행 또는 내 행)·통화를 한 문에서 확인한다.
 // 쪽(owner_user_id)은 바꾸지 않는다.
-// 기록 여행(#103)에서는 모임 행을 고치지 않는다(rowWritableSql, false). 내 돈 행은 고친다.
+// 기록 여행(#103)과 보기만(#104)은 모임 행을 고치지 않는다(rowWritableSql, false). 내 돈 행은 고친다.
 export async function updateExtraItem(
   userId: string,
   tripId: string,
@@ -588,7 +593,7 @@ export async function updateExtraItem(
     FROM ${tripBudgets} tb
     WHERE b.id = ${itemId}::uuid AND b.trip_id = ${tripId}::uuid AND b.schedule_item_id IS NULL
       AND b.trip_id IN ${accessibleTripIdsSql(userId)} AND ${visibleToUserSql("b", userId)}
-      AND ${rowWritableSql("b", tripId)}
+      AND ${rowWritableSql("b", userId, tripId)}
       AND tb.trip_id = b.trip_id
       AND ${currencyAllowed(e?.currency ?? null)} AND ${currencyAllowed(a.currency)}
     RETURNING b.id`);
@@ -596,7 +601,7 @@ export async function updateExtraItem(
 }
 
 // 일정 밖 항목 지우기. 모임 행이거나 내 행일 때만.
-// 기록 여행(#103)에서는 모임 행을 지우지 않는다(false). 내 돈 행은 지운다.
+// 기록 여행(#103)과 보기만(#104)은 모임 행을 지우지 않는다(false). 내 돈 행은 지운다.
 export async function deleteExtraItem(
   userId: string,
   tripId: string,
@@ -611,7 +616,7 @@ export async function deleteExtraItem(
         isNull(budgetItems.scheduleItemId),
         itemInAccessibleTrip(userId, tripId),
         visibleToUser(userId),
-        sql`(${budgetItems.ownerUserId} IS NOT NULL OR NOT ${isRecordTripSql(tripId)})`,
+        sql`(${budgetItems.ownerUserId} IS NOT NULL OR ${tripWriterSql(userId, tripId)})`,
       ),
     )
     .returning({ id: budgetItems.id });

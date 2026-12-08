@@ -138,9 +138,9 @@ type OpenState = {
   companions: PersonOption[];
   // 국내 여행이면 장소·이동 링크를 네이버 지도로(#36).
   naverMap: boolean;
-  // 떼어 낸 기록(#103): 모두 일정은 보기만(내 돈만 적는다), 새 일정·고친 일정은 나만, 금액은 내 돈 쪽만, 장소는 Google 검색 없이
-  // 이 기록의 장소 고르기와 직접 적기만(서버가 같은 규칙으로 막는다). 끌어 옮기기는 그대로.
-  record: boolean;
+  // 모두 일정(척추)을 고칠 수 없음(= !trip.canEdit: 기록 #103, 보기만 #104). 척추는 보기만(내 돈만 적는다, 끌어 옮기기·완료 없음),
+  // 새 일정은 내 일정(잔뼈)만, 금액은 내 돈 쪽만(서버가 같은 규칙으로 막는다). 보기만은 잔뼈 장소를 Google 로 고른다.
+  spineReadOnly: boolean;
   // 고른 날을 보다가 일정의 날짜를 옮기면 그 날 목록 아래에 잠깐 보이는 안내(#53 §5.4.1).
   moved: { fromDate: string; text: string } | null;
   setMoved: (moved: { fromDate: string; text: string } | null) => void;
@@ -165,6 +165,7 @@ export function ScheduleEditorProvider({
   companions,
   naverMap,
   record,
+  spineReadOnly,
   children,
 }: {
   places: PlaceOption[];
@@ -172,7 +173,9 @@ export function ScheduleEditorProvider({
   budget: EditorBudget | null;
   companions: PersonOption[];
   naverMap: boolean;
+  // 떼어 낸 기록(#103): 장소는 Google 검색 없이 이 기록의 장소 고르기와 직접 적기만(서버가 같은 규칙으로 막는다).
   record: boolean;
+  spineReadOnly: boolean;
   children: React.ReactNode;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -188,7 +191,7 @@ export function ScheduleEditorProvider({
         budget,
         companions,
         naverMap,
-        record,
+        spineReadOnly,
         moved,
         setMoved,
       }}
@@ -237,7 +240,7 @@ export function AddScheduleItem({
     searchEnabled,
     budget,
     companions,
-    record,
+    spineReadOnly,
   } = useOpen();
   const key = `add:${date}`;
 
@@ -259,8 +262,8 @@ export function AddScheduleItem({
       </button>
     );
   }
-  if (record) {
-    // 기록의 새 일정은 언제나 내 일정(잔뼈, 서버도 그것만 넣는다). 예산이 없으면 정할 수 없으니 안내도 없다.
+  if (spineReadOnly) {
+    // 기록·보기만의 새 일정은 언제나 내 일정(잔뼈, 서버도 그것만 넣는다). 예산이 없으면 정할 수 없으니 안내도 없다.
     return (
       <ScheduleItemForm
         mode="add"
@@ -335,15 +338,18 @@ export function ScheduleItemRow({
     budget,
     companions,
     naverMap,
-    record,
+    spineReadOnly,
     setMoved,
   } = useOpen();
   const { selected } = useSelectedDay();
   const bone = item.bone;
   // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
   const guest = bone !== null && !bone.mine;
-  // 고치기·지우기·완료가 없는 줄: 기록(#103)의 모두 일정 사본, 남이 더해 준 잔뼈. 기록의 내 일정(잔뼈)은 고친다.
-  const readOnly = (record && bone === null) || guest;
+  // 고치기·지우기·완료가 없는 줄: 기록(#103)의 모두 일정 사본, 보기만(#104)의 모두 일정, 남이 더해 준 잔뼈.
+  // 내 일정(잔뼈)은 고친다.
+  const readOnly = (spineReadOnly && bone === null) || guest;
+  // 끌어 옮기기는 모두의 순서를 바꾸므로 척추를 고칠 수 있을 때만(서버 writeDayOrder 도 같은 규칙으로 막는다).
+  const canSort = sortable && !spineReadOnly;
   // 그런 줄에는 내 돈만 적을 수 있다(설계 §5.5 #103, §5.4 #104). 예산이 있으면 제목을 눌러 내 돈 양식을 연다.
   const moneyOnly = readOnly && budget !== null;
   const key = `edit:${item.id}`;
@@ -370,7 +376,7 @@ export function ScheduleItemRow({
     isDragging,
   } = useSortable({
     id: item.id,
-    disabled: bone !== null || !sortable || editing || enteringMoney,
+    disabled: bone !== null || !canSort || editing || enteringMoney,
     attributes: { roleDescription: "순서 바꾸기" },
   });
   const sortStyle = {
@@ -489,7 +495,7 @@ export function ScheduleItemRow({
     const mine = fieldsOf(item.money.mine);
     // 잔뼈는 내 돈 쪽만(itemSides). 기록은 내 돈 쪽만.
     const sides = budget
-      ? record
+      ? spineReadOnly
         ? MINE_SIDES
         : rowSides(budget, item)
       : undefined;
@@ -530,7 +536,7 @@ export function ScheduleItemRow({
           dateOptions={dateOptions}
           places={places}
           searchEnabled={searchEnabled}
-          budget={record ? (budget ?? undefined) : budget}
+          budget={spineReadOnly ? (budget ?? undefined) : budget}
           sides={sides}
           initialSide={initialSide}
           actual={{
@@ -758,7 +764,7 @@ export function ScheduleItemRow({
     );
   }
 
-  const handle = sortable ? (
+  const handle = canSort ? (
     <button
       type="button"
       ref={setActivatorNodeRef}
@@ -849,9 +855,9 @@ function ActualEntry({
   mineOnly: boolean;
   onClose: () => void;
 }) {
-  const { record } = useOpen();
+  const { spineReadOnly } = useOpen();
   const [sides] = useState(() =>
-    record || mineOnly ? MINE_SIDES : rowSides(budget, item),
+    spineReadOnly || mineOnly ? MINE_SIDES : rowSides(budget, item),
   );
   const [side, setSide] = useState<Side>(() => {
     const preferred = defaultSideFor(budget.mode, item.bone !== null);

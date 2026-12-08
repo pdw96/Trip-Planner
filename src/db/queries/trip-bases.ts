@@ -39,7 +39,7 @@ export async function listTripBases(
 // 한 문으로: 접근할 수 있는 여행이고, placeId 가 있으면 그 장소가 같은 여행의 것일 때만 넣거나 바꾼다.
 // 내 여행 id 에 남의 여행 장소 id 를 섞어 보내면 select 가 0행이라 아무것도 바뀌지 않는다.
 // 넣거나 바뀐 행이 없으면(없거나 남의 것이거나 id 형식이 틀림) false.
-// 기록 여행(#103)에서는 기준점이 사본이라 정하지 않는다(editableTrips, 0행 → false).
+// 기록 여행(#103)은 기준점이 사본이고 보기만(#104)은 권한이 없어 정하지 않는다(editableTrips, 0행 → false).
 export async function setTripBase(
   userId: string,
   tripId: string,
