@@ -1,0 +1,2 @@
+ALTER TABLE "trip_members" ADD COLUMN "role" text DEFAULT 'editor' NOT NULL;--> statement-breakpoint
+ALTER TABLE "trip_members" ADD CONSTRAINT "trip_members_role_check" CHECK ("trip_members"."role" IN ('viewer', 'editor'));

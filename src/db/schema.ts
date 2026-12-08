@@ -157,6 +157,9 @@ export type NewTrip = typeof trips.$inferInsert;
 // --- 함께하는 사람 (#15) ---
 // 주인은 trips.user_id 이고 여기에는 주인이 아닌 사람만 넣는다.
 
+// 함께하는 사람의 권한(#104). 보기만은 모두의 것을 못 바꾸고 내 몫(잔뼈·내 돈·내 예산)만 쓴다.
+export type MemberRole = "viewer" | "editor";
+
 export const tripMembers = pgTable(
   "trip_members",
   {
@@ -169,10 +172,14 @@ export const tripMembers = pgTable(
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // 'viewer'(보기만) | 'editor'(고치기). 이 칸이 생기기 전부터 함께하던 사람은 'editor' 로 채웠고(마이그레이션 0016),
+    // 새로 들어오는 사람은 'viewer' 다. 주인은 trips.user_id 라 이 표에 행이 없다.
+    role: text("role").$type<MemberRole>().notNull().default("viewer"),
   },
   (t) => [
     primaryKey({ columns: [t.tripId, t.userId] }),
     index("trip_members_user_id_idx").on(t.userId),
+    check("trip_members_role_check", sql`${t.role} IN ('viewer', 'editor')`),
   ],
 );
 
