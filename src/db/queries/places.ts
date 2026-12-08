@@ -146,9 +146,9 @@ export async function findPlaceIdByGoogleId(
   return row?.id ?? null;
 }
 
-// 접근할 수 있는 여행일 때만 넣는다. 좌표는 서버가 Google 에서 받은 값만 받는다.
-// 확인과 넣기 사이에 여행이 지워지면 FK 오류가 나고, 액션이 저장 실패로 처리한다.
-// 기록 여행(#103)과 보기만(#104)은 장소를 넣지 않는다(editableTrips, "not_found").
+// 모두의 것을 고칠 수 있는 여행(editableTrips)일 때만 넣는다. 권한 확인과 넣기를 한 문(insert … select)으로 해,
+// 확인 직후 보기만으로 바뀐 사람의 요청이 넣지 못하게 한다(#104). 좌표는 서버가 Google 에서 받은 값만 받는다.
+// 기록 여행(#103)과 보기만(#104)은 장소를 넣지 않는다(0행 → "not_found").
 export async function createPlace(
   userId: string,
   tripId: string,
@@ -159,27 +159,48 @@ export async function createPlace(
   { ok: true; id: string } | { ok: false; reason: "not_found" | "duplicate" }
 > {
   if (!validIds(tripId)) return { ok: false, reason: "not_found" };
-  const [trip] = await db
-    .select({ id: trips.id })
-    .from(trips)
-    .where(and(eq(trips.id, tripId), editableTrips(userId)))
-    .limit(1);
-  if (!trip) return { ok: false, reason: "not_found" };
+  const r = regionColumns(region);
   try {
     const [row] = await db
       .insert(places)
-      .values({
-        tripId: trip.id,
-        googlePlaceId: input.googlePlaceId,
-        label: input.label,
-        category: input.category,
-        memo: input.memo,
-        lat: coords.lat,
-        lng: coords.lng,
-        coordsFetchedAt: new Date(),
-        ...regionColumns(region),
-      })
+      .select(
+        db
+          .select({
+            id: sql<string>`gen_random_uuid()`.as("id"),
+            tripId: trips.id,
+            googlePlaceId: sql<string>`${input.googlePlaceId}::text`.as(
+              "google_place_id",
+            ),
+            label: sql<string>`${input.label}::text`.as("label"),
+            lat: sql<number>`${coords.lat}::double precision`.as("lat"),
+            lng: sql<number>`${coords.lng}::double precision`.as("lng"),
+            coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
+            category: sql<string>`${input.category}::text`.as("category"),
+            memo: sql<string | null>`${input.memo}::text`.as("memo"),
+            countryPlaceId: sql<string | null>`${r.countryPlaceId}::text`.as(
+              "country_place_id",
+            ),
+            regionPlaceId: sql<string | null>`${r.regionPlaceId}::text`.as(
+              "region_place_id",
+            ),
+            cityPlaceId: sql<string | null>`${r.cityPlaceId}::text`.as(
+              "city_place_id",
+            ),
+            regionSource: sql<string | null>`${r.regionSource}::text`.as(
+              "region_source",
+            ),
+            regionCheckedAt:
+              sql<Date | null>`${r.regionCheckedAt?.toISOString() ?? null}::timestamptz`.as(
+                "region_checked_at",
+              ),
+            createdAt: sql<Date>`now()`.as("created_at"),
+            updatedAt: sql<Date>`now()`.as("updated_at"),
+          })
+          .from(trips)
+          .where(and(eq(trips.id, tripId), editableTrips(userId))),
+      )
       .returning({ id: places.id });
+    if (!row) return { ok: false, reason: "not_found" };
     return { ok: true, id: row.id };
   } catch (err) {
     if (isDuplicatePlaceError(err)) return { ok: false, reason: "duplicate" };
