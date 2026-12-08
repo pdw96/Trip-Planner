@@ -304,7 +304,30 @@ export const scheduleItems = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (t) => [index("schedule_items_trip_id_date_idx").on(t.tripId, t.date)],
+  (t) => [
+    index("schedule_items_trip_id_date_idx").on(t.tripId, t.date),
+    // 척추·잔뼈 모양(#104 설계 §5.10). 잔뼈의 모임 돈 금지는 budget_items 에 걸쳐 CHECK 로 걸 수 없어 쿼리가 지킨다.
+    // 잔뼈는 모두의 장소를 잇지 않는다(장소 값은 잔뼈 칸에).
+    check(
+      "schedule_items_bone_no_place_id_check",
+      sql`${t.forUserId} IS NULL OR ${t.placeId} IS NULL`,
+    ),
+    // 척추는 잔뼈 장소 칸을 쓰지 않는다.
+    check(
+      "schedule_items_spine_no_bone_place_check",
+      sql`${t.forUserId} IS NOT NULL OR (${t.placeGoogleId} IS NULL AND ${t.placeLat} IS NULL AND ${t.placeLng} IS NULL AND ${t.placeCoordsFetchedAt} IS NULL)`,
+    ),
+    // 좌표는 위도·경도가 함께 있고, 있으면 받은 시각도 있다. Google 에 물었는데 좌표가 없으면 받은 시각만 있다(places 와 같은 뜻).
+    check(
+      "schedule_items_place_coords_check",
+      sql`(${t.placeLat} IS NULL) = (${t.placeLng} IS NULL) AND (${t.placeLat} IS NULL OR ${t.placeCoordsFetchedAt} IS NOT NULL)`,
+    ),
+    // 잔뼈는 순서를 저장하지 않는다(보일 때 hangBones 가 시각으로 건다).
+    check(
+      "schedule_items_bone_no_position_check",
+      sql`${t.forUserId} IS NULL OR ${t.position} IS NULL`,
+    ),
+  ],
 );
 
 export type ScheduleItem = typeof scheduleItems.$inferSelect;
