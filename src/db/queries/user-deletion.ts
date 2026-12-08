@@ -6,18 +6,18 @@ import { type SQL, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 
-// 넘겨받을 사람(설계 §5.1-1): 그 여행의 함께하는 사람 중 가장 먼저 들어온 사람, 같은 시각이면 user_id 순.
+// 넘겨받을 사람(설계 §5.1-1, #104 §5.6): 그 여행의 고치기인 사람 중 가장 먼저 들어온 사람, 고치기가 없으면 보기만인
+// 사람 중 가장 먼저 들어온 사람(여행과 남은 사람의 몫을 지우지 않는다). 같은 시각이면 user_id 순.
 // tripAlias 는 바깥 질의에서 trips 행의 별칭. 미리 보기와 실제 탈퇴가 같은 조각을 써서 어긋나지 않는다.
 export function heirSql(tripAlias: string): SQL {
   if (!/^[a-z_][a-z0-9_]*$/.test(tripAlias)) {
     throw new Error("heirSql: 별칭 형식이 틀렸어요.");
   }
-  // #104(권한 나누기)를 만들면 여기에 "고칠 수 있는 사람" 조건을 더하고, 아무도 없을 때를 정한다
-  // (지금은 heir 가 NULL 이면 넘기지 않고 지운다 — 그런 여행은 아직 없다).
+  // 함께하는 사람이 하나도 없는 여행만 heir 가 NULL 이라 지운다.
   return sql`(
     SELECT hm.user_id FROM trip_members hm
     WHERE hm.trip_id = ${sql.raw(tripAlias)}.id
-    ORDER BY hm.joined_at, hm.user_id
+    ORDER BY (hm.role = 'editor') DESC, hm.joined_at, hm.user_id
     LIMIT 1
   )`;
 }

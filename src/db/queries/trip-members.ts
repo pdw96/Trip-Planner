@@ -3,7 +3,13 @@ import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { cache } from "react";
 import { db } from "@/db";
-import { tripMembers, tripRecordCompanions, trips, user } from "@/db/schema";
+import {
+  type MemberRole,
+  tripMembers,
+  tripRecordCompanions,
+  trips,
+  user,
+} from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { CompanionRow } from "@/lib/trip-people";
 import { detachMembersCtes, reattachRecordCtes } from "./trip-records";
@@ -19,6 +25,8 @@ export type TripPerson = {
   name: string;
   image: string | null;
   isOwner: boolean;
+  // 주인은 "owner", 함께하는 사람은 보기만·고치기(#104). 화면이 표시와 버튼을 고르는 데만 쓴다.
+  role: MemberRole | "owner";
 };
 
 // 접근할 수 없으면 null. 주인 먼저, 그다음 참여한 순서.
@@ -40,7 +48,12 @@ export const listTripPeople = cache(async function listTripPeople(
     .limit(1);
   if (!trip) return null;
   const members = await db
-    .select({ userId: user.id, name: user.name, image: user.image })
+    .select({
+      userId: user.id,
+      name: user.name,
+      image: user.image,
+      role: tripMembers.role,
+    })
     .from(tripMembers)
     .innerJoin(user, eq(user.id, tripMembers.userId))
     .where(
@@ -62,6 +75,7 @@ export const listTripPeople = cache(async function listTripPeople(
       name: trip.ownerName,
       image: trip.ownerImage ?? null,
       isOwner: true,
+      role: "owner" as const,
     },
     ...members.map((m) => ({ ...m, image: m.image ?? null, isOwner: false })),
   ];
@@ -158,6 +172,7 @@ export type JoinResult = {
 
 // 링크 확인과 넣기를 한 문으로 한다. 주인·상한 초과·틀린 해시·이미 멤버면 null.
 // 동시에 참여하면 상한을 조금 넘을 수 있다(설계 §5.1).
+// 새로 들어온 사람은 언제나 보기만이다(#104 §5.1, 기록이 붙어 돌아오는 사람도). 주인이 고치기로 바꿔 준다.
 // 기록 여행(#103)에는 참여하지 않는다(t.detached_at IS NULL, 링크가 남아 있어도 null).
 // 같은 문에서 이 사람이 이 여행에서 떼어 낸 기록 하나를 붙인다(#103 §5.4, trip-records.ts 의 reattachRecordCtes).
 // 돌아온 일정은 잔뼈라 순서를 저장하지 않아(#104 §5.5) 부르는 쪽이 맞출 것이 없다. 데이터를 바꾸는 CTE 는 바깥 SELECT 가
@@ -171,8 +186,8 @@ export async function joinTrip(
     reattached_record_id: string | null;
   }>(sql`
     WITH joined AS (
-      INSERT INTO trip_members (trip_id, user_id)
-      SELECT t.id, ${userId}::text FROM trips t
+      INSERT INTO trip_members (trip_id, user_id, role)
+      SELECT t.id, ${userId}::text, 'viewer' FROM trips t
       WHERE t.invite_token_hash = ${hash}::text
         AND t.detached_at IS NULL
         AND t.user_id <> ${userId}::text
@@ -189,6 +204,35 @@ export async function joinTrip(
     tripId: first.trip_id,
     reattachedRecordId: first.reattached_record_id ?? null,
   };
+}
+
+// 함께하는 사람의 권한을 바꾼다(#104). 부른 사람이 그 여행의 주인이고 기록이 아니며, 대상이 지금 멤버일 때만 한 문으로.
+// 아니면 바뀐 행이 없어 false(찾을 수 없음). 주인 자신은 멤버 행이 없어 바꿀 수 없다.
+export async function setMemberRole(
+  ownerId: string,
+  tripId: string,
+  memberUserId: string,
+  role: MemberRole,
+): Promise<boolean> {
+  if (!isUuid(tripId)) return false;
+  const rows = await db
+    .update(tripMembers)
+    .set({ role })
+    .where(
+      and(
+        eq(tripMembers.tripId, tripId),
+        eq(tripMembers.userId, memberUserId),
+        inArray(
+          tripMembers.tripId,
+          db
+            .select({ id: trips.id })
+            .from(trips)
+            .where(and(ownedTrips(ownerId), isNull(trips.detachedAt))),
+        ),
+      ),
+    )
+    .returning({ tripId: tripMembers.tripId });
+  return rows.length > 0;
 }
 
 // [참여] 실패 사유를 가리는 데만 쓴다. 초대 해시로 찾은 여행에만 부른다(findInvite 와 같은 까닭으로 userId 를 받지 않는다).
