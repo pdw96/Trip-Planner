@@ -11,7 +11,7 @@
 - **개인정보 먼저(2026-12-01 사용자와 정함)**: #139·#141·#146·#142·#147 은 끝. 처리방침은 2026-12-04 에 공개하고 시행일은 2026-12-12(Neon 사본이 완전히 없어진 뒤, 사용자 결정으로 미리 공개). 처리방침과 실제를 어긋나게 하는 변경은 `.claude/rules/privacy-policy.md`. 다음은 #194 의 남은 PR(처리방침 개정 — 2026-12-12 이후에만 낸다, #194 댓글 '남은 것')과 #164 의 나머지. 변호사 질문은 #186 — 위탁·국외 이전(Q2·Q3) 답이 바꾸는 것은 처리방침 새 판으로 고친다.
 - **#164 회원 접속기록**: PR 1(#201)로 기록 코드·버킷 정의·운영 문서가 들어갔고 수집은 꺼져 있다. 남은 것: ① 운영자가 `infra/README.md` '회원 접속기록 버킷 (운영자, #164)' 대로 apply 하고 `MEMBER_ACCESS_BUCKET` 을 Vercel Production 에 Sensitive 로 넣기(넣으면 `docs/access-rights.md` 에 한 줄) ② #194 의 접속기록 문구가 든 처리방침 판이 시행된 뒤 PR 2(계획 `docs/superpowers/plans/2026-12-04-member-access-log.md` Task 9) — 켜는 것은 그 판의 플래그다. 열람 요청 대응은 `docs/runbooks/member-access-requests.md`.
 - Terraform 자동화(제안, 사용자가 고른다): #204 좁은 읽기 역할로 CI plan(Dependabot `terraform` 생태계도 함께 볼지, #120) → #203 `human-approved` 라벨을 Environment 승인으로 옮길지 → #205 CD 는 보안 점검(#186) 뒤.
-- **#104 함께하는 사람 권한**: PR 1(#211)로 일정이 척추(모두의 일정)·잔뼈(개인 일정)로 나뉘었다(설계 `docs/superpowers/specs/2026-12-07-schedule-spine-design.md`, 권한 규칙 `src/db/queries/item-access.ts`). 다음은 #209(보기만 / 고치기 역할, draft)를 #211 위에 다시 만든다. 그 PR 의 둘째 마이그레이션에서 0015 의 SQL 을 다시 실행해 배포 사이 옛 코드가 만든 모양(잔뼈의 모임 돈·장소 잇기·순서)을 정리하고 CHECK 를 건다 — 데이터 마이그레이션은 손으로 쓰는 custom 파일이라 `.claude/settings.json` 의 `Edit(./drizzle/**)` 막기를 잠시 빼는 사용자 승인이 다시 필요하고, CHECK 전에 좌표 세 칸이 일부만 찬 행을 먼저 센다. 그다음 PR 2(주인 넘기기). 남은 지적은 #120(#211 댓글).
+- **#104 함께하는 사람 권한**: PR 1(#211)로 일정이 척추(모두의 일정)·잔뼈(개인 일정)로 나뉘었고(설계 `docs/superpowers/specs/2026-12-07-schedule-spine-design.md`, 권한 규칙 `src/db/queries/item-access.ts`), #217 로 보기만/고치기 권한이 들어갔다(설계 `docs/superpowers/specs/2026-12-04-member-roles-design.md`, 새로 들어온 사람은 보기만). 다음은 PR 2: 주인 넘기기와 탈퇴 화면에서 넘겨받을 사람 고르기(설계 §5.6·§7 의 5·6). 옛 #209(draft)는 #217 로 대체됐다.
 - #126 을 나눈 순서: **#134 새 여행 양식·나라·지역 한 줄** → #126 다녀온 곳 지도 → #135 나라·지역으로 고르기. #134 를 시작하기 전에 운영 장소의 지역이 채워졌는지 본다(여행을 열어야 채워진다). 그다음 #127 추억의 내가 쓴 돈. #128 홈만의 기능은 무엇을 누구에게 보일지부터 정한다.
 - #121 따로 만든 여행을 함께 가는 여행에 합치기
 - 기능: #109 네이버 길찾기 바로 열기 — #36 을 부산 여행에서 써 본 뒤 한 번 더 누르는 게 불편하면 한다
@@ -34,7 +34,7 @@
   - 마이그레이션 0008(#89, 머지 커밋 `7ff21c0`): 옛 코드가 `budget_items.owner_user_id` 를 몰라 남의 내 돈 지출이 모두에게 보인다.
   - DB 전환(#146): 2026-12-04 의 전환 배포(`dpl_DEMrtYB…`)보다 이전 배포는 Neon 을 가리키도록 빌드돼 있다. 그 배포로 되돌리지 않는다 — Neon 은 같은 날 통합 해제·삭제해 그 배포는 DB 에 붙지 못한다.
   - 척추·잔뼈(#211, 머지 커밋 `9a91b04`, 배포 `dpl_38rvxayHb7hwcUDTeuHqdgYyLeze`, 마이그레이션 0014·0015): 옛 코드가 `schedule_item_people`·잔뼈 규칙을 몰라 개인 일정이 여행 사람 모두에게 보이고 누구나 고치거나 지울 수 있다.
-  - 권한 나누기(#104 PR 1, 머지 커밋·배포는 머지 뒤 docs PR 에서 채운다, 마이그레이션 0016~0019): 옛 코드가 `trip_members.role` 을 몰라 보기만 함께하는 사람도 모두의 일정·장소·숙소·예산을 고치고 지울 수 있다.
+  - 권한 나누기(#104 PR 1 #217, 머지 커밋 `6e52e6a`, 배포 `dpl_CPjPWNnyThk4rPXp8s6LjAasrH3e`, 마이그레이션 0016~0019): 옛 코드가 `trip_members.role` 을 몰라 보기만 함께하는 사람도 모두의 일정·장소·숙소·예산을 고치고 지울 수 있다.
 - **Dependabot ignore**: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
 - **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다). 초대 비밀값이 잠깐 남는 곳(요청 로그, 로그인 중 Better Auth `verification` 행 — 10분 뒤 쓸 수 없고 매시간 정리(#194)가 지움, 옛 `/invite/<토큰>` 링크의 경로)은 공유 설계 §5.3 의 6 과 `/invite#<토큰>` 변경(#149) — #142 에 적을 때 지금 코드로 다시 본다.
 - **배포**:
@@ -50,5 +50,5 @@
   - 머지된 작업 브랜치를 다시 쓸 때 auto 모드에서 `--force-with-lease` 가 막힐 수 있다. 새 main 위 커밋에 옛 원격 브랜치를 merge 해 일반 push 한다(#97).
   - 검사를 `| tail` 로 보면 종료 코드가 가려진다. 커밋 전 `npm run lint` 는 출력을 파일로 보내고 종료 코드를 따로 본다(#15).
   - 컨테이너의 `node_modules` 가 lock 보다 낡을 수 있다. lint 가 `biome.json` 을 못 읽는 등 설정 오류가 나면 `npm ci`(#91).
-  - 운영자에게 프로덕션 DB 의 SQL 을 부탁할 때는 런북 블록을 가리키지 말고 접속 명령과 SQL 을 그대로 준다. 읽기만이면 `PGOPTIONS='-c default_transaction_read_only=on' psql -X`. 2026-12-07 에 전환 런북 4단계 블록을 통째로 붙여 복원 명령이 함께 돌았다(파일이 없어 실패, 변경 없음, `docs/access-log-review.md` 점검 기록).
+  - 운영자에게 프로덕션 DB 의 SQL 을 부탁할 때는 런북 블록을 가리키지 말고 접속 명령과 SQL 을 그대로 준다. 읽기만이면 `PGOPTIONS='-c default_transaction_read_only=on' psql -X`. 접속 방법은 Auth Proxy + psql 만이다(`docs/access-log-review.md` '접속 규칙', Studio 는 접속지가 남지 않아 쓰지 않음). 2026-12-08 #217 에서 세션이 이 규칙을 보지 않고 Studio 를 권해 운영자가 Studio 로 집계를 돌렸다 — 운영자에게 접속 방법을 안내하기 전에 그 '접속 규칙' 을 읽는다. 2026-12-07 에 전환 런북 4단계 블록을 통째로 붙여 복원 명령이 함께 돌았다(파일이 없어 실패, 변경 없음, `docs/access-log-review.md` 점검 기록).
   - 단위 시험(`npm test`)이 읽는 순수 모듈(`src/lib/*.ts` 중 시험 대상)은 다른 모듈을 import 하지 않는다.
