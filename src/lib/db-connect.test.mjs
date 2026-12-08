@@ -373,3 +373,119 @@ test("createPool cloudsql concurrent failures make one new connector", async () 
     second.close();
   }
 });
+
+// 시작 패킷에 AuthenticationOk·ReadyForQuery 로 답하는 가짜 서버(연결 성공까지만).
+async function okServer() {
+  const sockets = new Set();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.once("data", () => {
+      const auth = Buffer.alloc(9);
+      auth.write("R", 0);
+      auth.writeInt32BE(8, 1);
+      auth.writeInt32BE(0, 5);
+      const ready = Buffer.alloc(6);
+      ready.write("Z", 0);
+      ready.writeInt32BE(5, 1);
+      ready.write("I", 5);
+      socket.write(Buffer.concat([auth, ready]));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: server.address().port,
+    close: () => {
+      for (const s of sockets) s.destroy();
+      server.close();
+    },
+  };
+}
+
+test("createPool cloudsql retry succeeds on promise and callback connect", async () => {
+  const first = await errorServer("28000");
+  const ok = await okServer();
+  const { calls, deps } = portDeps([first.port, ok.port, ok.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    const client = await pool.connect();
+    client.release();
+    const [error, cbClient, done] = await new Promise((resolve) =>
+      pool.connect((...args) => resolve(args)),
+    );
+    assert.equal(error, undefined);
+    assert.equal(typeof cbClient.query, "function");
+    assert.equal(done, cbClient.release);
+    done();
+    assert.equal(calls.connector, 2);
+    assert.deepEqual(calls.close, [0]);
+  } finally {
+    await pool.end();
+    first.close();
+    ok.close();
+  }
+});
+
+test("createPool cloudsql concurrent failures share one slow reload", async () => {
+  const first = await errorServer("28000");
+  const ok = await okServer();
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { calls, deps } = portDeps([first.port, ok.port, ok.port]);
+  const create = deps.createConnector;
+  deps.createConnector = (auth) => {
+    const connector = create(auth);
+    if (calls.connector !== 2) return connector;
+    // 새 커넥터의 옵션 구하기가 늦게 끝난다.
+    return {
+      ...connector,
+      getOptions: async (opts) => {
+        await gate;
+        return connector.getOptions(opts);
+      },
+    };
+  };
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    const pending = [pool.connect(), pool.connect(), pool.connect()];
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    release();
+    const clients = await Promise.all(pending);
+    for (const c of clients) c.release();
+    assert.equal(calls.connector, 2);
+    assert.deepEqual(calls.close, [0]);
+  } finally {
+    await pool.end();
+    first.close();
+    ok.close();
+  }
+});
+
+test("createPool cloudsql does not make a connector after end", async () => {
+  const first = await errorServer("28000");
+  const { calls, deps } = portDeps([first.port, first.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  try {
+    await assert.rejects(pool.connect(), { code: "28000" });
+    const before = calls.connector;
+    await pool.end();
+    await assert.rejects(pool.connect(), /end/);
+    assert.equal(calls.connector, before);
+  } finally {
+    first.close();
+  }
+});

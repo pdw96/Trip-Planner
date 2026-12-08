@@ -97,6 +97,7 @@ function cloudSqlAuth(
 // 커넥터는 이것들을 타이머로 갱신하는데, Vercel 함수는 요청이 없으면 얼어 타이머가 돌지 않는다.
 // 깨어난 첫 연결은 만료된 것으로 붙어 인증 실패(Postgres 28000)나 TLS·소켓 오류를 받는다.
 // 서버가 보낸 다른 Postgres 오류(severity 칸이 있다)와 연결 시간 초과는 낡은 인증 때문이 아니므로 다시 붙지 않는다.
+// 소켓 오류는 진짜 네트워크 장애와 가를 수 없어 함께 다시 붙는다. 장애 중에는 요청마다 커넥터를 한 번 더 만들지만 한 번뿐이다.
 export function isStaleConnectorError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const e = error as Error & { code?: unknown; severity?: unknown };
@@ -114,6 +115,8 @@ class DeferredPool extends pg.Pool {
   #ready: Promise<void> | null = null;
   // 커넥터를 새로 만들 때마다 오른다. 동시에 실패한 연결들이 커넥터를 한 번만 새로 만들게 한다.
   #generation = 0;
+  // 지금 options 에 든 stream 을 준 커넥터의 세대. 실패한 연결이 어느 커넥터를 썼는지 가른다.
+  #optionsGeneration = -1;
 
   constructor(
     config: pg.PoolConfig,
@@ -126,16 +129,22 @@ class DeferredPool extends pg.Pool {
   }
 
   #prepare(): Promise<void> {
-    this.#ready ??= this.#load().then(
+    if (this.#ready) return this.#ready;
+    const generation = this.#generation;
+    const ready: Promise<void> = this.#load().then(
       (extra) => {
+        // 그사이 커넥터를 다시 만들었으면(renew) 낡은 결과로 새 stream 을 덮지 않는다.
+        if (generation !== this.#generation) return;
         Object.assign(this.options, extra);
+        this.#optionsGeneration = generation;
       },
       (error: unknown) => {
-        this.#ready = null;
+        if (this.#ready === ready) this.#ready = null;
         throw error;
       },
     );
-    return this.#ready;
+    this.#ready = ready;
+    return ready;
   }
 
   // generation 의 커넥터로 붙다 실패했을 때, 아직 그 커넥터를 쓰고 있으면 닫고 다음 연결 때 새로 만들게 한다.
@@ -152,11 +161,15 @@ class DeferredPool extends pg.Pool {
 
   async #checkout(): Promise<pg.PoolClient> {
     await this.#prepare();
-    const generation = this.#generation;
+    // super.connect 가 쓰는 stream 의 세대를 같은 틱에서 잡는다.
+    const generation = this.#optionsGeneration;
     try {
       return await super.connect();
     } catch (error) {
-      if (!isStaleConnectorError(error)) throw error;
+      // 닫힌 pool 에 커넥터를 새로 만들면 갱신 타이머가 남아 스크립트가 끝나지 않는다.
+      if (this.ending || this.ended || !isStaleConnectorError(error)) {
+        throw error;
+      }
       // 오류는 거르개(src/lib/log-scrub.ts)를 지나 이름과 code 만 남는다.
       console.warn("[db] 연결 실패 — 커넥터를 새로 만들어 다시 붙는다", error);
       this.#renew(generation);
