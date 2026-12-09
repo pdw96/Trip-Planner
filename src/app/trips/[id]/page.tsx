@@ -73,8 +73,8 @@ async function TripDetail({
           <p className="text-sub break-words">
             <Suspense fallback={null}>
               <RegionLine userId={user.id} tripId={trip.id} />
-            </Suspense>{" "}
-            · {formatLongRange(trip.startDate, trip.endDate)} ·{" "}
+            </Suspense>
+            {formatLongRange(trip.startDate, trip.endDate)} ·{" "}
             {stayLength(trip.startDate, trip.endDate)}
           </p>
         </div>
