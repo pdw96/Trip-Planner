@@ -47,6 +47,12 @@ paths:
 - 받기: Geocoding API **v4** 역지오코딩(머리글 키, 필드 마스크 `results.placeId,results.types`). v3 는 키를 `key` 쿼리로만 받아 쓰지 않는다. 해안 끝 장소는 약 300m 주변 네 점을 묻는다. 한꺼번에 몰리면 429 라 자동 채우기는 동시 3건·429 한 번 다시.
 - 표 다시 만들기: `scripts/region-table/build.mjs`(파일 머리에 실행법). 표에 없는 ID 는 Vercel 로그 `[regions] 표에 없는 ID: <종류> <ID>`(행정구역 개편 신호). Google 단위는 ISO·행안부를 그대로 따르지 않는다 — 이름은 표가, 구조는 Google 이 정한다.
 
+## 다녀온 곳 지도(#126)
+
+- 경계 표 `src/lib/region-geo/<나라>.ts` 는 생성물이다. 만들기는 `scripts/region-geo/build.mjs`(파일 머리에 실행법). 지역 표(`region-table.ts`)를 다시 만들면 경계 표도 함께 다시 만든다 — 경계는 지역 표의 Place ID 에만 잇는다. 응답 캐시가 있으면 Google 호출 0건.
+- 지도는 서버가 그린 SVG(`src/lib/geo-svg.ts`, 순수). 경계 표·지역 표는 브라우저로 보내지 않는다. 경계가 없으면 그 부분만 빠지고 Vercel 로그 `[region-geo] 경계 없음: <ID>`.
+- 세는 장소는 여행 한 줄(#134)과 같은 `resolveCountedStops`(`src/lib/regions.ts`). `loadTripLists(..., { visited: true })` 일 때만 집계한다.
+
 ## 공휴일
 
 - Vercel 환경 변수 `DATA_GO_KR_SERVICE_KEY`(Production·Preview). 세션에서는 `apis.data.go.kr` 이 막혀 있다. 실패하면 Vercel 로그에 `[holidays]` 한 줄(키는 가림).
