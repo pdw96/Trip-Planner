@@ -218,7 +218,7 @@ export function naverRule(
 }
 
 export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
-  if (placeId === null) return false;
+  if (placeId === null) return rule.fallback;
   if (rule.krPlaceIds.includes(placeId)) return true;
   if (rule.otherPlaceIds.includes(placeId)) return false;
   return rule.fallback;

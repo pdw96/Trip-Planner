@@ -240,12 +240,13 @@ test("naverRule: 장소 나라로 고르고, 나라 모르는 장소는 주 나�
   assert.equal(opensNaver(kr, "a"), true);
   assert.equal(opensNaver(kr, "b"), false);
   assert.equal(opensNaver(kr, "c"), true);
-  assert.equal(opensNaver(kr, null), false);
+  assert.equal(opensNaver(kr, null), true);
   assert.equal(opensNaver(kr, "unknown"), true);
 
   const none = naverRule(places, null);
   assert.equal(opensNaver(none, "c"), false);
   assert.equal(opensNaver(none, "a"), true);
+  assert.equal(opensNaver(none, null), false);
 });
 
 test("naverRule: 두 목록은 나라를 아는 장소만, 값은 평범한 데이터", () => {

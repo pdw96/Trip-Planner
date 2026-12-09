@@ -620,10 +620,7 @@ export function ScheduleItemRow({
         ? { label: item.place, googlePlaceId: item.placeGoogleId }
         : undefined;
   // 이어진 장소는 그 장소의 나라로, 잔뼈 장소·글자만 적은 장소는 나라를 몰라 여행의 주 나라로(#134).
-  const useNaver =
-    item.placeId !== null
-      ? opensNaver(naverMap, item.placeId)
-      : naverMap.fallback;
+  const useNaver = opensNaver(naverMap, item.placeId);
   const placeHref = linkedPlace
     ? useNaver
       ? naverSearchUrl(linkedPlace.label)
