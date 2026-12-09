@@ -80,15 +80,10 @@ export function ownedTrips(userId: string): SQL {
 const {
   inviteTokenHash: _inviteTokenHash,
   inviteTokenCreatedAt: _inviteTokenCreatedAt,
-  destination: _destination,
-  countryCode: _countryCode,
   ...tripColumns
 } = getTableColumns(trips);
 
-export type TripRow = Omit<
-  Trip,
-  "inviteTokenHash" | "inviteTokenCreatedAt" | "destination" | "countryCode"
->;
+export type TripRow = Omit<Trip, "inviteTokenHash" | "inviteTokenCreatedAt">;
 
 function isOwnerColumn(userId: string) {
   return sql<boolean>`${trips.userId} = ${userId}`;

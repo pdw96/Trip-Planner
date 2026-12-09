@@ -107,12 +107,9 @@ export const trips = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
-    destination: text("destination").notNull().default(""),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
     notes: text("notes"),
-    // 여행 나라(#100, 옛 값). #134 부터 코드가 읽지도 쓰지도 않는다(나라는 일정 장소에서 정한다). PR 2 가 칸째 지운다.
-    countryCode: text("country_code"),
     // 초대 링크(#15). 비밀값 원문은 저장하지 않고 SHA-256 hex 만 둔다. null 이면 링크가 꺼져 있다.
     inviteTokenHash: text("invite_token_hash").unique(),
     inviteTokenCreatedAt: timestamp("invite_token_created_at", {
@@ -143,11 +140,6 @@ export const trips = pgTable(
       .on(t.userId, t.detachedFromTripId)
       .where(sql`${t.detachedFromTripId} IS NOT NULL`),
     check("trips_dates_check", sql`${t.endDate} >= ${t.startDate}`),
-    // 모양만 막는다. 어떤 코드가 있는 나라인지는 앱(src/lib/countries.ts)이 정한다.
-    check(
-      "trips_country_code_check",
-      sql`${t.countryCode} IS NULL OR ${t.countryCode} ~ '^[A-Z]{2}$'`,
-    ),
   ],
 );
 
