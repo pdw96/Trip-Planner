@@ -20,7 +20,8 @@ export type MapInput = {
   width: number;
   height: number;
 };
-export type MapLayer = { tone: Tone; d: string };
+// layers 는 shape 마다 하나(id = shape id). evenodd 로 그리므로 서로 겹친 shape 의 고리가 섞여 지워지지 않게 나눈다.
+export type MapLayer = { id: string; tone: Tone; d: string };
 export type MapFrame = {
   x: number;
   y: number;
@@ -195,7 +196,7 @@ function drawFrame(
     y: Number(round1(frame.y)),
     w: Number(round1(frame.w)),
     h: Number(round1(frame.h)),
-    outline: { tone: opt.outlineTone, d: "" },
+    outline: { id: "outline", tone: opt.outlineTone, d: "" },
     layers: [],
     dots: [],
     labels: [],
@@ -204,7 +205,7 @@ function drawFrame(
   const { k, s, px, py } = fit(items, frame, opt.margin);
 
   const outlineParts: string[] = [];
-  const byTone = new Map<Tone, string[]>();
+  const byShape = new Map<MapShape, string[]>();
   const dots: { x: number; y: number; tone: Tone }[] = [];
   const addDot = (it: Item) => {
     const x = Number(
@@ -259,9 +260,9 @@ function drawFrame(
     const d = `M${pts.join("L")}Z`;
     if (it.shape === null) outlineParts.push(d);
     else {
-      const list = byTone.get(it.tone) ?? [];
+      const list = byShape.get(it.shape) ?? [];
       list.push(d);
-      byTone.set(it.tone, list);
+      byShape.set(it.shape, list);
     }
   }
   // 본토: 작은 고리만 있는 outline·다녀온 shape 에 점 하나(그 밖의 작은 고리는 버린다).
@@ -272,9 +273,14 @@ function drawFrame(
   }
 
   out.outline.d = outlineParts.join("");
-  out.layers = [...byTone.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([tone, parts]) => ({ tone, d: parts.join("") }));
+  // 낮은 tone 부터(같으면 입력 순서): 다녀온 곳이 위에 그려진다.
+  out.layers = [...byShape.entries()]
+    .map(([shape, parts]) => ({
+      id: shape.id,
+      tone: shape.tone,
+      d: parts.join(""),
+    }))
+    .sort((a, b) => a.tone - b.tone);
   out.dots = dots.sort((a, b) => a.tone - b.tone);
 
   if (opt.labels) {

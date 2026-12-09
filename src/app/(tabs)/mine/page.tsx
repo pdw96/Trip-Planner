@@ -142,6 +142,7 @@ function Memories({
           <VisitedCard
             abroadCount={visited.abroadCount}
             domesticCount={visited.domesticCount}
+            empty={visited.domestic.length === 0 && visited.abroad.length === 0}
           />
           <Placeholder title="내가 쓴 돈" />
         </div>
@@ -171,9 +172,11 @@ function Memories({
 function VisitedCard({
   abroadCount,
   domesticCount,
+  empty,
 }: {
   abroadCount: number;
   domesticCount: number;
+  empty: boolean;
 }) {
   return (
     <Link
@@ -182,7 +185,7 @@ function VisitedCard({
     >
       <span className="text-sm font-semibold">다녀온 곳 ›</span>
       <span className="text-[12.5px] text-sub">
-        {abroadCount === 0 && domesticCount === 0
+        {empty
           ? "장소를 더하면 보여요"
           : `해외 ${abroadCount}곳 · 국내 ${domesticCount}곳`}
       </span>

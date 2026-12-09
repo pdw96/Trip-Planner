@@ -84,7 +84,13 @@ async function VisitedContent({ searchParams }: { searchParams: Params }) {
       </dl>
       <ScopeSwitch scope={scope} visited={visited} />
       {big ? (
-        <BigUnit big={big} bigs={bigs} scope={scope} trips={trips} />
+        <BigUnit
+          key={big.id}
+          big={big}
+          bigs={bigs}
+          scope={scope}
+          trips={trips}
+        />
       ) : (
         <div className={emptyStateClass}>
           <p className="text-sm text-sub">
@@ -180,7 +186,10 @@ async function BigUnit({
       <ul className="flex flex-col border-b border-rule">
         {big.divisible ? (
           big.smalls.map((small) => (
-            <li key={small.id ?? "unknown"} className="border-t border-rule">
+            <li
+              key={`${big.id}:${small.id ?? "unknown"}`}
+              className="border-t border-rule"
+            >
               {/* 하이드레이션 전에 눌러 펼치면 open 속성이 서버 HTML 과 달라진다. React 는 open 을 다루지 않으니 경고만 끈다. */}
               <details className="group" suppressHydrationWarning>
                 <summary className="flex cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">

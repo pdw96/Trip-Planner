@@ -33,7 +33,7 @@ function Frame({ frame }: { frame: MapFrame }) {
     <>
       <Fill tone={frame.outline.tone} d={frame.outline.d} />
       {frame.layers.map((layer) => (
-        <Fill key={layer.tone} tone={layer.tone} d={layer.d} />
+        <Fill key={layer.id} tone={layer.tone} d={layer.d} />
       ))}
       {frame.dots.map((dot, i) => (
         <g

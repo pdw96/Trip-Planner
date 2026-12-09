@@ -398,7 +398,8 @@ export function visitedPlaces(
       let divisible: boolean;
       let small: Entry | null = null;
       if (isKorea) {
-        big = r.region;
+        // 한국 장소의 지역이 다른 나라 것이면 큰 단위 없음(해외 갈래의 나라 검사와 같다).
+        big = r.region?.countryCode === "KR" ? r.region : null;
         divisible = big?.kind === "region";
         if (divisible && r.city?.parentId === big?.id) small = r.city;
       } else {
@@ -421,7 +422,6 @@ export function visitedPlaces(
       acc.trips.add(tripId);
       tripsWithBig.add(tripId);
       if (!divisible) continue;
-      if (!small) unknownPlaces.add(r.stop.placeId);
       const key = small?.id ?? null;
       const entry = acc.smalls.get(key) ?? {
         name: small?.name ?? UNKNOWN_SMALL,

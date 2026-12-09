@@ -584,7 +584,7 @@ test("visited: 지역 모름", () => {
     tripIds: ["t1"],
   });
   assert.equal(jp.smalls[0].name, "후쿠오카현");
-  assert.equal(v.unknownPlaceCount, 2);
+  assert.equal(v.unknownPlaceCount, 1);
   assert.equal(v.domestic.length + v.abroad.length, 1);
 });
 
@@ -616,13 +616,20 @@ test("visited: 해외 표에 없는 지역 ID", () => {
   assert.deepEqual(v.unknownIds, ["JP_ZZ"]);
   assert.equal(v.abroad[0].smalls[0].id, null);
   assert.equal(v.abroad[0].smalls[0].name, "지역 모름");
-  assert.equal(v.unknownPlaceCount, 1);
+  assert.equal(v.unknownPlaceCount, 0);
 });
 
 test("visited: 다른 나라 지역은 지역 모름", () => {
   const v = visit([stop("a", "1", ids("JP", "TH_BK", null))]);
   assert.equal(v.abroad[0].name, "일본");
   assert.equal(v.abroad[0].smalls[0].id, null);
+  assert.equal(v.unknownPlaceCount, 0);
+});
+
+test("visited: 한국인데 지역이 다른 나라 것이면 큰 단위 없음", () => {
+  const v = visit([stop("a", "1", ids("KR", "JP_FK", null))]);
+  assert.equal(v.domestic.length, 0);
+  assert.equal(v.tripCount, 0);
   assert.equal(v.unknownPlaceCount, 1);
 });
 

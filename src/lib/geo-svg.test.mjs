@@ -264,7 +264,7 @@ test("긴 이름은 칸 밖으로 나가지 않게 안쪽으로 민다", () => {
 test("빈 입력", () => {
   const map = drawMap(base);
   assert.equal(map.inset, null);
-  assert.deepEqual(map.main.outline, { tone: 0, d: "" });
+  assert.deepEqual(map.main.outline, { id: "outline", tone: 0, d: "" });
   assert.deepEqual(map.main.layers, []);
   assert.deepEqual(map.main.dots, []);
   assert.deepEqual(map.main.labels, []);
@@ -329,4 +329,35 @@ test("toneOf", () => {
   assert.equal(toneOf(0), 0);
   assert.equal(toneOf(1), 1);
   assert.equal(toneOf(5), 2);
+});
+
+test("같은 횟수로 겹친 지역: shape 마다 path 를 따로 둔다(evenodd 로 지워지지 않게)", () => {
+  // 바깥 shape 는 구멍(반대 방향 고리)이 있고 안쪽 shape 가 그 구멍을 채운다.
+  const hole = box(4, 4, 6, 6).reverse();
+  const map = drawMap({
+    ...base,
+    shapes: [
+      { id: "outer", rings: [box(0, 0, 10, 10), hole], tone: 1, label: null },
+      { id: "inner", rings: [box(4, 4, 6, 6)], tone: 1, label: null },
+    ],
+  });
+  const layers = map.main.layers;
+  assert.deepEqual(layers.map((l) => l.id).sort(), ["inner", "outer"]);
+  const inner = layers.find((l) => l.id === "inner");
+  assert.equal(points(inner.d).length, 4);
+});
+
+test("shape 별 layer 는 tone 이 낮은 것부터(진한 색이 위)", () => {
+  const map = drawMap({
+    ...base,
+    shapes: [
+      { id: "a", rings: [box(0, 0, 4, 4)], tone: 2, label: null },
+      { id: "b", rings: [box(4, 0, 8, 4)], tone: 1, label: null },
+      { id: "c", rings: [box(0, 4, 4, 8)], tone: 0, label: null },
+    ],
+  });
+  assert.deepEqual(
+    map.main.layers.map((l) => l.id),
+    ["c", "b", "a"],
+  );
 });
