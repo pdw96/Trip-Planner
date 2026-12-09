@@ -34,8 +34,10 @@ export type MapDrawing = { main: MapFrame; inset: MapFrame | null };
 const MARGIN = 14;
 const INSET_MARGIN = 6;
 const INSET_SHARE = 0.34;
-const NEAR_SHARE = 0.25; // 본토 상자 긴 변 × 0.25 안이면 본토
-const DOT_PX = 3; // 투영 뒤 가로·세로가 모두 이보다 작으면 점(색은 그 shape 의 tone, outline 고리면 outlineTone)
+const NEAR_SHARE = 0.1; // 본토 상자 긴 변 × 0.1 안이면 본토
+const GROW_SHARE = 0.05; // 가장 넓은 고리의 5% 이상인 고리만 본토 상자를 넓힌다(작은 섬 사슬이 상자를 끌고 가지 않게)
+const DOT_INSET_PX = 4; // 점 가운데는 칸 테두리에서 이만큼 안쪽(지도는 반지름 3 으로 그린다)
+const DOT_PX = 3; // 투영 뒤 가로·세로가 모두 이보다 작으면 작은 고리(색은 그 shape 의 tone, outline 고리면 outlineTone)
 const LABEL_CHAR_PX = 12;
 const LABEL_H_PX = 14;
 
@@ -95,7 +97,19 @@ const boxesTouch = (a: Box, b: Box) =>
 
 const round1 = (v: number) => String(Math.round(v * 10) / 10);
 
-/** 가장 넓은 고리의 상자에서 시작해 가까운 고리를 더하며 넓힌다. 돌려주는 것 = 본토 고리들. */
+const boxGap = (mb: Box, b: Box, k: number) =>
+  Math.max(
+    Math.max(0, b.minX - mb.maxX, mb.minX - b.maxX) * k,
+    Math.max(0, b.minY - mb.maxY, mb.minY - b.maxY),
+  );
+const nearLimit = (mb: Box, k: number) =>
+  Math.max((mb.maxX - mb.minX) * k, mb.maxY - mb.minY) * NEAR_SHARE;
+
+/**
+ * 본토 고리들. 가장 넓은 고리의 상자에서 시작해, 넓은 고리(가장 넓은 것의 5% 이상)가 상자 가장자리에서
+ * (상자 긴 변 × 0.1) 안에 들면 더하며 상자를 넓힌다. 작은 고리는 마지막 상자 안이나 같은 거리 안이면 본토지만
+ * 상자를 넓히지 않는다. 나머지 = 먼 고리.
+ */
 function mainland(items: readonly Item[]): Set<Item> {
   const main = new Set<Item>();
   if (items.length === 0) return main;
@@ -104,38 +118,47 @@ function mainland(items: readonly Item[]): Set<Item> {
   main.add(start);
   let mb = start.box;
   const k = cosLat(start.box);
+  const big = items.filter((it) => it.area >= start.area * GROW_SHARE);
   let grew = true;
   while (grew) {
     grew = false;
-    for (const it of items) {
+    for (const it of big) {
       if (main.has(it)) continue;
-      const limit =
-        Math.max((mb.maxX - mb.minX) * k, mb.maxY - mb.minY) * NEAR_SHARE;
-      const dx = Math.max(0, it.box.minX - mb.maxX, mb.minX - it.box.maxX) * k;
-      const dy = Math.max(0, it.box.minY - mb.maxY, mb.minY - it.box.maxY);
-      if (Math.max(dx, dy) <= limit) {
+      if (boxGap(mb, it.box, k) <= nearLimit(mb, k)) {
         main.add(it);
         mb = unionBox(mb, it.box);
         grew = true;
       }
     }
   }
+  const limit = nearLimit(mb, k);
+  for (const it of items) {
+    if (!main.has(it) && boxGap(mb, it.box, k) <= limit) main.add(it);
+  }
   return main;
 }
+
+type FrameOptions = {
+  margin: number;
+  outlineTone: Tone;
+  /** true: 작은 고리마다 점(귀퉁이 상자). false: 보이는 고리가 하나도 없는 outline·다녀온 shape 만 점 하나(본토). */
+  dotEveryTiny: boolean;
+  labels: boolean;
+  /** 이름 상자가 이 사각형(귀퉁이 상자)과 겹치면 뺀다. */
+  avoid: Box | null;
+};
 
 function drawFrame(
   items: readonly Item[],
   frame: { x: number; y: number; w: number; h: number },
-  margin: number,
-  outlineTone: Tone,
-  withLabels: boolean,
+  opt: FrameOptions,
 ): MapFrame {
   const out: MapFrame = {
     x: Number(round1(frame.x)),
     y: Number(round1(frame.y)),
     w: Number(round1(frame.w)),
     h: Number(round1(frame.h)),
-    outline: { tone: outlineTone, d: "" },
+    outline: { tone: opt.outlineTone, d: "" },
     layers: [],
     dots: [],
     labels: [],
@@ -147,8 +170,8 @@ function drawFrame(
   const k = cosLat(bb);
   const bw = (bb.maxX - bb.minX) * k;
   const bh = bb.maxY - bb.minY;
-  const availW = Math.max(frame.w - margin * 2, 0);
-  const availH = Math.max(frame.h - margin * 2, 0);
+  const availW = Math.max(frame.w - opt.margin * 2, 0);
+  const availH = Math.max(frame.h - opt.margin * 2, 0);
   const scales = [bw > 0 ? availW / bw : null, bh > 0 ? availH / bh : null];
   const finite = scales.filter((s): s is number => s !== null);
   const s = finite.length > 0 ? Math.min(...finite) : 1;
@@ -160,19 +183,47 @@ function drawFrame(
   const outlineParts: string[] = [];
   const byTone = new Map<Tone, string[]>();
   const dots: { x: number; y: number; tone: Tone }[] = [];
+  const addDot = (it: Item) => {
+    const clamp = (v: number, lo: number, hi: number) =>
+      lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi);
+    const x = Number(
+      round1(
+        clamp(
+          px((it.box.minX + it.box.maxX) / 2),
+          frame.x + DOT_INSET_PX,
+          frame.x + frame.w - DOT_INSET_PX,
+        ),
+      ),
+    );
+    const y = Number(
+      round1(
+        clamp(
+          py((it.box.minY + it.box.maxY) / 2),
+          frame.y + DOT_INSET_PX,
+          frame.y + frame.h - DOT_INSET_PX,
+        ),
+      ),
+    );
+    // 3px 안에 이미 점이 있으면 새로 찍지 않고 더 진한 색만 남긴다(outline·shape 의 같은 섬, 붙은 바위섬).
+    const near = dots.find((p) => Math.hypot(p.x - x, p.y - y) < DOT_PX);
+    if (!near) dots.push({ x, y, tone: it.tone });
+    else if (near.tone < it.tone) near.tone = it.tone;
+  };
 
+  // 그릴 것(outline = null, 아니면 shape)마다: 보이는 고리가 있었는지, 가장 넓은 작은 고리.
+  const visible = new Set<MapShape | null>();
+  const largestTiny = new Map<MapShape | null, Item>();
   for (const it of items) {
     const { box } = it;
     if (
       (box.maxX - box.minX) * k * s < DOT_PX &&
       (box.maxY - box.minY) * s < DOT_PX
     ) {
-      const x = Number(round1(px((box.minX + box.maxX) / 2)));
-      const y = Number(round1(py((box.minY + box.maxY) / 2)));
-      // 3px 안에 이미 점이 있으면 새로 찍지 않고 더 진한 색만 남긴다(outline·shape 의 같은 섬, 붙은 바위섬).
-      const near = dots.find((p) => Math.hypot(p.x - x, p.y - y) < DOT_PX);
-      if (!near) dots.push({ x, y, tone: it.tone });
-      else if (near.tone < it.tone) near.tone = it.tone;
+      if (opt.dotEveryTiny) addDot(it);
+      else {
+        const prev = largestTiny.get(it.shape);
+        if (!prev || it.area > prev.area) largestTiny.set(it.shape, it);
+      }
       continue;
     }
     const pts: string[] = [];
@@ -182,6 +233,7 @@ function drawFrame(
     }
     if (pts.length > 1 && pts[0] === pts[pts.length - 1]) pts.pop();
     if (pts.length < 3) continue;
+    visible.add(it.shape);
     const d = `M${pts.join("L")}Z`;
     if (it.shape === null) outlineParts.push(d);
     else {
@@ -190,6 +242,12 @@ function drawFrame(
       byTone.set(it.tone, list);
     }
   }
+  // 본토: 작은 고리만 있는 outline·다녀온 shape 에 점 하나(그 밖의 작은 고리는 버린다).
+  for (const [shape, it] of largestTiny) {
+    if (visible.has(shape)) continue;
+    if (shape !== null && shape.tone === 0) continue;
+    addDot(it);
+  }
 
   out.outline.d = outlineParts.join("");
   out.layers = [...byTone.entries()]
@@ -197,8 +255,9 @@ function drawFrame(
     .map(([tone, parts]) => ({ tone, d: parts.join("") }));
   out.dots = dots.sort((a, b) => a.tone - b.tone);
 
-  if (withLabels) {
-    // 다녀온 shape 마다 본토 안 가장 넓은 고리의 상자 가운데. 넓은 것부터 놓고, 앞서 놓인 이름과 겹치면 뺀다.
+  if (opt.labels) {
+    // 다녀온 shape 마다 본토 안 가장 넓은 고리의 상자 가운데. 넓은 것부터 놓고,
+    // 앞서 놓인 이름이나 귀퉁이 상자와 겹치면 뺀다.
     const best = new Map<MapShape, Item>();
     for (const it of items) {
       const shape = it.shape;
@@ -206,6 +265,8 @@ function drawFrame(
       const prev = best.get(shape);
       if (!prev || it.area > prev.area) best.set(shape, it);
     }
+    const overlaps = (a: Box, b: Box) =>
+      a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
     const placed: Box[] = [];
     for (const [shape, it] of [...best.entries()].sort(
       (a, b) => b[1].area - a[1].area,
@@ -221,23 +282,17 @@ function drawFrame(
         minY: y - halfH,
         maxY: y + halfH,
       };
-      if (
-        placed.some(
-          (p) =>
-            p.minX < lb.maxX &&
-            lb.minX < p.maxX &&
-            p.minY < lb.maxY &&
-            lb.minY < p.maxY,
-        )
-      ) {
-        continue;
-      }
+      if (opt.avoid && overlaps(lb, opt.avoid)) continue;
+      if (placed.some((p) => overlaps(p, lb))) continue;
       placed.push(lb);
       out.labels.push({ x: Number(round1(x)), y: Number(round1(y)), text });
     }
   }
   return out;
 }
+
+const boxOf = (list: readonly Item[]) =>
+  list.reduce((acc, it) => unionBox(acc, it.box), list[0].box);
 
 export function drawMap(input: MapInput): MapDrawing {
   const items: Item[] = [];
@@ -270,22 +325,40 @@ export function drawMap(input: MapInput): MapDrawing {
   const farItems = [...farOutline, ...farShapes];
 
   const { width, height, outlineTone } = input;
+  let insetRect: { x: number; y: number; w: number; h: number } | null = null;
+  if (farItems.length > 0) {
+    // 귀퉁이: 먼 고리 상자 가운데가 본토 상자 가운데의 어느 쪽인지(왼·오른, 위·아래)로 고른다.
+    const w = width * INSET_SHARE;
+    const h = height * INSET_SHARE;
+    const fb = boxOf(farItems);
+    const mb = mainItems.length > 0 ? boxOf(mainItems) : fb;
+    const right = fb.minX + fb.maxX >= mb.minX + mb.maxX;
+    const top = fb.minY + fb.maxY >= mb.minY + mb.maxY;
+    insetRect = { x: right ? width - w : 0, y: top ? 0 : height - h, w, h };
+  }
   const mainFrame = drawFrame(
     mainItems,
     { x: 0, y: 0, w: width, h: height },
-    MARGIN,
-    outlineTone,
-    true,
+    {
+      margin: MARGIN,
+      outlineTone,
+      dotEveryTiny: false,
+      labels: true,
+      avoid: insetRect && {
+        minX: insetRect.x,
+        minY: insetRect.y,
+        maxX: insetRect.x + insetRect.w,
+        maxY: insetRect.y + insetRect.h,
+      },
+    },
   );
-  if (farItems.length === 0) return { main: mainFrame, inset: null };
-  const w = width * INSET_SHARE;
-  const h = height * INSET_SHARE;
-  const inset = drawFrame(
-    farItems,
-    { x: width - w, y: 0, w, h },
-    INSET_MARGIN,
+  if (insetRect === null) return { main: mainFrame, inset: null };
+  const inset = drawFrame(farItems, insetRect, {
+    margin: INSET_MARGIN,
     outlineTone,
-    false,
-  );
+    dotEveryTiny: true,
+    labels: false,
+    avoid: null,
+  });
   return { main: mainFrame, inset };
 }
