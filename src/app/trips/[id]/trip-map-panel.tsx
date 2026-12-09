@@ -23,6 +23,7 @@ import {
   naverSearchUrl,
   opensNaver,
 } from "@/lib/leg-display";
+import { lodgingStartDays } from "@/lib/lodging-days";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -338,6 +339,7 @@ function PanelBody({
                 key={place.id}
                 tripId={tripId}
                 place={place}
+                lodgingDays={lodgingStartDays(days, place.id)}
                 highlighted={place.id === highlightedId}
                 distance={distance}
                 editing={editingId === place.id}
@@ -589,7 +591,7 @@ function DayBasePicker({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label htmlFor={id} className="text-sm font-medium">
-          {day.dayNumber}일차 밤 숙소
+          {day.dayNumber}일차 숙소
         </label>
         <select
           id={id}
@@ -656,7 +658,7 @@ function OverviewBasePicker({
         ))}
       </select>
       <span className="text-xs text-sub">
-        고르면 가까운 순으로 보여요. 일정 동선의 밤 숙소는 N일차 탭에서 정해요.
+        고르면 가까운 순으로 보여요. 일정 동선의 숙소는 N일차 탭에서 정해요.
       </span>
     </div>
   );
