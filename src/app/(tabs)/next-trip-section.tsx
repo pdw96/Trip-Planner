@@ -76,7 +76,7 @@ export async function NextTripSection({ userId }: { userId: string }) {
           </span>
         </span>
         <span className="text-[13.5px] text-sub break-words">
-          {next.destination},{" "}
+          {next.regionLine},{" "}
           {formatShortRange(next.startDate, next.endDate, today)}
           {people && ` · ${people} 함께`}
         </span>

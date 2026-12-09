@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/session";
 import { formatLongRange, stayLength, todayInSeoul } from "@/lib/trip-dates";
 import { companionsLine, recordNotice } from "@/lib/trip-records";
 import { DeleteTripButton } from "../delete-trip-button";
+import { loadTripRegions } from "../trip-regions";
 import { BackLink } from "./back-link";
 import { BudgetSection } from "./budget-section";
 import { DayRouteProvider } from "./day-route-store";
@@ -46,6 +47,7 @@ async function TripDetail({
   const record = trip.detachedAt !== null;
   // 보기만인 사람(#104): 주인이 아니고 모두의 것을 고칠 수 없는 함께하는 사람(기록 아님).
   const viewerOnly = !trip.isOwner && !trip.canEdit && !record;
+  const regionLine = (await loadTripRegions(user.id, trip.id)).full;
   const companions = record ? await listRecordCompanions(user.id, trip.id) : [];
 
   return (
@@ -70,8 +72,8 @@ async function TripDetail({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold break-words">{trip.title}</h1>
           <p className="text-sub break-words">
-            {trip.destination} · {formatLongRange(trip.startDate, trip.endDate)}{" "}
-            · {stayLength(trip.startDate, trip.endDate)}
+            {regionLine} · {formatLongRange(trip.startDate, trip.endDate)} ·{" "}
+            {stayLength(trip.startDate, trip.endDate)}
           </p>
         </div>
         {trip.detachedAt !== null && (

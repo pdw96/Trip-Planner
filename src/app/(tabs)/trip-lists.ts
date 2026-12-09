@@ -1,6 +1,9 @@
 import "server-only";
+import { summariesByTrip } from "@/app/trips/trip-regions";
 import { listTripCompanions } from "@/db/queries/trip-members";
+import { listCountedPlaces } from "@/db/queries/trip-regions";
 import { listTrips, type TripListItem } from "@/db/queries/trips";
+import { tripRegions } from "@/lib/region-lookup";
 import { groupTrips } from "@/lib/trip-dates";
 import { countCompanions, namesByTrip } from "@/lib/trip-people";
 
@@ -9,6 +12,8 @@ import { countCompanions, namesByTrip } from "@/lib/trip-people";
 export type ListedTrip = TripListItem & {
   // 나를 뺀 함께한 사람 이름(주인 → 참여 순).
   people: string[];
+  // 여행 줄·홈에 보이는 나라·지역 한 줄(#134). 장소가 없으면 안내 문구.
+  regionLine: string;
 };
 
 export type TripLists = ReturnType<typeof groupTrips<ListedTrip>> & {
@@ -23,10 +28,17 @@ export async function loadTripLists(
     listTrips(userId),
     listTripCompanions(userId),
   ]);
+  const places = await listCountedPlaces(
+    userId,
+    trips.map((t) => t.id),
+  );
   const names = namesByTrip(rows);
+  const regions = summariesByTrip(places);
+  const empty = tripRegions([]);
   const listed = trips.map((trip) => ({
     ...trip,
     people: names.get(trip.id) ?? [],
+    regionLine: (regions.get(trip.id) ?? empty).short,
   }));
   const groups = groupTrips(listed, today);
   const memoryIds = groups.memories.flatMap((m) => m.trips.map((t) => t.id));

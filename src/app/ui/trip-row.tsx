@@ -50,7 +50,7 @@ export function TripRow({
           )}
         </span>
         <span className="text-[13.5px] text-sub break-words">
-          {trip.destination},{" "}
+          {trip.regionLine},{" "}
           {formatShortRange(trip.startDate, trip.endDate, today)}
           {countdown && ` · ${countdown}`}
           {meta && ` · ${meta}`}

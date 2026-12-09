@@ -8,6 +8,9 @@ import {
   isValidRegionPick,
   regionLabel,
   regionPickerOptions,
+  type TripRegionSummary,
+  type TripStop,
+  tripRegionSummary,
 } from "./regions";
 
 // 실제 지역 표(region-table.ts)를 묶은 서버 전용 래퍼(#133). 표는 브라우저로 보내지 않는다.
@@ -22,19 +25,39 @@ const KIND: (keyof RegionIds)[] = [
   "cityPlaceId",
 ];
 
+function logUnknown(
+  unknownIds: readonly string[],
+  kindOf: (id: string) => string,
+) {
+  const logged = loggedThisRequest();
+  for (const id of unknownIds) {
+    if (logged.has(id)) continue;
+    logged.add(id);
+    console.warn(`[regions] 표에 없는 ID: ${kindOf(id)} ${id}`);
+  }
+}
+
 export function placeRegionLabel(ids: RegionIds): {
   countryCode: string | null;
   label: string;
 } {
   const { countryCode, label, unknownIds } = regionLabel(index, ids);
-  const logged = loggedThisRequest();
-  for (const id of unknownIds) {
-    if (logged.has(id)) continue;
-    logged.add(id);
-    const kind = KIND.find((k) => ids[k] === id) ?? "unknown";
-    console.warn(`[regions] 표에 없는 ID: ${kind} ${id}`);
-  }
+  logUnknown(unknownIds, (id) => KIND.find((k) => ids[k] === id) ?? "unknown");
   return { countryCode, label };
+}
+
+// 여행 한 줄(#134). stops 는 들른 순서로 정렬돼 온다. 표에 없는 ID 는 placeRegionLabel 과 같게 요청마다 한 번 로그.
+export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
+  const summary = tripRegionSummary(index, stops);
+  const kinds = new Map<string, string>();
+  for (const s of stops) {
+    for (const k of KIND) {
+      const id = s.ids[k];
+      if (id !== null && !kinds.has(id)) kinds.set(id, k);
+    }
+  }
+  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  return summary;
 }
 
 export function regionIsMetroCounty(placeId: string): boolean {
