@@ -90,6 +90,21 @@ export function visitedRegions(
   return summary;
 }
 
+// 큰 단위의 작은 단위 목록(#126, 표 순서). 한국 도는 시·군, 나라는 광역 지역만.
+export function regionChildren(id: string): { id: string; name: string }[] {
+  const parent = index.byId.get(id);
+  const kind =
+    parent?.kind === "region"
+      ? "city"
+      : parent?.kind === "country"
+        ? "region"
+        : null;
+  if (!kind) return [];
+  return (index.children.get(id) ?? [])
+    .filter((e) => e.kind === kind)
+    .map((e) => ({ id: e.id, name: e.name }));
+}
+
 export function regionIsMetroCounty(placeId: string): boolean {
   return isMetroCounty(index, placeId);
 }

@@ -1,9 +1,10 @@
 import "server-only";
-import { summariesByTrip } from "@/app/trips/trip-regions";
+import { summariesByTrip, toStop } from "@/app/trips/trip-regions";
 import { listCountedPlaces } from "@/db/queries/places";
 import { listTripCompanions } from "@/db/queries/trip-members";
 import { listTrips, type TripListItem } from "@/db/queries/trips";
-import { tripRegions } from "@/lib/region-lookup";
+import { tripRegions, visitedRegions } from "@/lib/region-lookup";
+import type { VisitedSummary } from "@/lib/regions";
 import { groupTrips } from "@/lib/trip-dates";
 import { countCompanions, namesByTrip } from "@/lib/trip-people";
 
@@ -18,6 +19,8 @@ export type ListedTrip = TripListItem & {
 
 export type TripLists = ReturnType<typeof groupTrips<ListedTrip>> & {
   companions: { name: string; count: number }[];
+  // 다녀온 곳(#126): 추억 여행만의 지역 묶음.
+  visited: VisitedSummary;
 };
 
 export async function loadTripLists(
@@ -45,5 +48,14 @@ export async function loadTripLists(
   }));
   const groups = groupTrips(listed, today);
   const memoryIds = groups.memories.flatMap((m) => m.trips.map((t) => t.id));
-  return { ...groups, companions: countCompanions(rows, memoryIds) };
+  const memorySet = new Set(memoryIds);
+  const stopsByTrip = new Map<string, ReturnType<typeof toStop>[]>();
+  for (const id of memoryIds) stopsByTrip.set(id, []);
+  for (const p of places) {
+    if (memorySet.has(p.tripId)) stopsByTrip.get(p.tripId)?.push(toStop(p));
+  }
+  const visited = visitedRegions(
+    [...stopsByTrip].map(([tripId, stops]) => ({ tripId, stops })),
+  );
+  return { ...groups, companions: countCompanions(rows, memoryIds), visited };
 }
