@@ -1,7 +1,7 @@
 // 마이그레이션 적용(#139, 설계 §5.4). `--deploy` 는 Vercel 프로덕션 빌드(vercel-build)에서만 적용하고,
-// 인자가 없으면 개발 브랜치(dev)에서만 적용한다. 대상 판정은 src/lib/db-target.ts.
+// 인자가 없으면 세션 안 로컬 개발 DB 에서만 적용한다. 대상 판정은 src/lib/db-target.ts.
 //
-// pg 연결 하나에서 트랜잭션 하나로 적용한다(src/lib/db-connect.ts — 프로덕션은 Neon 접속 문자열이나 Cloud SQL 커넥터,
+// pg 연결 하나에서 트랜잭션 하나로 적용한다(src/lib/db-connect.ts — 프로덕션은 Cloud SQL 커넥터,
 // 개발은 세션 안 로컬 Postgres, #146). drizzle migrator 대신 직접 적용하는 것은 아래 순서 검사·잠금 때문이다.
 // 트랜잭션 첫 문장에서 pg_advisory_xact_lock 을 잡아 두 빌드가 동시에 돌아도 차례로 들어가고, 잠금을 잡은 뒤
 // 적용 기록이 읽을 때와 달라졌으면(다른 빌드가 먼저 적용) 되돌린 뒤 다시 읽는다. 적용 규칙은 drizzle migrator 와 같다

@@ -152,11 +152,10 @@ export function currencyInfo(code: string): CurrencyInfo | null {
   return BY_CODE.get(code) ?? null;
 }
 
-// 이 값 미만만 허용(최소 단위).
-export const MAX_AMOUNT_MINOR = 10 ** 12;
 // tsconfig 대상(ES2017)은 BigInt 글자(10n)를 받지 않아 BigInt() 로 만든다.
 const B2 = BigInt(2);
 const B10 = BigInt(10);
+// 금액은 이 값 미만만 허용(최소 단위).
 const MAX_AMOUNT_BIG = B10 ** BigInt(12);
 const RATE_MAX_DECIMALS = 10;
 const RATE_MAX_INT_DIGITS = 10;

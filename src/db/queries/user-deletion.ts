@@ -169,7 +169,8 @@ export async function heirChoicesValid(
 // ON DELETE CASCADE 는 RI 트리거(AFTER ROW)로 모든 CTE 가 끝난 뒤 문 끝에서 명령 카운터를 올린 새 스냅숏으로 돈다.
 // 그래서 trips 의 cascade(`WHERE user_id = U`)는 handed 가 주인을 바꾼 여행을 보지 않고, schedule_items 의 cascade
 // (`WHERE for_user_id = U` → budget_items `WHERE schedule_item_id = …`)는 kept 가 연결을 끊은 행을 보지 않는다.
-// PGlite 하네스로 바깥 SELECT 를 바꿔 CTE 실행 순서를 달리해도 같은 결과인 것을 확인했다(#141 구현).
+// #141 구현 때 PGlite 하네스로 바깥 SELECT 를 바꿔 CTE 실행 순서를 달리해도 같은 결과인 것을 확인했다(다시 볼 때는
+// 로컬 개발 DB 에서 — `.claude/rules/queries.md` '쿼리 동작을 직접 돌려 보기').
 // 한 행을 두 CTE 가 쓰지 않는다: trip_members 는 heir_rows(넘겨받는 사람 행)만, trips 는 handed 만,
 // trip_record_companions 는 heir_companions(넘겨받는 사람 행)만, budget_items 는 kept(U 의 것이 아닌 행)만 쓰고, cascade 는 U 의 행과 지워지는 여행의 행만 지운다.
 //

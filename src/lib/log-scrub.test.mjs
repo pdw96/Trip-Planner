@@ -9,40 +9,20 @@ import {
   scrubError,
 } from "./log-scrub.ts";
 
-function neonError() {
-  return Object.assign(
-    new Error('invalid input syntax for type uuid: "SECRET"'),
-    {
-      name: "NeonDbError",
-      code: "22P02",
-      table: "trips",
-      column: "title",
-      detail: "Key (x)=(SECRET)",
-      where: "SECRET",
-    },
-  );
-}
-
 test("drizzle error: 쿼리는 남기고 값은 버린다", () => {
   const err = Object.assign(
     new Error("Failed query: insert into t values ($1)\nparams: SECRET"),
     {
       query: "insert into t values ($1)",
       params: ["SECRET"],
-      cause: neonError(),
+      cause: pgError(),
     },
   );
   const out = scrubError(err);
   assert.ok(out.includes("insert into t values ($1)"));
   assert.ok(!out.includes("SECRET"));
-  assert.ok(out.includes("code=22P02"));
-});
-
-test("neon cause: 정한 칸만 남긴다", () => {
-  const out = scrubError(neonError());
-  assert.ok(out.includes("table=trips"));
-  assert.ok(out.includes("column=title"));
-  assert.ok(!out.includes("SECRET"));
+  assert.ok(!out.includes("a@b.c"));
+  assert.ok(out.includes("code=23505"));
 });
 
 function pgError() {

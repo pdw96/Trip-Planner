@@ -17,7 +17,7 @@ let warnedMissingKey = false;
 
 // 실패하면 throw 한다. 빈 배열을 돌려주면 그 실패가 하루 동안 캐시되기 때문이다.
 async function holidaysForYear(year: number): Promise<string[]> {
-  "use cache";
+  "use cache: remote";
   cacheLife("days");
 
   const key = normalizeServiceKey(process.env.DATA_GO_KR_SERVICE_KEY ?? "");

@@ -89,7 +89,10 @@ function isOwnerColumn(userId: string) {
   return sql<boolean>`${trips.userId} = ${userId}`;
 }
 
-export type TripListItem = TripRow & {
+// 목록은 메모를 보이지 않아 읽지 않는다(#24). 메모는 여행 화면·고치기가 getTrip 으로 읽는다.
+const { notes: _notes, ...listColumns } = tripColumns;
+
+export type TripListItem = Omit<TripRow, "notes"> & {
   isOwner: boolean;
   // 함께하는 사람(멤버)이 한 명이라도 있는 여행인지. 탭 화면(#122)이 함께 탭과 내 여행을 가른다.
   hasMembers: boolean;
@@ -103,7 +106,7 @@ export async function listTrips(userId: string): Promise<TripListItem[]> {
   const recordOwner = alias(user, "record_owner");
   return db
     .select({
-      ...tripColumns,
+      ...listColumns,
       isOwner: isOwnerColumn(userId),
       hasMembers: sql<boolean>`EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = ${trips.id})`,
       ownerName: user.name,
@@ -184,7 +187,8 @@ export async function updateTrip(
 //   그 FK 검사가 T 삭제의 SET NULL 보다 먼저 돌 때(CTE 실행 순서에 달림) FK 오류가 나므로 처음부터 넣지 않는다.
 //   그 밖에 새로 넣거나 FK 칸을 바꾼 행은 모두 R 이나 R 의 사본을 가리킨다(kept_on_mine 은 T 행의 일정 연결을 NULL 로 바꿀
 //   뿐). T 를 가리키는 새 FK 값이 없으므로 FK 검사가 T 삭제와 얽히지 않고, 이 문은 CTE 실행 순서에 기대지 않는다
-//   (PGlite 하네스 "task5: 순서 무관 여행 지우기": 바깥 SELECT 가 records 를 먼저 읽어도 같은 결과).
+//   (당시 PGlite 하네스 "task5: 순서 무관 여행 지우기"로 확인: 바깥 SELECT 가 records 를 먼저 읽어도 같은 결과.
+//   다시 볼 때는 로컬 개발 DB 에서 — `.claude/rules/queries.md` '쿼리 동작을 직접 돌려 보기').
 export async function deleteTrip(
   userId: string,
   tripId: string,
