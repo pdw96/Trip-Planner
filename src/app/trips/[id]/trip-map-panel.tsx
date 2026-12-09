@@ -110,6 +110,19 @@ function PanelBody({
     [],
   );
 
+  // 삭제 확인 창이 볼 날별 숙소: 고르기 칸이 보이는 값(저장 중이거나 서버 값이 아직 오지 않은 고른 값)과 같게(#118).
+  const shownNights = useMemo(
+    () =>
+      days.map((d) => ({
+        dayNumber: d.dayNumber,
+        hasNight: d.hasNight,
+        nightBaseId: baseChoices[d.date]
+          ? baseChoices[d.date].value
+          : d.nightBaseId,
+      })),
+    [days, baseChoices],
+  );
+
   const placesById = useMemo(
     () => new Map(places.map((p) => [p.id, p])),
     [places],
@@ -339,7 +352,7 @@ function PanelBody({
                 key={place.id}
                 tripId={tripId}
                 place={place}
-                lodgingDays={lodgingStartDays(days, place.id)}
+                lodgingDays={lodgingStartDays(shownNights, place.id)}
                 highlighted={place.id === highlightedId}
                 distance={distance}
                 editing={editingId === place.id}
