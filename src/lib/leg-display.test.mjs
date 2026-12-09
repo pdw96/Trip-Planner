@@ -6,7 +6,9 @@ import {
   fallbackRule,
   legText,
   NOTICES,
+  naverRule,
   naverSearchUrl,
+  opensNaver,
   placeUrl,
   summarizeTransit,
   summarizeWalk,
@@ -220,6 +222,48 @@ test("URL", () => {
   assert.equal(p.origin + p.pathname, "https://www.google.com/maps/search/");
   assert.equal(p.searchParams.get("query"), "서울역");
   assert.equal(p.searchParams.get("query_place_id"), "ChIJ_a-1");
+});
+
+test("naverRule: 장소 나라로 고르고, 나라 모르는 장소는 주 나라를 따른다", () => {
+  const places = [
+    { id: "a", countryCode: "KR" },
+    { id: "b", countryCode: "JP" },
+    { id: "c", countryCode: null },
+  ];
+  const jp = naverRule(places, "JP");
+  assert.equal(opensNaver(jp, "a"), true);
+  assert.equal(opensNaver(jp, "b"), false);
+  assert.equal(opensNaver(jp, "c"), false);
+  assert.equal(opensNaver(jp, null), false);
+  assert.equal(opensNaver(jp, "unknown"), false);
+
+  const kr = naverRule(places, "KR");
+  assert.equal(opensNaver(kr, "a"), true);
+  assert.equal(opensNaver(kr, "b"), false);
+  assert.equal(opensNaver(kr, "c"), true);
+  assert.equal(opensNaver(kr, null), false);
+  assert.equal(opensNaver(kr, "unknown"), true);
+
+  const none = naverRule(places, null);
+  assert.equal(opensNaver(none, "c"), false);
+  assert.equal(opensNaver(none, "a"), true);
+});
+
+test("naverRule: 두 목록은 나라를 아는 장소만, 값은 평범한 데이터", () => {
+  const rule = naverRule(
+    [
+      { id: "a", countryCode: "KR" },
+      { id: "b", countryCode: "JP" },
+      { id: "c", countryCode: null },
+    ],
+    "KR",
+  );
+  assert.deepEqual(rule, {
+    krPlaceIds: ["a"],
+    otherPlaceIds: ["b"],
+    fallback: true,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(rule)), rule);
 });
 
 test("usesNaverMap: 한국 여행만", () => {
