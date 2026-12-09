@@ -45,6 +45,23 @@ function logUnknown(
   }
 }
 
+// 표에 없는 ID 를 어느 종류(나라·도·시군)였는지 붙여 로그한다. stopLists 는 ID 를 찾아볼 장소 묶음들.
+function logUnknownOf(
+  unknownIds: readonly string[],
+  stopLists: readonly (readonly TripStop[])[],
+) {
+  const kinds = new Map<string, string>();
+  for (const stops of stopLists) {
+    for (const s of stops) {
+      for (const k of KIND) {
+        const id = s.ids[k];
+        if (id !== null && !kinds.has(id)) kinds.set(id, k);
+      }
+    }
+  }
+  logUnknown(unknownIds, (id) => kinds.get(id) ?? "unknown");
+}
+
 export function placeRegionLabel(ids: RegionIds): {
   countryCode: string | null;
   label: string;
@@ -57,14 +74,7 @@ export function placeRegionLabel(ids: RegionIds): {
 // 여행 한 줄(#134). stops 는 들른 순서로 정렬돼 온다. 표에 없는 ID 는 placeRegionLabel 과 같게 요청마다 한 번 로그.
 export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
   const summary = tripRegionSummary(index, stops);
-  const kinds = new Map<string, string>();
-  for (const s of stops) {
-    for (const k of KIND) {
-      const id = s.ids[k];
-      if (id !== null && !kinds.has(id)) kinds.set(id, k);
-    }
-  }
-  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  logUnknownOf(summary.unknownIds, [stops]);
   return summary;
 }
 
@@ -73,16 +83,10 @@ export function visitedRegions(
   trips: readonly VisitedTripInput[],
 ): VisitedSummary {
   const summary = visitedPlaces(index, trips);
-  const kinds = new Map<string, string>();
-  for (const t of trips) {
-    for (const s of t.stops) {
-      for (const k of KIND) {
-        const id = s.ids[k];
-        if (id !== null && !kinds.has(id)) kinds.set(id, k);
-      }
-    }
-  }
-  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  logUnknownOf(
+    summary.unknownIds,
+    trips.map((t) => t.stops),
+  );
   return summary;
 }
 

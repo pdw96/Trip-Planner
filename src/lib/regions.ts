@@ -404,7 +404,9 @@ export function visitedPlaces(
       } else {
         big = countryEntry(index, r.code);
         divisible = big !== null && hasRegions(index, big);
-        if (divisible) small = r.region;
+        if (divisible && r.region?.countryCode === big?.countryCode) {
+          small = r.region;
+        }
       }
       if (!big) {
         unknownPlaces.add(r.stop.placeId);

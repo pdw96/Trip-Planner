@@ -610,3 +610,35 @@ test("visited: 표에 없는 ID", () => {
   assert.deepEqual(v.unknownIds, ["ZZ"]);
   assert.equal(v.domestic[0].smalls[0].name, "지역 모름");
 });
+
+test("visited: 해외 표에 없는 지역 ID", () => {
+  const v = visit([stop("a", "1", ids("JP", "JP_ZZ", null))]);
+  assert.deepEqual(v.unknownIds, ["JP_ZZ"]);
+  assert.equal(v.abroad[0].smalls[0].id, null);
+  assert.equal(v.abroad[0].smalls[0].name, "지역 모름");
+  assert.equal(v.unknownPlaceCount, 1);
+});
+
+test("visited: 다른 나라 지역은 지역 모름", () => {
+  const v = visit([stop("a", "1", ids("JP", "TH_BK", null))]);
+  assert.equal(v.abroad[0].name, "일본");
+  assert.equal(v.abroad[0].smalls[0].id, null);
+  assert.equal(v.unknownPlaceCount, 1);
+});
+
+test("visited: 횟수가 같으면 이름 순(해외)", () => {
+  const v = visit([
+    stop("a", "1", where.siemreap),
+    stop("b", "2", where.bangkok),
+    stop("c", "3", where.fukuoka),
+    stop("d", "4", where.saga),
+  ]);
+  assert.deepEqual(
+    v.abroad.map((b) => b.name),
+    ["일본", "캄보디아", "태국"],
+  );
+  assert.deepEqual(
+    v.abroad[0].smalls.map((s) => s.name),
+    ["사가현", "후쿠오카현"],
+  );
+});
