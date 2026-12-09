@@ -247,6 +247,70 @@ test("겹치는 이름", () => {
   assert.equal(map.main.labels.length, 1);
 });
 
+test("빈 입력", () => {
+  const map = drawMap(base);
+  assert.equal(map.inset, null);
+  assert.deepEqual(map.main.outline, { tone: 0, d: "" });
+  assert.deepEqual(map.main.layers, []);
+  assert.deepEqual(map.main.dots, []);
+  assert.deepEqual(map.main.labels, []);
+});
+
+test("윤곽만(광역시·지역 없는 나라): outline 색으로, layers·점 없음", () => {
+  const map = drawMap({
+    ...base,
+    outlineTone: 2,
+    outline: [box(0, 0, 10, 10), [10.5, 5, 10.501, 5, 10.501, 5.001]],
+  });
+  assert.equal(map.main.outline.tone, 2);
+  assert.equal(points(map.main.outline.d).length, 4);
+  assert.deepEqual(map.main.layers, []);
+  assert.deepEqual(map.main.dots, []);
+  assert.equal(map.inset, null);
+});
+
+// 바깥 고리는 반시계, 구멍은 시계 방향(경계 자료와 같음).
+const hole = (x0, y0, x1, y1) => [x0, y0, x0, y1, x1, y1, x1, y0];
+
+test("바깥 고리와 구멍은 한 d 안의 두 하위 경로", () => {
+  const map = drawMap({
+    ...base,
+    outline: [box(0, 0, 10, 10), hole(3, 3, 7, 7)],
+  });
+  assert.equal(map.main.outline.d.match(/M/g).length, 2);
+  assert.equal(map.main.outline.d.match(/Z/g).length, 2);
+});
+
+test("작은 구멍은 점이 되지 않음", () => {
+  // 귀퉁이 상자: 먼 섬 안의 작은 구멍.
+  const inset = drawMap({
+    ...base,
+    keepFarIslands: true,
+    outline: [
+      box(0, 0, 10, 10),
+      box(30, 0, 30.5, 0.5),
+      hole(30.2, 0.2, 30.201, 0.201),
+    ],
+  });
+  assert.notEqual(inset.inset, null);
+  assert.deepEqual(inset.inset.dots, []);
+  // 본토: 넓은 고리가 귀퉁이 상자로 간 다녀온 shape 의, 본토 쪽 작은 구멍.
+  const main = drawMap({
+    ...base,
+    shapes: [
+      bigShape,
+      {
+        id: "v",
+        rings: [box(30, 0, 30.5, 0.5), hole(5, 5, 5.001, 5.001)],
+        tone: 1,
+        label: null,
+      },
+    ],
+  });
+  assert.notEqual(main.inset, null);
+  assert.deepEqual(main.main.dots, []);
+});
+
 test("toneOf", () => {
   assert.equal(toneOf(0), 0);
   assert.equal(toneOf(1), 1);

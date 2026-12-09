@@ -1,5 +1,7 @@
 // 다녀온 곳 지도 그리기(#126, 설계 §6.4): 경계 고리 → SVG path 글자. 순수 함수라 아무 모듈도 가져오지 않는다.
 // 좌표는 모두 한 SVG 좌표계(0,0 ~ width,height)의 값이다. 귀퉁이 상자(inset)의 path 도 그 좌표계 안의 절대 좌표.
+// 귀퉁이 상자는 고른 귀퉁이(본토 꼭짓점이 가장 적게 드는 곳)에 테두리를 붙여 놓이고(폭·높이 각 34%),
+// 여백 6px 은 상자 안쪽에 둔다. 본토 칸은 상자 때문에 줄지 않는다(귀퉁이가 겹칠 수 있다).
 // path 는 fill-rule="evenodd" 로 그린다(바깥 고리와 구멍 고리가 한 목록에 섞여 있다).
 
 export type Tone = 0 | 1 | 2; // 0 안 감, 1 = 1번, 2 = 2번 넘게
@@ -47,6 +49,7 @@ type Item = {
   ring: GeoRing;
   box: Box;
   area: number; // 위도 cos 로 가로를 줄인 도 단위 넓이
+  hole: boolean; // 그 shape(또는 outline)의 가장 넓은 고리와 감긴 방향이 반대 = 구멍. 점이 되지 않는다.
   tone: Tone;
   shape: MapShape | null; // null = outline 고리
 };
@@ -75,6 +78,7 @@ function ringBox(ring: GeoRing): Box {
   return { minX, minY, maxX, maxY };
 }
 
+/** 부호 있는 넓이(감긴 방향에 따라 +/-). */
 function ringArea(ring: GeoRing, k: number): number {
   let sum = 0;
   const n = Math.floor(ring.length / 2);
@@ -83,7 +87,7 @@ function ringArea(ring: GeoRing, k: number): number {
     sum +=
       ring[i * 2] * k * ring[j * 2 + 1] - ring[j * 2] * k * ring[i * 2 + 1];
   }
-  return Math.abs(sum) / 2;
+  return sum / 2;
 }
 
 const unionBox = (a: Box, b: Box): Box => ({
@@ -235,6 +239,7 @@ function drawFrame(
       (box.maxX - box.minX) * k * s < DOT_PX &&
       (box.maxY - box.minY) * s < DOT_PX
     ) {
+      if (it.hole) continue;
       if (opt.dotEveryTiny) addDot(it);
       else {
         const prev = largestTiny.get(it.shape);
@@ -312,14 +317,29 @@ const boxOf = (list: readonly Item[]) =>
 
 export function drawMap(input: MapInput): MapDrawing {
   const items: Item[] = [];
+  const signs = new Map<Item, number>();
   const add = (ring: GeoRing, tone: Tone, shape: MapShape | null) => {
     if (ring.length < 2) return;
     const box = ringBox(ring);
-    items.push({ ring, box, area: ringArea(ring, cosLat(box)), tone, shape });
+    const signed = ringArea(ring, cosLat(box));
+    const it = { ring, box, area: Math.abs(signed), hole: false, tone, shape };
+    items.push(it);
+    signs.set(it, Math.sign(signed));
   };
   for (const ring of input.outline) add(ring, input.outlineTone, null);
   for (const shape of input.shapes) {
     for (const ring of shape.rings) add(ring, shape.tone, shape);
+  }
+  // 구멍: 같은 shape(또는 outline)의 가장 넓은 고리와 감긴 방향이 반대인 고리.
+  const largest = new Map<MapShape | null, Item>();
+  for (const it of items) {
+    const prev = largest.get(it.shape);
+    if (!prev || it.area > prev.area) largest.set(it.shape, it);
+  }
+  for (const it of items) {
+    const ref = largest.get(it.shape);
+    const sign = signs.get(it) ?? 0;
+    if (ref && sign !== 0 && sign === -(signs.get(ref) ?? 0)) it.hole = true;
   }
 
   const main = mainland(items, input.keepFarIslands);
