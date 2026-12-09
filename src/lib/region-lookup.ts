@@ -17,6 +17,11 @@ import {
 
 const index = indexRegions(REGION_ROWS);
 
+// 한국 나라 지역의 Google Place ID. 통계 SQL 이 한국 규칙(§5)에 쓴다.
+const KR_ROW = REGION_ROWS.find((r) => r[1] === "country" && r[2] === "KR");
+if (!KR_ROW) throw new Error("지역 표에 한국 나라 행이 없다");
+export const KR_COUNTRY_PLACE_ID: string = KR_ROW[0];
+
 // 표에 없는 ID 는 요청마다 한 번만 로그에 남긴다(Google ID 라 남겨도 된다, 설계 §6.7).
 const loggedThisRequest = cache(() => new Set<string>());
 const KIND: (keyof RegionIds)[] = [
