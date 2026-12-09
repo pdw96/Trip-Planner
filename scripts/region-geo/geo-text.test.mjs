@@ -123,3 +123,30 @@ test("joinAntimeridian: 걸치지 않은 나라는 그대로", () => {
   ];
   assert.deepEqual(joinAntimeridian([r1, r2]), [r1, r2]);
 });
+
+test("joinAntimeridian: 이미 180도 넘게 펼쳐진 고리가 있으면(남극) 옮기지 않는다", () => {
+  const main = [
+    [-180, -90],
+    [180, -90],
+    [180, -70],
+    [-180, -70],
+    [-180, -90],
+  ];
+  const island = [
+    [175, -65],
+    [176, -65],
+    [176, -64],
+    [175, -65],
+  ];
+  const west = [
+    [-175, -65],
+    [-174, -65],
+    [-174, -64],
+    [-175, -65],
+  ];
+  assert.deepEqual(joinAntimeridian([main, island, west]), [
+    main,
+    island,
+    west,
+  ]);
+});

@@ -21,6 +21,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -31,7 +32,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { REGION_ROWS } from "../../src/lib/region-table.ts";
@@ -89,6 +90,11 @@ const { values: args } = parseArgs({
 for (const k of ["ne0", "ne1", "hjd", "cache", "review", "out"]) {
   if (!args[k]) throw new Error(`--${k} 가 필요하다`);
 }
+// --out 의 생성물만 바꾼다(다른 폴더를 잘못 주어 지우는 일이 없게).
+if (basename(resolve(args.out)) !== "region-geo") {
+  throw new Error(`--out 은 region-geo 폴더여야 한다: ${args.out}`);
+}
+const OUT_FILE = /^([A-Z]{2}|index)\.ts$/;
 const KEY = process.env.GOOGLE_MAPS_SERVER_KEY ?? "proxy-injected";
 mkdirSync(args.cache, { recursive: true });
 const work = args.work ?? mkdtempSync(join(tmpdir(), "region-geo-"));
@@ -469,13 +475,13 @@ const SOURCES = `// 열쇠는 지역 표(src/lib/region-table.ts)의 Google 지�
 // - 해외 광역 지역: Natural Earth admin-1 states/provinces(ne_10m, 같은 곳·같은 날 받음), 퍼블릭 도메인.
 // - 한국 시도·시군: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 vuski/admdongkor ver20261001(${today} 받음), CC BY 4.0.`;
 
-rmSync(args.out, { recursive: true, force: true });
-mkdirSync(args.out, { recursive: true });
+// 임시 폴더에 먼저 쓰고 확인한 뒤에만 --out 을 바꾼다(확인이 실패하면 --out 은 그대로).
+const stage = mkdtempSync(join(tmpdir(), "region-geo-out-"));
 const codes = [...lines.keys()].filter((cc) => lines.get(cc).length > 0).sort();
 for (const cc of codes) {
   const name = countryRow.get(cc)?.[3] ?? cc;
   writeFileSync(
-    join(args.out, `${cc}.ts`),
+    join(stage, `${cc}.ts`),
     `// 다녀온 곳 지도 경계 표(#126): ${name}(${cc}). 생성물이니 손으로 고치지 말고 아래 명령으로 다시 만든다. 만든 날짜: ${today}.
 ${SOURCES}
 ${RECIPE}
@@ -489,7 +495,7 @@ ${lines.get(cc).join("\n")}
   );
 }
 writeFileSync(
-  join(args.out, "index.ts"),
+  join(stage, "index.ts"),
   `// 다녀온 곳 지도 경계 표(#126): 나라 코드 → 그 나라 경계 파일. 생성물이니 손으로 고치지 말고 아래 명령으로 다시 만든다.
 // 만든 날짜: ${today}.
 ${SOURCES}
@@ -547,7 +553,7 @@ ${codes.map((cc) => `  ${cc}: () => import("./${cc}.ts"),`).join("\n")}
 // --- 확인: 만든 모듈을 실제로 읽어 본다 ---
 
 const { GEO_LOADERS } = await import(
-  pathToFileURL(resolve(args.out, "index.ts")).href
+  pathToFileURL(join(stage, "index.ts")).href
 );
 const units = new Set();
 const parts = new Set();
@@ -614,10 +620,7 @@ for (const isl of ISLANDS) {
 }
 
 writeFileSync(args.review, `${review.join("\n")}\n`);
-const sizes = readdirSync(args.out).map((f) => [
-  f,
-  statSync(join(args.out, f)).size,
-]);
+const sizes = readdirSync(stage).map((f) => [f, statSync(join(stage, f)).size]);
 const total = sizes.reduce((s, [, n]) => s + n, 0);
 const kb = (n) => `${(n / 1024).toFixed(1)}KB`;
 const largest = [...sizes].sort((a, b) => b[1] - a[1]).slice(0, 5);
@@ -630,7 +633,25 @@ console.error(
     `검토 ${review.length}줄 → ${args.review}`,
   ].join("\n"),
 );
-if (islandErrors.length > 0) {
-  throw new Error(`작은 섬이 없어졌다: ${islandErrors.join(", ")}`);
+const krMissing = REGION_ROWS.filter(
+  ([id, kind, cc]) => cc === "KR" && missing[kind]?.includes(id),
+);
+if (islandErrors.length > 0 || krMissing.length > 0) {
+  throw new Error(
+    `확인 실패(${stage} 에 남김, --out 은 그대로): ${[
+      ...islandErrors.map((e) => `작은 섬이 없어졌다: ${e}`),
+      ...krMissing.map((r) => `한국 경계 없음: ${r[3]} ${r[0]}`),
+    ].join(", ")}`,
+  );
 }
 console.error(`작은 섬 고리 확인됨: ${ISLANDS.map((x) => x.name).join(", ")}`);
+
+// 확인을 지났으니 --out 의 생성물(<CC>.ts, index.ts)만 지우고 새것으로 바꾼다.
+mkdirSync(args.out, { recursive: true });
+for (const f of readdirSync(args.out)) {
+  if (OUT_FILE.test(f)) rmSync(join(args.out, f));
+}
+for (const f of readdirSync(stage))
+  copyFileSync(join(stage, f), join(args.out, f));
+rmSync(stage, { recursive: true, force: true });
+console.error(`${args.out} 에 ${readdirSync(args.out).length}개 파일`);
