@@ -98,6 +98,11 @@ const OUT_FILE = /^([A-Z]{2}|index)\.ts$/;
 const KEY = process.env.GOOGLE_MAPS_SERVER_KEY ?? "proxy-injected";
 mkdirSync(args.cache, { recursive: true });
 const work = args.work ?? mkdtempSync(join(tmpdir(), "region-geo-"));
+// --work 를 주지 않아 스스로 만든 작업 폴더는 성공하면 지우고, 실패하면 남겨 경로를 알린다.
+let succeeded = false;
+process.on("exit", () => {
+  if (!succeeded && !args.work) console.error(`작업 폴더를 남김: ${work}`);
+});
 rmSync(join(work, "in"), { recursive: true, force: true });
 rmSync(join(work, "out"), { recursive: true, force: true });
 mkdirSync(join(work, "in"), { recursive: true });
@@ -519,12 +524,16 @@ export type RegionGeo = {
 /**
  * 나라 파일의 글자를 읽는다. 한 줄 = 종류(u·p), 지역 ID, 고리들(";" 로 나눔)을 탭으로 나눈 것.
  * 고리 = 천분의 1도 정수를 " " 로 나눈 것. 첫 점은 그대로, 둘째 점부터는 앞 점과의 차.
+ * 같은 ID 가 다시 나오면 고리를 이어 붙인다.
  */
 export function parseGeo(text: string): RegionGeo {
   const units: Record<string, Ring[]> = {};
   const parts: Record<string, Ring[]> = {};
   for (const line of text.trim().split("\\n")) {
     const [kind, id, body] = line.split("\\t");
+    if ((kind !== "u" && kind !== "p") || !id || !body) {
+      throw new Error(\`경계 표 줄이 틀림: \${line.slice(0, 40)}\`);
+    }
     const rings = body.split(";").map((s) => {
       const nums = s.split(" ");
       const ring: number[] = [];
@@ -537,7 +546,8 @@ export function parseGeo(text: string): RegionGeo {
       }
       return ring;
     });
-    (kind === "u" ? units : parts)[id] = rings;
+    const target = kind === "u" ? units : parts;
+    target[id] = [...(target[id] ?? []), ...rings];
   }
   return { units, parts };
 }
@@ -633,14 +643,43 @@ console.error(
     `검토 ${review.length}줄 → ${args.review}`,
   ].join("\n"),
 );
+// 나라별 경도 폭(남극 말고는 날짜변경선을 이어 180도 안이어야 한다)과 종류별 ID 가 한 번씩만 나오는지.
+const spanErrors = [];
+const seen = { u: new Set(), p: new Set() };
+for (const cc of codes) {
+  const { GEO } = await GEO_LOADERS[cc]();
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const rings of [
+    ...Object.values(GEO.units),
+    ...Object.values(GEO.parts),
+  ]) {
+    for (const r of rings) {
+      for (let i = 0; i < r.length; i += 2) {
+        lo = Math.min(lo, r[i]);
+        hi = Math.max(hi, r[i]);
+      }
+    }
+  }
+  if (cc !== "AQ" && hi - lo > 180) {
+    spanErrors.push(`${cc} 경도 폭 ${(hi - lo).toFixed(1)}도`);
+  }
+  for (const line of lines.get(cc)) {
+    const [kind, id] = line.split("\t");
+    if (seen[kind].has(id)) spanErrors.push(`ID 가 두 번: ${kind} ${id}`);
+    seen[kind].add(id);
+  }
+}
+
 const krMissing = REGION_ROWS.filter(
   ([id, kind, cc]) => cc === "KR" && missing[kind]?.includes(id),
 );
-if (islandErrors.length > 0 || krMissing.length > 0) {
+if (islandErrors.length > 0 || krMissing.length > 0 || spanErrors.length > 0) {
   throw new Error(
     `확인 실패(${stage} 에 남김, --out 은 그대로): ${[
       ...islandErrors.map((e) => `작은 섬이 없어졌다: ${e}`),
       ...krMissing.map((r) => `한국 경계 없음: ${r[3]} ${r[0]}`),
+      ...spanErrors,
     ].join(", ")}`,
   );
 }
@@ -654,4 +693,6 @@ for (const f of readdirSync(args.out)) {
 for (const f of readdirSync(stage))
   copyFileSync(join(stage, f), join(args.out, f));
 rmSync(stage, { recursive: true, force: true });
+succeeded = true;
+if (!args.work) rmSync(work, { recursive: true, force: true });
 console.error(`${args.out} 에 ${readdirSync(args.out).length}개 파일`);

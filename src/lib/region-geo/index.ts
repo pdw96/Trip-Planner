@@ -26,12 +26,16 @@ export type RegionGeo = {
 /**
  * 나라 파일의 글자를 읽는다. 한 줄 = 종류(u·p), 지역 ID, 고리들(";" 로 나눔)을 탭으로 나눈 것.
  * 고리 = 천분의 1도 정수를 " " 로 나눈 것. 첫 점은 그대로, 둘째 점부터는 앞 점과의 차.
+ * 같은 ID 가 다시 나오면 고리를 이어 붙인다.
  */
 export function parseGeo(text: string): RegionGeo {
   const units: Record<string, Ring[]> = {};
   const parts: Record<string, Ring[]> = {};
   for (const line of text.trim().split("\n")) {
     const [kind, id, body] = line.split("\t");
+    if ((kind !== "u" && kind !== "p") || !id || !body) {
+      throw new Error(`경계 표 줄이 틀림: ${line.slice(0, 40)}`);
+    }
     const rings = body.split(";").map((s) => {
       const nums = s.split(" ");
       const ring: number[] = [];
@@ -44,7 +48,8 @@ export function parseGeo(text: string): RegionGeo {
       }
       return ring;
     });
-    (kind === "u" ? units : parts)[id] = rings;
+    const target = kind === "u" ? units : parts;
+    target[id] = [...(target[id] ?? []), ...rings];
   }
   return { units, parts };
 }

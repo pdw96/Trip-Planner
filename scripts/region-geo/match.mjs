@@ -6,7 +6,8 @@ import { cityName, METRO, sidoName } from "../region-table/korea-names.mjs";
 export const neName = (p) => p.name_ko || p.name_en || p.name;
 
 // 해외 광역 지역. neRows = Natural Earth admin-1 줄(properties), tableRows = REGION_ROWS.
-// manual = manual-pairs.json({ "<iso_3166_2 또는 ne_id>": "<표 ID>" }), 이름 짝보다 앞선다.
+// manual = manual-pairs.json({ "<ne_id 또는 iso_3166_2>": "<표 ID>" }), 이름 짝보다 앞선다. 키는 ne_id 를 먼저 보고,
+// iso_3166_2 는 그 코드의 NE 줄이 하나일 때만 받는다. 어느 줄에도 하나로 맞지 않는 키는 오류.
 // (나라 코드, 이름)이 그 나라 region 행 이름 하나와만 같고, 같은 나라에 그 이름의 NE 줄도 하나뿐이면 짝.
 // 나머지는 unmatched(build.mjs 가 대표점 역지오코딩으로 잇는다).
 export function matchOverseas(neRows, tableRows, manual = {}) {
@@ -23,17 +24,26 @@ export function matchOverseas(neRows, tableRows, manual = {}) {
     const key = `${p.iso_a2}\t${neName(p)}`;
     neCount.set(key, (neCount.get(key) ?? 0) + 1);
   }
+  const pinnedOf = new Map(); // NE 줄 → 표 ID
+  for (const [key, id] of Object.entries(manual)) {
+    let rows = neRows.filter((p) => String(p.ne_id) === key);
+    if (rows.length === 0) rows = neRows.filter((p) => p.iso_3166_2 === key);
+    if (rows.length !== 1) {
+      throw new Error(
+        `manual-pairs: 키 ${key} 에 맞는 NE 줄이 ${rows.length}개(ne_id 또는 하나뿐인 iso_3166_2 여야 한다)`,
+      );
+    }
+    if (!regionIds.has(id)) {
+      throw new Error(`manual-pairs: 표에 없는 광역 지역 ID ${id} (${key})`);
+    }
+    pinnedOf.set(rows[0], id);
+  }
   const byId = new Map();
   const unmatched = [];
   const add = (id, p) => byId.set(id, [...(byId.get(id) ?? []), p]);
   for (const p of neRows) {
-    const pinned = manual[p.iso_3166_2] ?? manual[String(p.ne_id)];
+    const pinned = pinnedOf.get(p);
     if (pinned !== undefined) {
-      if (!regionIds.has(pinned)) {
-        throw new Error(
-          `manual-pairs: 표에 없는 광역 지역 ID ${pinned} (${p.iso_3166_2})`,
-        );
-      }
       add(pinned, p);
       continue;
     }

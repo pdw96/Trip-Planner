@@ -77,6 +77,25 @@ test("matchOverseas: manual-pairs 가 이름 짝보다 앞선다(iso_3166_2, ne_
   assert.deepEqual(unmatched, []);
 });
 
+test("matchOverseas: manual-pairs 는 ne_id 를 먼저 본다", () => {
+  const a = ne("JP", "도쿄도", { iso_3166_2: "77", ne_id: 1 });
+  const b = ne("JP", "오사카부", { iso_3166_2: "JP-27", ne_id: 77 });
+  const { byId } = matchOverseas([a, b], TABLE, { 77: "FR-idf" });
+  assert.deepEqual(byId.get("FR-idf"), [b]);
+  assert.deepEqual(byId.get("JP-tokyo"), [a]);
+});
+
+test("matchOverseas: iso_3166_2 키는 그 코드의 NE 줄이 하나일 때만", () => {
+  const a = ne("JP", "도쿄도", { iso_3166_2: "JP-X" });
+  const b = ne("JP", "오사카부", { iso_3166_2: "JP-X" });
+  assert.throws(() => matchOverseas([a, b], TABLE, { "JP-X": "JP-osaka" }));
+});
+
+test("matchOverseas: 어느 줄에도 맞지 않는 manual-pairs 키는 오류", () => {
+  const a = ne("JP", "도쿄도");
+  assert.throws(() => matchOverseas([a], TABLE, { "JP-99": "JP-osaka" }));
+});
+
 test("matchOverseas: manual-pairs 가 표에 없는 ID 면 오류", () => {
   const a = ne("JP", "도쿄도", { iso_3166_2: "JP-13" });
   assert.throws(() => matchOverseas([a], TABLE, { "JP-13": "없는 ID" }));

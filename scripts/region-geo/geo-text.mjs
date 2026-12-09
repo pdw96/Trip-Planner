@@ -53,24 +53,26 @@ function ringArea(ring) {
 
 const meanLng = (ring) => ring.reduce((s, p) => s + p[0], 0) / ring.length;
 
-// 날짜변경선(180도)에서 나뉜 나라(러시아 추코트카, 피지, 미국 알류샨, 뉴질랜드 채텀 등)는 지도에서 이어지도록
-// 넓이가 작은 쪽 반구의 고리를 ±360 옮긴다(경도가 180 을 넘거나 -180 아래가 될 수 있다).
-// 고리 하나가 이미 경도 180도 넘게 펼쳐져 있으면(남극처럼 지구를 한 바퀴 두른 고리) 옮겨도 이어지지 않으므로 그대로 둔다.
-// rings = 한 나라의 모든 고리(큰 단위·작은 단위 함께). 같은 순서로 돌려준다.
-export function joinAntimeridian(rings) {
-  const spansHalf = (r) => {
-    let lo = Infinity;
-    let hi = -Infinity;
+const lngSpan = (rings) => {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of rings) {
     for (const [x] of r) {
       lo = Math.min(lo, x);
       hi = Math.max(hi, x);
     }
-    return hi - lo > 180;
-  };
-  if (rings.some(spansHalf)) return rings;
-  const east = rings.some((r) => r.some(([x]) => x > 170));
-  const west = rings.some((r) => r.some(([x]) => x < -170));
-  if (!east || !west) return rings;
+  }
+  return hi - lo;
+};
+
+// 날짜변경선(180도) 양쪽에 흩어진 나라(러시아 추코트카, 피지, 미국 알류샨, 뉴질랜드 채텀, 키리바시, 미국령 군소 제도 등)는
+// 지도에서 이어지도록 한쪽 반구의 고리를 ±360 옮긴다(경도가 180 을 넘거나 -180 아래가 될 수 있다).
+// 서반구(평균 경도 < 0) 고리를 +360 옮긴 것과 동반구 고리를 -360 옮긴 것은 서로 360 평행이동이라 경도 폭이 같다.
+// 그 폭이 지금보다 좁고 180도 안이면 넓이가 작은 쪽을 옮긴다. 아니면 그대로 둔다.
+// 고리 하나가 이미 경도 180도 넘게 펼쳐져 있으면(남극처럼 지구를 한 바퀴 두른 고리) 옮겨도 이어지지 않으므로 그대로 둔다.
+// rings = 한 나라의 모든 고리(큰 단위·작은 단위 함께). 같은 순서로 돌려준다.
+export function joinAntimeridian(rings) {
+  if (rings.some((r) => lngSpan([r]) > 180)) return rings;
   let eastArea = 0;
   let westArea = 0;
   for (const r of rings) {
@@ -78,10 +80,12 @@ export function joinAntimeridian(rings) {
     else westArea += ringArea(r);
   }
   const moveWest = eastArea >= westArea; // 서반구(음수) 고리를 +360
-  return rings.map((r) => {
+  const moved = rings.map((r) => {
     const m = meanLng(r);
     if (moveWest && m < 0) return r.map(([x, y]) => [x + 360, y]);
     if (!moveWest && m >= 0) return r.map(([x, y]) => [x - 360, y]);
     return r;
   });
+  const after = lngSpan(moved);
+  return after < lngSpan(rings) && after <= 180 ? moved : rings;
 }
