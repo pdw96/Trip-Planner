@@ -100,6 +100,9 @@ const unionBox = (a: Box, b: Box): Box => ({
 const boxesTouch = (a: Box, b: Box) =>
   a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
 
+const clamp = (v: number, lo: number, hi: number) =>
+  lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi);
+
 const round1 = (v: number) => String(Math.round(v * 10) / 10);
 
 const boxGap = (mb: Box, b: Box, k: number) =>
@@ -204,8 +207,6 @@ function drawFrame(
   const byTone = new Map<Tone, string[]>();
   const dots: { x: number; y: number; tone: Tone }[] = [];
   const addDot = (it: Item) => {
-    const clamp = (v: number, lo: number, hi: number) =>
-      lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi);
     const x = Number(
       round1(
         clamp(
@@ -293,10 +294,19 @@ function drawFrame(
       (a, b) => b[1].area - a[1].area,
     )) {
       const text = shape.label as string;
-      const x = px((it.box.minX + it.box.maxX) / 2);
-      const y = py((it.box.minY + it.box.maxY) / 2);
       const halfW = (text.length * LABEL_CHAR_PX) / 2;
       const halfH = LABEL_H_PX / 2;
+      // 칸 가장자리의 이름("라스알카이마 토후국")이 잘리지 않게 이름 상자를 칸 안으로 민다.
+      const x = clamp(
+        px((it.box.minX + it.box.maxX) / 2),
+        frame.x + halfW,
+        frame.x + frame.w - halfW,
+      );
+      const y = clamp(
+        py((it.box.minY + it.box.maxY) / 2),
+        frame.y + halfH,
+        frame.y + frame.h - halfH,
+      );
       const lb = {
         minX: x - halfW,
         maxX: x + halfW,

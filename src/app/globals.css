@@ -26,6 +26,12 @@
   --line-6: #d6336c;
   --line-7: #9a7420;
   --line-8: #5a6b8c;
+  /* 다녀온 곳 지도(#126 설계 §6.4). 칠하는 파랑은 --line-3 과 같고, 경계선은 배경색. */
+  --map-sea: #eef3f8;
+  --map-land: #dfe5ec;
+  --map-visit-1: rgb(42 111 214 / 0.42);
+  --map-visit-2: #2a6fd6;
+  --map-edge: #ffffff;
   /* 고르기 목록·날짜 칸 같은 브라우저 기본 칸도 다크 모드를 따르게(#44) */
   color-scheme: light dark;
 }
@@ -79,6 +85,11 @@
     --line-6: #ea5a8c;
     --line-7: #c39a3c;
     --line-8: #7d8fb3;
+    --map-sea: #171a20;
+    --map-land: #30353f;
+    --map-visit-1: rgb(75 142 240 / 0.42);
+    --map-visit-2: #4b8ef0;
+    --map-edge: #121418;
   }
 }
 

@@ -11,7 +11,8 @@ import { getCurrentUser } from "@/lib/session";
 import { todayInSeoul } from "@/lib/trip-dates";
 import { withNames } from "@/lib/trip-people";
 import { TabPageHeader } from "../tab-page-header";
-import { loadTripLists, type TripLists } from "../trip-lists";
+import { loadTripLists, type TripListsWithVisited } from "../trip-lists";
+import { Stat } from "./stat";
 
 // 내 여행 탭(#122 설계 §5.5): 혼자 가는 앞으로의 여행과, 다녀온 모든 여행(추억).
 export default function MinePage() {
@@ -32,7 +33,7 @@ async function MineContent() {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const today = todayInSeoul();
-  const lists = await loadTripLists(user.id, today);
+  const lists = await loadTripLists(user.id, today, { visited: true });
   const { together, ahead, memories } = lists;
 
   if (together.length === 0 && ahead.length === 0 && memories.length === 0) {
@@ -78,8 +79,14 @@ function TogetherNote() {
 
 const MAX_CHIPS = 12;
 
-function Memories({ lists, today }: { lists: TripLists; today: string }) {
-  const { memories, memoryCount, thisYearCount, companions } = lists;
+function Memories({
+  lists,
+  today,
+}: {
+  lists: TripListsWithVisited;
+  today: string;
+}) {
+  const { memories, memoryCount, thisYearCount, companions, visited } = lists;
 
   if (memories.length === 0) {
     return (
@@ -132,7 +139,10 @@ function Memories({ lists, today }: { lists: TripLists; today: string }) {
           </div>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <Placeholder title="다녀온 곳 지도" />
+          <VisitedCard
+            abroadCount={visited.abroadCount}
+            domesticCount={visited.domesticCount}
+          />
           <Placeholder title="내가 쓴 돈" />
         </div>
       </section>
@@ -157,12 +167,26 @@ function Memories({ lists, today }: { lists: TripLists; today: string }) {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+// 다녀온 곳 카드(#126 설계 §6.1). 탭에는 지도를 그리지 않고 수만 보인다. 다녀온 곳이 없어도 누를 수 있다.
+function VisitedCard({
+  abroadCount,
+  domesticCount,
+}: {
+  abroadCount: number;
+  domesticCount: number;
+}) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-xl bg-surface p-3">
-      <dt className="text-xs text-sub">{label}</dt>
-      <dd className="text-xl font-bold">{value}</dd>
-    </div>
+    <Link
+      href="/mine/places"
+      className="flex flex-col gap-1 rounded-xl border border-field-line p-3.5 transition-colors hover:bg-surface"
+    >
+      <span className="text-sm font-semibold">다녀온 곳 ›</span>
+      <span className="text-[12.5px] text-sub">
+        {abroadCount === 0 && domesticCount === 0
+          ? "장소를 더하면 보여요"
+          : `해외 ${abroadCount}곳 · 국내 ${domesticCount}곳`}
+      </span>
+    </Link>
   );
 }
 

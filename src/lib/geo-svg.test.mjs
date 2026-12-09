@@ -247,6 +247,20 @@ test("겹치는 이름", () => {
   assert.equal(map.main.labels.length, 1);
 });
 
+test("긴 이름은 칸 밖으로 나가지 않게 안쪽으로 민다", () => {
+  const text = "라스알카이마 토후국";
+  const map = drawMap({
+    ...base,
+    outline: [box(0, 0, 100, 10)],
+    shapes: [{ id: "edge", rings: [box(99, 4, 100, 5)], tone: 1, label: text }],
+  });
+  assert.equal(map.main.labels.length, 1);
+  const { x, y } = map.main.labels[0];
+  const half = (text.length * 12) / 2;
+  assert.ok(x - half >= 0 && x + half <= 358, `x ${x}`);
+  assert.ok(y - 7 >= 0 && y + 7 <= 300, `y ${y}`);
+});
+
 test("빈 입력", () => {
   const map = drawMap(base);
   assert.equal(map.inset, null);
