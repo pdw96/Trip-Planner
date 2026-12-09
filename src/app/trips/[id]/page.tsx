@@ -47,8 +47,11 @@ async function TripDetail({
   const record = trip.detachedAt !== null;
   // 보기만인 사람(#104): 주인이 아니고 모두의 것을 고칠 수 없는 함께하는 사람(기록 아님).
   const viewerOnly = !trip.isOwner && !trip.canEdit && !record;
-  const regionLine = (await loadTripRegions(user.id, trip.id)).full;
-  const companions = record ? await listRecordCompanions(user.id, trip.id) : [];
+  const [regions, companions] = await Promise.all([
+    loadTripRegions(user.id, trip.id),
+    record ? listRecordCompanions(user.id, trip.id) : [],
+  ]);
+  const regionLine = regions.full;
 
   return (
     <article className="flex flex-col gap-8">

@@ -24,14 +24,17 @@ export async function loadTripLists(
   userId: string,
   today: string,
 ): Promise<TripLists> {
-  const [trips, rows] = await Promise.all([
-    listTrips(userId),
+  // 장소 읽기는 여행 id 가 필요해 여행 뒤에 잇고, 함께한 사람 읽기와는 나란히 돈다.
+  const [{ trips, places }, rows] = await Promise.all([
+    listTrips(userId).then(async (trips) => ({
+      trips,
+      places: await listCountedPlaces(
+        userId,
+        trips.map((t) => t.id),
+      ),
+    })),
     listTripCompanions(userId),
   ]);
-  const places = await listCountedPlaces(
-    userId,
-    trips.map((t) => t.id),
-  );
   const names = namesByTrip(rows);
   const regions = summariesByTrip(places);
   const empty = tripRegions([]);

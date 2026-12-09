@@ -359,9 +359,9 @@ function TravelLine({
   concealed: boolean;
 }) {
   // 도착 장소가 네이버 지도로 열리면 Google 길찾기 옆에 네이버 지도 도착지 검색을 더한다(#36, #134). 도착 이름표가 없으면 Google 만.
-  const naverRule = useNaverMap();
+  const rule = useNaverMap();
   const naverUrl =
-    line.toLabel && opensNaver(naverRule, line.toPlaceId)
+    line.toLabel && opensNaver(rule, line.toPlaceId)
       ? naverSearchUrl(line.toLabel)
       : null;
   return (

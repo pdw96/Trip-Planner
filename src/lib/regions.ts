@@ -152,16 +152,17 @@ function countsKorea(known: readonly ResolvedStop[]): boolean {
   );
 }
 
-// 한 나라의 항목들. 항목 하나 = 최종 문자열의 ", " 로 나뉘는 한 덩어리.
+// 한 나라의 이름 묶음들. 묶음 하나 = 줄이기에서 세는 이름 하나(도·광역시, 해외 지역, 나라만 있는 묶음의 나라 이름)이고,
+// 안의 문자열은 최종 줄에서 ", " 로 나뉘는 항목(한국 시군은 도 아래 항목이지 이름이 아니다).
 function groupItems(
   index: RegionIndex,
   code: string,
   stops: readonly ResolvedStop[],
   domestic: boolean,
-): string[] {
+): string[][] {
   if (domestic) {
     const regions = unique(stops.flatMap((r) => (r.region ? [r.region] : [])));
-    if (regions.length === 0) return ["한국"];
+    if (regions.length === 0) return [["한국"]];
     return regions.flatMap((region) => {
       const cities = unique(
         stops.flatMap((r) =>
@@ -170,16 +171,18 @@ function groupItems(
             : [],
         ),
       );
-      return cities.length === 0
-        ? [region.name]
-        : cities.map((c, i) => (i === 0 ? `${region.name} · ${c}` : c));
+      return [
+        cities.length === 0
+          ? [region.name]
+          : cities.map((c, i) => (i === 0 ? `${region.name} · ${c}` : c)),
+      ];
     });
   }
   const name = countryEntry(index, code)?.name ?? code;
   const names = unique(stops.flatMap((r) => (r.region ? [r.region.name] : [])));
   return names.length === 0
-    ? [name]
-    : names.map((n, i) => (i === 0 ? `${name} · ${n}` : n));
+    ? [[name]]
+    : names.map((n, i) => [i === 0 ? `${name} · ${n}` : n]);
 }
 
 // stops 는 들른 순서로 이미 정렬돼 온다. 국내(한국만) 여행은 도 아래 시군까지, 해외와 섞인 한국은 "한국 · 도" 꼴.
@@ -200,7 +203,13 @@ export function tripRegionSummary(
       city: entryOf(index, stop.ids.cityPlaceId, ["city"]),
     });
   }
-  const result = (text: string, short = text, rest = {}) => ({
+  const result = (
+    text: string,
+    short = text,
+    rest: Partial<
+      Pick<TripRegionSummary, "countries" | "mainCountryCode">
+    > = {},
+  ): TripRegionSummary => ({
     full: text,
     short,
     countries: [] as string[],
@@ -226,13 +235,15 @@ export function tripRegionSummary(
   }
   const countries = [...byCountry.keys()];
   const domestic = countries.length === 1 && countries[0] === "KR";
-  const items = [...byCountry].flatMap(([code, group]) =>
+  const names = [...byCountry].flatMap(([code, group]) =>
     groupItems(index, code, group, domestic),
   );
-  const hidden = items.length - SHORT_ITEMS;
+  const items = names.flat();
+  // 줄이기(설계 §6.1)는 이름(도·광역시·나라)을 3개까지 시군째 보이고, 가려진 이름 수를 센다.
+  const hidden = names.length - SHORT_ITEMS;
   const short =
     hidden > 0
-      ? `${items.slice(0, SHORT_ITEMS).join(", ")} 외 ${hidden}곳`
+      ? `${names.slice(0, SHORT_ITEMS).flat().join(", ")} 외 ${hidden}곳`
       : items.join(", ");
   // 주 나라: 남은 장소가 가장 많은 나라, 같으면 먼저 들른 나라(Map 은 들어온 순서 그대로).
   let mainCountryCode: string | null = null;

@@ -111,7 +111,7 @@ export const trips = pgTable(
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
     notes: text("notes"),
-    // 여행 나라(#100). ISO 3166-1 alpha-2 대문자. 사용자가 우리 목록에서 고른 값이다(Google 값 아님). null = 고르지 않음.
+    // 여행 나라(#100, 옛 값). #134 부터 코드가 읽지도 쓰지도 않는다(나라는 일정 장소에서 정한다). PR 2 가 칸째 지운다.
     countryCode: text("country_code"),
     // 초대 링크(#15). 비밀값 원문은 저장하지 않고 SHA-256 hex 만 둔다. null 이면 링크가 꺼져 있다.
     inviteTokenHash: text("invite_token_hash").unique(),

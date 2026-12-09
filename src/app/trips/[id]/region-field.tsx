@@ -45,7 +45,7 @@ export function RegionField({
   // 나라를 빨리 여러 번 바꾸면 늦게 온 목록은 버린다.
   const latestLoad = useRef(0);
 
-  // React 는 action 이 끝난 뒤 양식을 reset 해 제어 select 를 첫 항목으로 돌린다(같은 문제, #100).
+  // React 는 action 이 끝난 뒤 양식을 reset 해 제어 select 를 첫 항목으로 돌린다(#100). 그래서 고른 값을 state 로 들고 있다가 되돌린다.
   // 검증 오류 뒤 다시 저장해도 고른 지역이 빠지지 않게, reset 직후 select 들의 값을 되돌린다.
   const boxRef = useRef<HTMLDivElement>(null);
   const pickRef = useRef(pick);

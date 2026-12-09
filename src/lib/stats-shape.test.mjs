@@ -158,3 +158,45 @@ test("tripCountries merges place ids by country code, null last", () => {
     { country: null, trips: 3 },
   ]);
 });
+
+test("tripCountries merges every place id that maps to KR", () => {
+  const krRegion = ({ countryPlaceId }) => ({
+    countryCode:
+      countryPlaceId === "kr" || countryPlaceId === "kr2" ? "KR" : null,
+    label: "",
+  });
+  const out = shapeStats(
+    raw({
+      tripCountries: [
+        { countryPlaceId: "kr", trips: 2 },
+        { countryPlaceId: "kr2", trips: 1 },
+      ],
+    }),
+    krRegion,
+    "2026-12-02",
+  );
+  assert.deepEqual(out.tripCountries, [{ country: "KR", trips: 3 }]);
+});
+
+test("tripCountries orders ties between non-null codes by code", () => {
+  const byCode = ({ countryPlaceId }) => ({
+    countryCode: countryPlaceId.toUpperCase(),
+    label: "",
+  });
+  const out = shapeStats(
+    raw({
+      tripCountries: [
+        { countryPlaceId: "th", trips: 1 },
+        { countryPlaceId: "jp", trips: 1 },
+        { countryPlaceId: "kr", trips: 2 },
+      ],
+    }),
+    byCode,
+    "2026-12-02",
+  );
+  assert.deepEqual(out.tripCountries, [
+    { country: "KR", trips: 2 },
+    { country: "JP", trips: 1 },
+    { country: "TH", trips: 1 },
+  ]);
+});

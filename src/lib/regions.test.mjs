@@ -170,6 +170,11 @@ const TROWS = [
   ["KR_BS", "metro", "KR", "부산", "KR"],
   ["GJ", "city", "KR", "기장", "KR_BS"],
   ["KR_IC", "metro", "KR", "인천", "KR"],
+  ["YY", "city", "KR", "양양", "KR_GW"],
+  ["KR_GB", "region", "KR", "경상북도", "KR"],
+  ["GY", "city", "KR", "경주", "KR_GB"],
+  ["KR_JN", "region", "KR", "전라남도", "KR"],
+  ["YS", "city", "KR", "여수", "KR_JN"],
   ["JP", "country", "JP", "일본", null],
   ["JP_FK", "region", "JP", "후쿠오카현", "JP"],
   ["JP_OI", "region", "JP", "오이타현", "JP"],
@@ -187,6 +192,9 @@ const where = {
   gijang: ids("KR", "KR_BS", "GJ"),
   gangneung: ids("KR", "KR_GW", "GN"),
   sokcho: ids("KR", "KR_GW", "SC"),
+  yangyang: ids("KR", "KR_GW", "YY"),
+  gyeongju: ids("KR", "KR_GB", "GY"),
+  yeosu: ids("KR", "KR_JN", "YS"),
   incheon: ids("KR", "KR_IC", "KR_IC"),
   fukuoka: ids("JP", "JP_FK", null),
   oita: ids("JP", "JP_OI", null),
@@ -338,6 +346,63 @@ test("tripRegionSummary: 줄이기", () => {
   );
 });
 
+test("tripRegionSummary: 국내 줄이기는 도·광역시 이름을 센다(시군은 세지 않음)", () => {
+  const s = line([
+    stop("a", "1", where.gangneung),
+    stop("b", "1", where.sokcho),
+    stop("c", "2", where.yangyang),
+    stop("d", "3", where.gyeongju),
+    stop("e", "4", where.busan),
+    stop("f", "5", where.yeosu),
+  ]);
+  assert.equal(
+    s.full,
+    "강원특별자치도 · 강릉, 속초, 양양, 경상북도 · 경주, 부산, 전라남도 · 여수",
+  );
+  assert.equal(
+    s.short,
+    "강원특별자치도 · 강릉, 속초, 양양, 경상북도 · 경주, 부산 외 1곳",
+  );
+});
+
+test("tripRegionSummary: 국내 이름이 3개 이하면 줄이지 않는다", () => {
+  const s = line([
+    stop("a", "1", where.gangneung),
+    stop("b", "1", where.sokcho),
+    stop("c", "2", where.yangyang),
+    stop("d", "3", where.gyeongju),
+    stop("e", "4", where.busan),
+  ]);
+  assert.equal(s.short, s.full);
+});
+
+test("tripRegionSummary: 같은 장소가 한 날 두 번이면 한 곳으로 센다", () => {
+  const twice = line([
+    stop("kr", "1", where.krOnly),
+    stop("kr", "1", where.krOnly),
+    stop("jp", "2", where.fukuoka),
+  ]);
+  assert.equal(twice.full, "일본 · 후쿠오카현");
+  const distinct = line([
+    stop("kr1", "1", where.krOnly),
+    stop("kr2", "1", where.krOnly),
+    stop("jp", "2", where.fukuoka),
+  ]);
+  assert.equal(distinct.full, "한국, 일본 · 후쿠오카현");
+});
+
+test("tripRegionSummary: 한국만 있는 여행은 한국을 지키고 나라만 아는 한국 장소는 섞인 여행에서 빠진다", () => {
+  const all = line([stop("a", "1", where.krOnly)]);
+  assert.equal(all.full, "한국");
+  assert.deepEqual(all.countries, ["KR"]);
+  const mixed = line([
+    stop("a", "1", where.krOnly),
+    stop("b", "2", where.fukuoka),
+  ]);
+  assert.equal(mixed.full, "일본 · 후쿠오카현");
+  assert.deepEqual(mixed.countries, ["JP"]);
+});
+
 test("tripRegionSummary: 주 나라 같은 수", () => {
   assert.equal(
     line([stop("a", "1", where.bangkok), stop("b", "2", where.fukuoka)])
@@ -431,4 +496,18 @@ test("every parent is in the real table and ids are unique", () => {
     if (r[4] !== null) assert.ok(ids.has(r[4]), `parent of ${r[0]}`);
   }
   assert.ok(real.byId.size > 3000);
+});
+
+test("the real table: one KR country row, one country row per code, parents exist, ids unique", () => {
+  const countries = REGION_ROWS.filter((r) => r[1] === "country");
+  assert.equal(countries.filter((r) => r[2] === "KR").length, 1);
+  const codes = countries.map((r) => r[2]);
+  assert.equal(new Set(codes).size, codes.length);
+  const codeSet = new Set(codes);
+  for (const r of REGION_ROWS) {
+    if (r[1] === "region" || r[1] === "metro") {
+      assert.ok(codeSet.has(r[2]), `country row for ${r[0]} (${r[2]})`);
+    }
+  }
+  assert.equal(new Set(REGION_ROWS.map((r) => r[0])).size, REGION_ROWS.length);
 });

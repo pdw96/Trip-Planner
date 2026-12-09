@@ -15,7 +15,7 @@ import type { StatsRaw } from "@/lib/stats-shape";
 //   '0시 - 7일'과 '계산 시각 - 7일' 사이에 마지막으로 쓰인 세션은 이미 지워져 빠진다(최대 하루 분).
 // - 여행 = 기록이 아닌 여행(detached_at IS NULL). 장소·일정·지출·멤버 등은 그 여행들에 딸린 것만 센다.
 // - 여행 나라 = 여행 한 줄(src/db/queries/trip-regions.ts 의 listCountedPlaces)이 세는 장소의 나라. 세는 장소 = 모두의 일정
-//   (for_user_id IS NULL, 장소 있음, 날짜가 여행 기간 안) + 밤 숙소(기간 안에서 시작하거나 첫날에 걸리는 행, 장소 있음).
+//   (for_user_id IS NULL, 장소 있음, 날짜가 여행 기간 안) + 밤 숙소(기간 안에서 시작하거나 첫날에 걸리는 행, 장소 있음; 효력 날짜가 여행 끝날 이상이면 밤이 아니라 뺀다).
 //   한국 규칙(src/lib/regions.ts 의 countsKorea): 나라를 아는 세는 장소가 모두 한국이거나, 한국 숙소가 있거나, 어느 날
 //   (숙소 아닌 장소, 같은 장소 한 번) 모두 한국이고 2곳 이상이면 한국을 세고, 아니면 한국 장소를 뺀다. 나라를 아는 장소가 없는
 //   여행은 null 로 한 번. 장소의 나라는 regionLabel 처럼 정한다: country_place_id 가 표의 나라 ID 면 그것, 아니면 region_place_id 가 표의 도·광역시면 그 나라,
@@ -64,6 +64,7 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
           OR tb.start_date = (SELECT max(b.start_date) FROM trip_bases b
             WHERE b.trip_id = lt.id AND b.start_date <= lt.start_date
               AND b.created_at < (SELECT cutoff FROM c)))
+        AND greatest(tb.start_date, lt.start_date) < lt.end_date
       JOIN places p ON p.id = tb.place_id AND p.trip_id = lt.id
         AND p.created_at < (SELECT cutoff FROM c)
     ),

@@ -6,7 +6,8 @@ import type { RegionIds } from "@/lib/region-ids";
 import { accessibleTrips } from "./trips";
 
 // 여행 한 줄(#134)이 세는 장소. 모두의 일정(for_user_id IS NULL, 장소 있음, 날짜가 여행 기간 안)과
-// 밤 숙소(start_date 가 기간 안이거나 첫날에 걸리는 행). 잔뼈·'가 볼 곳'만 있는 장소는 세지 않는다.
+// 밤 숙소(start_date 가 기간 안이거나 첫날에 걸리는 행. 단 효력 날짜가 끝날 이상이면 밤이 아니므로 뺀다 —
+// day-route.ts basesForDay 가 마지막 날 끝점 숙소를 두지 않는 것과 같다. 하루짜리 여행은 숙소를 세지 않는다). 잔뼈·'가 볼 곳'만 있는 장소는 세지 않는다.
 // 숙소의 "첫날에 걸리는 행"은 place_id 가 NULL 인 행까지 포함해 첫날 이하 최대 start_date 를 고른 뒤 장소가 있을 때만 센다
 // (NULL 행 = 이날부터 숙소 없음). 숙소 행의 date 는 greatest(start_date, 여행 start_date).
 export type CountedPlaceRow = {
@@ -61,6 +62,7 @@ export async function listCountedPlaces(
         AND (tb.start_date BETWEEN trips.start_date AND trips.end_date
           OR tb.start_date = (SELECT max(b.start_date) FROM trip_bases b
             WHERE b.trip_id = trips.id AND b.start_date <= trips.start_date))
+        AND greatest(tb.start_date, trips.start_date) < trips.end_date
       JOIN places p ON p.id = tb.place_id AND p.trip_id = trips.id
       WHERE trips.id IN (${idList}) AND ${accessibleTrips(userId)}
     ) counted

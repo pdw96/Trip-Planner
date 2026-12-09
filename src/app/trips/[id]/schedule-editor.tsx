@@ -612,7 +612,7 @@ export function ScheduleItemRow({
   }
 
   // 이어진 장소가 목록에 있으면 그 장소의 Google 지도 링크(장소 id 포함), 잔뼈의 Google 장소면 그 id 로,
-  // 아니면 글자로 검색. 국내 여행은 네이버 지도 검색(#36, 이름표만).
+  // 아니면 글자로 검색. 한국 장소는 네이버 지도 검색(#36, 이름표만).
   const linkedPlace =
     item.placeId !== null
       ? places.find((place) => place.id === item.placeId)
