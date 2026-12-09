@@ -11,7 +11,6 @@ import {
 } from "@/app/ui/styles";
 import type { CalendarRange } from "@/lib/calendar";
 import type { TripFields, TripFormState } from "@/lib/trip-input";
-import { type CountryChoices, CountrySelect } from "./country-field";
 import { DateRangePicker } from "./date-range-picker";
 
 type TripFormProps = {
@@ -22,8 +21,6 @@ type TripFormProps = {
   today: string;
   range: CalendarRange;
   holidays: Promise<string[]>;
-  // 나라 고르기 목록(서버의 countryOptions()).
-  countries: CountryChoices;
 };
 
 // 만들기·고치기가 같이 쓰는 양식. 검증은 서버에서 하고, 오류와 입력값을 action 상태로 돌려받는다.
@@ -43,7 +40,6 @@ function TripFormFields({
   today,
   range,
   holidays,
-  countries,
 }: TripFormProps) {
   const [state, formAction, pending] = useActionState(action, {
     values: initialValues,
@@ -51,8 +47,6 @@ function TripFormFields({
     formError: null,
   });
   const { values, errors } = state;
-  // 나라 짐작에 쓰는 여행지 글자(칸 자체는 지금처럼 defaultValue).
-  const [destination, setDestination] = useState(values.destination);
 
   return (
     <form action={formAction} noValidate className="flex flex-col gap-3.5">
@@ -64,34 +58,18 @@ function TripFormFields({
           {state.formError}
         </p>
       )}
-      <Field label="여행 이름" name="title" error={errors.title}>
+      <Field
+        label="여행 이름"
+        name="title"
+        error={errors.title}
+        hint="어느 나라·지역인지는 일정에 장소를 넣으면 저절로 정해져요"
+      >
         {(props) => (
           <input
             {...props}
             type="text"
             defaultValue={values.title}
             className={`w-full ${fieldClass}`}
-          />
-        )}
-      </Field>
-      <Field label="여행지" name="destination" error={errors.destination}>
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            defaultValue={values.destination}
-            onChange={(e) => setDestination(e.target.value)}
-            className={`w-full ${fieldClass}`}
-          />
-        )}
-      </Field>
-      <Field label="나라 (선택)" name="countryCode" error={errors.countryCode}>
-        {(props) => (
-          <CountrySelect
-            controlProps={props}
-            countries={countries}
-            destination={destination}
-            initialValue={values.countryCode}
           />
         )}
       </Field>
@@ -136,15 +114,22 @@ function Field({
   label,
   name,
   error,
+  hint,
   children,
 }: {
   label: string;
   name: keyof TripFields;
   error: string | undefined;
+  hint?: string;
   children: (props: ControlProps) => React.ReactNode;
 }) {
   const id = `trip-${name}`;
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy =
+    [hint ? hintId : undefined, error ? errorId : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-[13px] font-semibold">
@@ -154,8 +139,13 @@ function Field({
         id,
         name,
         "aria-invalid": Boolean(error),
-        "aria-describedby": error ? errorId : undefined,
+        "aria-describedby": describedBy,
       })}
+      {hint && (
+        <p id={hintId} className="text-[13px] text-sub">
+          {hint}
+        </p>
+      )}
       {error && (
         <p id={errorId} role="alert" className={errorTextClass}>
           {error}

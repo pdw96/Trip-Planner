@@ -107,7 +107,7 @@ export const trips = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
-    destination: text("destination").notNull(),
+    destination: text("destination").notNull().default(""),
     startDate: date("start_date").notNull(),
     endDate: date("end_date").notNull(),
     notes: text("notes"),

@@ -3,7 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { createTrip, deleteTrip, updateTrip } from "@/db/queries/trips";
-import { isCountryCode } from "@/lib/countries";
 import { getCurrentUser } from "@/lib/session";
 import {
   parseTripInput,
@@ -20,11 +19,9 @@ function readTripFields(formData: FormData): TripFields {
   };
   return {
     title: field("title"),
-    destination: field("destination"),
     startDate: field("startDate"),
     endDate: field("endDate"),
     notes: field("notes"),
-    countryCode: field("countryCode"),
   };
 }
 
@@ -36,7 +33,7 @@ export async function createTripAction(
   if (!user) redirect("/");
 
   const values = readTripFields(formData);
-  const parsed = parseTripInput(values, isCountryCode);
+  const parsed = parseTripInput(values);
   if (!parsed.ok) return { values, errors: parsed.errors, formError: null };
 
   let id: string;
@@ -60,7 +57,7 @@ export async function updateTripAction(
   if (!user) redirect("/");
 
   const values = readTripFields(formData);
-  const parsed = parseTripInput(values, isCountryCode);
+  const parsed = parseTripInput(values);
   if (!parsed.ok) return { values, errors: parsed.errors, formError: null };
 
   let updated: boolean;
