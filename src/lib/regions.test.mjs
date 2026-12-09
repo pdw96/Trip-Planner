@@ -6,6 +6,7 @@ import {
   isValidRegionPick,
   regionLabel,
   regionPickerOptions,
+  tripRegionSummary,
 } from "./regions.ts";
 
 const ROWS = [
@@ -158,6 +159,208 @@ test("regionPickerOptions lists countries and the chosen country's regions", () 
   assert.deepEqual(regionPickerOptions(index, "JP").regions, [
     { id: "JP_FK", name: "후쿠오카현", cities: [] },
   ]);
+});
+
+// --- 여행 한 줄(#134) ---
+const TROWS = [
+  ["KR", "country", "KR", "한국", null],
+  ["KR_GW", "region", "KR", "강원특별자치도", "KR"],
+  ["GN", "city", "KR", "강릉", "KR_GW"],
+  ["SC", "city", "KR", "속초", "KR_GW"],
+  ["KR_BS", "metro", "KR", "부산", "KR"],
+  ["GJ", "city", "KR", "기장", "KR_BS"],
+  ["KR_IC", "metro", "KR", "인천", "KR"],
+  ["JP", "country", "JP", "일본", null],
+  ["JP_FK", "region", "JP", "후쿠오카현", "JP"],
+  ["JP_OI", "region", "JP", "오이타현", "JP"],
+  ["JP_KM", "region", "JP", "구마모토현", "JP"],
+  ["JP_SG", "region", "JP", "사가현", "JP"],
+  ["TH", "country", "TH", "태국", null],
+  ["TH_BK", "region", "TH", "방콕", "TH"],
+  ["KH", "country", "KH", "캄보디아", null],
+  ["KH_SR", "region", "KH", "시엠레아프", "KH"],
+  ["SG", "country", "SG", "싱가포르", null],
+];
+const tindex = indexRegions(TROWS);
+const where = {
+  busan: ids("KR", "KR_BS", "KR_BS"),
+  gijang: ids("KR", "KR_BS", "GJ"),
+  gangneung: ids("KR", "KR_GW", "GN"),
+  sokcho: ids("KR", "KR_GW", "SC"),
+  incheon: ids("KR", "KR_IC", "KR_IC"),
+  fukuoka: ids("JP", "JP_FK", null),
+  oita: ids("JP", "JP_OI", null),
+  kumamoto: ids("JP", "JP_KM", null),
+  saga: ids("JP", "JP_SG", null),
+  bangkok: ids("TH", "TH_BK", null),
+  siemreap: ids("KH", "KH_SR", null),
+  jpOnly: ids("JP", null, null),
+  krOnly: ids("KR", null, null),
+  singapore: ids("SG", null, null),
+  unknown: ids(null, null, null),
+};
+// stop("이름", 날짜, 위치, 숙소 여부). 이름이 곧 placeId.
+const stop = (placeId, date, ids, lodging = false) => ({
+  placeId,
+  date,
+  lodging,
+  ids,
+});
+const line = (stops) => tripRegionSummary(tindex, stops);
+
+test("tripRegionSummary: 장소 없음", () => {
+  const s = line([]);
+  assert.equal(s.full, "장소를 더하면 나라가 보여요");
+  assert.equal(s.short, "장소를 더하면 나라가 보여요");
+  assert.deepEqual(s.countries, []);
+  assert.equal(s.mainCountryCode, null);
+});
+
+test("tripRegionSummary: 해외 한 나라 여러 도", () => {
+  const s = line([stop("a", "1", where.fukuoka), stop("b", "2", where.oita)]);
+  assert.equal(s.full, "일본 · 후쿠오카현, 오이타현");
+  assert.equal(s.mainCountryCode, "JP");
+});
+
+test("tripRegionSummary: 여러 나라 들른 순서", () => {
+  const s = line([
+    stop("a", "1", where.bangkok),
+    stop("b", "2", where.siemreap),
+  ]);
+  assert.equal(s.full, "태국 · 방콕, 캄보디아 · 시엠레아프");
+  assert.deepEqual(s.countries, ["TH", "KH"]);
+});
+
+test("tripRegionSummary: 국내 도·광역시", () => {
+  assert.equal(
+    line([
+      stop("a", "1", where.busan),
+      stop("b", "2", where.gangneung),
+      stop("c", "3", where.sokcho),
+    ]).full,
+    "부산, 강원특별자치도 · 강릉, 속초",
+  );
+  assert.equal(
+    line([stop("a", "1", where.busan), stop("b", "1", where.gijang)]).full,
+    "부산 · 기장",
+  );
+});
+
+test("tripRegionSummary: 같은 장소 여러 번은 한 번", () => {
+  const s = line([
+    stop("a", "1", where.fukuoka),
+    stop("a", "3", where.fukuoka),
+    stop("a", "3", where.fukuoka, true),
+    stop("b", "2", where.bangkok),
+  ]);
+  assert.equal(s.full, "일본 · 후쿠오카현, 태국 · 방콕");
+  assert.equal(s.mainCountryCode, "JP"); // 장소 수: 1 대 1, 먼저 나온 나라
+});
+
+test("tripRegionSummary: 도 모름", () => {
+  assert.equal(
+    line([stop("a", "1", where.jpOnly), stop("b", "1", where.fukuoka)]).full,
+    "일본 · 후쿠오카현",
+  );
+  assert.equal(line([stop("a", "1", where.jpOnly)]).full, "일본");
+  assert.equal(line([stop("a", "1", where.krOnly)]).full, "한국");
+  assert.equal(line([stop("a", "1", where.singapore)]).full, "싱가포르");
+});
+
+test("tripRegionSummary: 나라 모름만", () => {
+  const s = line([stop("a", "1", where.unknown)]);
+  assert.equal(s.full, "지역 모름");
+  assert.equal(s.short, "지역 모름");
+  assert.equal(s.mainCountryCode, null);
+  assert.deepEqual(s.countries, []);
+});
+
+test("tripRegionSummary: 한국 공항과 해외 같은 날", () => {
+  const s = line([
+    stop("a", "1", where.incheon),
+    stop("b", "1", where.fukuoka),
+  ]);
+  assert.equal(s.full, "일본 · 후쿠오카현");
+  assert.deepEqual(s.countries, ["JP"]);
+  assert.equal(s.mainCountryCode, "JP");
+});
+
+test("tripRegionSummary: 한국 공항만 있는 날", () => {
+  const s = line([
+    stop("a", "1", where.incheon),
+    stop("b", "2", where.fukuoka),
+    stop("c", "2", where.oita),
+  ]);
+  assert.equal(s.full, "일본 · 후쿠오카현, 오이타현");
+});
+
+test("tripRegionSummary: 한국 국내 이틀 + 해외", () => {
+  const s = line([
+    stop("a", "1", where.busan),
+    stop("b", "1", where.busan),
+    stop("c", "3", where.fukuoka),
+  ]);
+  assert.equal(s.full, "한국 · 부산, 일본 · 후쿠오카현");
+  assert.deepEqual(s.countries, ["KR", "JP"]);
+});
+
+test("tripRegionSummary: 한국 숙소", () => {
+  const s = line([
+    stop("a", "1", where.incheon),
+    stop("b", "1", where.fukuoka),
+    stop("c", "1", where.gangneung, true),
+  ]);
+  assert.equal(s.full, "한국 · 인천, 강원특별자치도, 일본 · 후쿠오카현");
+});
+
+test("tripRegionSummary: 한국 나라 모르는 장소가 섞인 날", () => {
+  const s = line([
+    stop("a", "1", where.busan),
+    stop("b", "1", where.busan),
+    stop("c", "1", where.unknown),
+    stop("d", "3", where.fukuoka),
+  ]);
+  assert.equal(s.full, "한국 · 부산, 일본 · 후쿠오카현");
+});
+
+test("tripRegionSummary: 줄이기", () => {
+  const s = line([
+    stop("a", "1", where.fukuoka),
+    stop("b", "2", where.oita),
+    stop("c", "3", where.kumamoto),
+    stop("d", "4", where.saga),
+    stop("e", "5", where.bangkok),
+  ]);
+  assert.equal(s.short, "일본 · 후쿠오카현, 오이타현, 구마모토현 외 2곳");
+  assert.equal(
+    s.full,
+    "일본 · 후쿠오카현, 오이타현, 구마모토현, 사가현, 태국 · 방콕",
+  );
+});
+
+test("tripRegionSummary: 주 나라 같은 수", () => {
+  assert.equal(
+    line([stop("a", "1", where.bangkok), stop("b", "2", where.fukuoka)])
+      .mainCountryCode,
+    "TH",
+  );
+  assert.equal(
+    line([
+      stop("a", "1", where.bangkok),
+      stop("b", "2", where.fukuoka),
+      stop("c", "2", where.oita),
+    ]).mainCountryCode,
+    "JP",
+  );
+});
+
+test("tripRegionSummary: 표에 없는 ID", () => {
+  const s = line([
+    stop("a", "1", ids("JP", "NEW_REGION", null)),
+    stop("b", "1", where.fukuoka),
+  ]);
+  assert.deepEqual(s.unknownIds, ["NEW_REGION"]);
+  assert.equal(s.full, "일본 · 후쿠오카현");
 });
 
 // --- 실제 표(region-table.ts) 확인 ---
