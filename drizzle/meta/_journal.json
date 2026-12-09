@@ -148,6 +148,13 @@
       "when": 1796791433493,
       "tag": "0020_numerous_arachne",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796799224666,
+      "tag": "0021_simple_swordsman",
+      "breakpoints": true
     }
   ]
 }
