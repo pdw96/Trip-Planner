@@ -14,6 +14,7 @@ import { BudgetSection } from "./budget-section";
 import { DayRouteProvider } from "./day-route-store";
 import { MapSection } from "./map-section";
 import { MembersSection } from "./members-section";
+import { RegionLine } from "./region-line";
 import { ScheduleSection } from "./schedule-section";
 import { SelectedDayProvider } from "./selected-day";
 import { TripDayBar } from "./trip-day-bar";
@@ -70,8 +71,11 @@ async function TripDetail({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold break-words">{trip.title}</h1>
           <p className="text-sub break-words">
-            {trip.destination} · {formatLongRange(trip.startDate, trip.endDate)}{" "}
-            · {stayLength(trip.startDate, trip.endDate)}
+            <Suspense fallback={null}>
+              <RegionLine userId={user.id} tripId={trip.id} />
+            </Suspense>
+            {formatLongRange(trip.startDate, trip.endDate)} ·{" "}
+            {stayLength(trip.startDate, trip.endDate)}
           </p>
         </div>
         {trip.detachedAt !== null && (

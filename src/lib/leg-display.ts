@@ -196,9 +196,32 @@ export function placeUrl(p: PlaceRef): string {
   return `https://www.google.com/maps/search/?${params.toString()}`;
 }
 
-// 국내 여행(나라 코드 KR)은 장소·이동 링크를 네이버 지도로 연다(#36). 여행 나라 코드 하나로 정한다.
-export function usesNaverMap(countryCode: string | null): boolean {
-  return countryCode === "KR";
+// 장소마다 네이버 지도를 쓸지 정한다(#134). 나라를 아는 장소는 자기 나라로, 모르는 장소는 주 나라가 KR 일 때만 네이버다.
+export type NaverRule = {
+  krPlaceIds: readonly string[];
+  otherPlaceIds: readonly string[];
+  fallback: boolean;
+};
+
+export function naverRule(
+  places: readonly { id: string; countryCode: string | null }[],
+  mainCountryCode: string | null,
+): NaverRule {
+  const krPlaceIds: string[] = [];
+  const otherPlaceIds: string[] = [];
+  for (const p of places) {
+    if (p.countryCode === null) continue;
+    if (p.countryCode === "KR") krPlaceIds.push(p.id);
+    else otherPlaceIds.push(p.id);
+  }
+  return { krPlaceIds, otherPlaceIds, fallback: mainCountryCode === "KR" };
+}
+
+export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
+  if (placeId === null) return rule.fallback;
+  if (rule.krPlaceIds.includes(placeId)) return true;
+  if (rule.otherPlaceIds.includes(placeId)) return false;
+  return rule.fallback;
 }
 
 // 네이버 지도 이름 검색. 이름표만 넘긴다: Google 좌표·장소 id 는 Google 이 아닌 지도와 함께 쓰지 못한다(Google 약관).

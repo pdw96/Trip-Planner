@@ -21,7 +21,6 @@ paths:
   - "src/app/trips/**/place-*.tsx"
   - "src/app/trips/**/region-field.tsx"
   - "scripts/region-table/**"
-  - "scripts/build-place-names.mjs"
 ---
 
 # 지도·장소·동선과 외부 API
@@ -47,7 +46,6 @@ paths:
 - 저장: `places` 의 `country_place_id`·`region_place_id`·`city_place_id`(Google 지역 Place ID), `region_source`('google'/'user'), `region_checked_at`. 이름은 저장하지 않고 `region-lookup.ts`(서버 전용)가 표 `region-table.ts` 로 만든다. 채우기는 넣을 때(두 경로)와 지도 칸 로더(`map-section.tsx`)의 `after()`(한 번 방문에 20곳). 사용자가 고른 행(`region_source='user'`)은 자동으로 쓰지 않는다.
 - 받기: Geocoding API **v4** 역지오코딩(머리글 키, 필드 마스크 `results.placeId,results.types`). v3 는 키를 `key` 쿼리로만 받아 쓰지 않는다. 해안 끝 장소는 약 300m 주변 네 점을 묻는다. 한꺼번에 몰리면 429 라 자동 채우기는 동시 3건·429 한 번 다시.
 - 표 다시 만들기: `scripts/region-table/build.mjs`(파일 머리에 실행법). 표에 없는 ID 는 Vercel 로그 `[regions] 표에 없는 ID: <종류> <ID>`(행정구역 개편 신호). Google 단위는 ISO·행안부를 그대로 따르지 않는다 — 이름은 표가, 구조는 Google 이 정한다.
-- 지명 표(#100): `cities15000.zip`(`download.geonames.org`) → `node scripts/build-place-names.mjs <txt>` → `npx biome format --write src/lib/place-names.ts`. GeoNames 에 없는 이름은 스크립트의 `EXTRA` 에 더한다.
 
 ## 공휴일
 

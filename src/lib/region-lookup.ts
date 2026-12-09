@@ -8,11 +8,19 @@ import {
   isValidRegionPick,
   regionLabel,
   regionPickerOptions,
+  type TripRegionSummary,
+  type TripStop,
+  tripRegionSummary,
 } from "./regions";
 
 // 실제 지역 표(region-table.ts)를 묶은 서버 전용 래퍼(#133). 표는 브라우저로 보내지 않는다.
 
 const index = indexRegions(REGION_ROWS);
+
+// 한국 나라 지역의 Google Place ID. 통계 SQL 이 한국 규칙(§5)에 쓴다.
+const KR_ROW = REGION_ROWS.find((r) => r[1] === "country" && r[2] === "KR");
+if (!KR_ROW) throw new Error("지역 표에 한국 나라 행이 없다");
+export const KR_COUNTRY_PLACE_ID: string = KR_ROW[0];
 
 // 표에 없는 ID 는 요청마다 한 번만 로그에 남긴다(Google ID 라 남겨도 된다, 설계 §6.7).
 const loggedThisRequest = cache(() => new Set<string>());
@@ -22,19 +30,39 @@ const KIND: (keyof RegionIds)[] = [
   "cityPlaceId",
 ];
 
+function logUnknown(
+  unknownIds: readonly string[],
+  kindOf: (id: string) => string,
+) {
+  const logged = loggedThisRequest();
+  for (const id of unknownIds) {
+    if (logged.has(id)) continue;
+    logged.add(id);
+    console.warn(`[regions] 표에 없는 ID: ${kindOf(id)} ${id}`);
+  }
+}
+
 export function placeRegionLabel(ids: RegionIds): {
   countryCode: string | null;
   label: string;
 } {
   const { countryCode, label, unknownIds } = regionLabel(index, ids);
-  const logged = loggedThisRequest();
-  for (const id of unknownIds) {
-    if (logged.has(id)) continue;
-    logged.add(id);
-    const kind = KIND.find((k) => ids[k] === id) ?? "unknown";
-    console.warn(`[regions] 표에 없는 ID: ${kind} ${id}`);
-  }
+  logUnknown(unknownIds, (id) => KIND.find((k) => ids[k] === id) ?? "unknown");
   return { countryCode, label };
+}
+
+// 여행 한 줄(#134). stops 는 들른 순서로 정렬돼 온다. 표에 없는 ID 는 placeRegionLabel 과 같게 요청마다 한 번 로그.
+export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
+  const summary = tripRegionSummary(index, stops);
+  const kinds = new Map<string, string>();
+  for (const s of stops) {
+    for (const k of KIND) {
+      const id = s.ids[k];
+      if (id !== null && !kinds.has(id)) kinds.set(id, k);
+    }
+  }
+  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  return summary;
 }
 
 export function regionIsMetroCounty(placeId: string): boolean {
@@ -47,4 +75,34 @@ export function regionOptions(countryPlaceId: string | null) {
 
 export function isValidPick(pick: RegionIds): boolean {
   return isValidRegionPick(index, pick);
+}
+
+// 통계 SQL 이 regionLabel 처럼 장소의 나라를 정하게 넘기는 표 조각. 나라 ID 는 나라 행 전부(regionLabel 이 어느 나라 행이든 받으므로),
+// 도·광역시 ID 와 그 나라 ID 의 짝(두 배열은 같은 순서)은 코드마다 첫 나라 행 하나로 잇는다.
+export function regionCountryTables(): {
+  countryIds: string[];
+  regionIds: string[];
+  regionCountryIds: string[];
+} {
+  const countryIds: string[] = [];
+  const countryByCode = new Map<string, string>();
+  for (const [id, kind, code] of REGION_ROWS) {
+    if (kind !== "country") continue;
+    countryIds.push(id);
+    if (!countryByCode.has(code)) countryByCode.set(code, id);
+  }
+  const regionIds: string[] = [];
+  const regionCountryIds: string[] = [];
+  for (const [id, kind, code] of REGION_ROWS) {
+    const countryId = countryByCode.get(code);
+    if ((kind === "region" || kind === "metro") && countryId) {
+      regionIds.push(id);
+      regionCountryIds.push(countryId);
+    }
+  }
+  return {
+    countryIds,
+    regionIds,
+    regionCountryIds,
+  };
 }

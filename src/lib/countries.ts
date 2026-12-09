@@ -1,5 +1,4 @@
-// 여행 나라(#100). 나라 목록과 나라 → 예산 통화 표. 사용자가 이 목록에서 고른 값만 저장한다(Google 값 아님).
-// 서버(검증·이름 만들기)와 브라우저(짐작)가 함께 쓰고, node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
+// 나라 코드 목록과 나라 → 예산 통화 표(#100). node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
 
 // ISO 3166-1 alpha-2 에 정식으로 배정된 코드 249개(XK 같은 임시 코드는 넣지 않는다).
 export const COUNTRY_CODES: readonly string[] = (
@@ -17,29 +16,6 @@ export const COUNTRY_CODES: readonly string[] = (
   "TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ " +
   "UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
 ).split(" ");
-
-const CODE_SET: ReadonlySet<string> = new Set(COUNTRY_CODES);
-
-// 고르기 목록 맨 위 "자주 가는 나라"(한국인 출국 많은 곳 기준, 설계 §5.2).
-export const FREQUENT_COUNTRY_CODES: readonly string[] = [
-  "KR",
-  "JP",
-  "VN",
-  "CN",
-  "TH",
-  "PH",
-  "TW",
-  "US",
-  "GU",
-  "HK",
-  "SG",
-  "MY",
-  "ID",
-];
-
-export function isCountryCode(value: string): boolean {
-  return CODE_SET.has(value);
-}
 
 // 지원 통화(src/lib/budget.ts 의 CURRENCIES)를 법정 통화로 쓰는 나라만. 없으면 통화 처음 값이 없다.
 const CURRENCY_COUNTRIES: Record<string, string> = {
@@ -74,33 +50,4 @@ export const COUNTRY_CURRENCY: Readonly<Record<string, string>> =
 
 export function countryCurrency(code: string): string | null {
   return COUNTRY_CURRENCY[code] ?? null;
-}
-
-export type CountryOption = { code: string; name: string };
-
-// 한국어 나라 이름은 Intl 로 만든다. 서버에서 불러 양식에 넘긴다(브라우저와 ICU 가 달라 이름이 어긋나지 않게).
-export function countryOptions(): {
-  frequent: CountryOption[];
-  all: CountryOption[];
-} {
-  const names = new Intl.DisplayNames(["ko"], { type: "region" });
-  const option = (code: string): CountryOption => ({
-    code,
-    name: names.of(code) ?? code,
-  });
-  return {
-    frequent: FREQUENT_COUNTRY_CODES.map(option),
-    all: COUNTRY_CODES.map(option).sort((a, b) =>
-      a.name.localeCompare(b.name, "ko"),
-    ),
-  };
-}
-
-// 나라 이름(빈칸 뺌) → 코드. 여행지 글자로 나라를 짐작할 때 쓴다.
-export function countryNameIndex(
-  options: readonly CountryOption[],
-): Record<string, string> {
-  return Object.fromEntries(
-    options.map((o) => [o.name.replace(/\s+/g, ""), o.code]),
-  );
 }

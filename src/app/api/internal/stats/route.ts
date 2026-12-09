@@ -46,5 +46,5 @@ async function getDailyStats(asOfDate: string): Promise<StatsResponse> {
   "use cache: remote";
   cacheLife("days");
   const raw = await loadStatsRaw(asOfDate);
-  return shapeStats(raw, (ids) => placeRegionLabel(ids).label, asOfDate);
+  return shapeStats(raw, placeRegionLabel, asOfDate);
 }

@@ -118,8 +118,8 @@ export function detachMembersCtes(
       RETURNING trip_id, user_id
     ),
     new_records AS (
-      INSERT INTO trips (user_id, title, destination, start_date, end_date, notes, country_code, detached_from_trip_id, detached_at)
-      SELECT r.user_id, t.title, t.destination, t.start_date, t.end_date, t.notes, t.country_code, ${detachedFrom}, now()
+      INSERT INTO trips (user_id, title, start_date, end_date, notes, detached_from_trip_id, detached_at)
+      SELECT r.user_id, t.title, t.start_date, t.end_date, t.notes, ${detachedFrom}, now()
       FROM removed r
       JOIN trips t ON t.id = r.trip_id
       RETURNING id, user_id

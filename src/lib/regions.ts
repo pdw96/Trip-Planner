@@ -106,6 +106,157 @@ export function regionLabel(
   return { countryCode, label, unknownIds };
 }
 
+// --- 여행 한 줄(#134, 설계 §5·§6.1) ---
+export type TripStop = {
+  placeId: string;
+  date: string;
+  lodging: boolean;
+  ids: RegionIds;
+};
+
+export type TripRegionSummary = {
+  full: string; // 여행 화면 제목 아래
+  short: string; // 여행 줄·홈 (항목 3개 + " 외 N곳")
+  countries: string[]; // 한국 규칙 적용 뒤, 들른 순서의 나라 코드
+  mainCountryCode: string | null;
+  unknownIds: string[]; // 표에 없는 ID(로그용)
+};
+
+const EMPTY_TRIP_LINE = "장소를 더하면 나라가 보여요";
+const SHORT_ITEMS = 3;
+
+type ResolvedStop = {
+  stop: TripStop;
+  code: string;
+  region: Entry | null;
+  city: Entry | null;
+};
+
+const unique = <T>(list: readonly T[]) =>
+  list.filter((v, i) => list.indexOf(v) === i);
+
+// 한국을 세는지: 나라를 아는 장소가 모두 한국이거나, 한국 숙소가 있거나, 어느 날 숙소 아닌 장소(같은 장소 한 번,
+// 나라 모르는 장소 무시)가 모두 한국이고 둘 이상. 아니면 한국 장소(대개 공항)는 뺀다.
+function countsKorea(known: readonly ResolvedStop[]): boolean {
+  if (known.every((r) => r.code === "KR")) return true;
+  if (known.some((r) => r.stop.lodging && r.code === "KR")) return true;
+  const byDate = new Map<string, ResolvedStop[]>();
+  for (const r of known) {
+    if (r.stop.lodging) continue;
+    const day = byDate.get(r.stop.date) ?? [];
+    if (!day.some((o) => o.stop.placeId === r.stop.placeId)) day.push(r);
+    byDate.set(r.stop.date, day);
+  }
+  return [...byDate.values()].some(
+    (day) => day.length >= 2 && day.every((r) => r.code === "KR"),
+  );
+}
+
+// 한 나라의 이름 묶음들. 묶음 하나 = 줄이기에서 세는 이름 하나(도·광역시, 해외 지역, 나라만 있는 묶음의 나라 이름)이고,
+// 안의 문자열은 최종 줄에서 ", " 로 나뉘는 항목(한국 시군은 도 아래 항목이지 이름이 아니다).
+function groupItems(
+  index: RegionIndex,
+  code: string,
+  stops: readonly ResolvedStop[],
+  domestic: boolean,
+): string[][] {
+  if (domestic) {
+    const regions = unique(stops.flatMap((r) => (r.region ? [r.region] : [])));
+    if (regions.length === 0) return [["한국"]];
+    return regions.flatMap((region) => {
+      const cities = unique(
+        stops.flatMap((r) =>
+          r.region === region && r.city?.parentId === region.id
+            ? [r.city.name]
+            : [],
+        ),
+      );
+      return [
+        cities.length === 0
+          ? [region.name]
+          : cities.map((c, i) => (i === 0 ? `${region.name} · ${c}` : c)),
+      ];
+    });
+  }
+  const name = countryEntry(index, code)?.name ?? code;
+  const names = unique(stops.flatMap((r) => (r.region ? [r.region.name] : [])));
+  return names.length === 0
+    ? [[name]]
+    : names.map((n, i) => [i === 0 ? `${name} · ${n}` : n]);
+}
+
+// stops 는 들른 순서로 이미 정렬돼 온다. 국내(한국만) 여행은 도 아래 시군까지, 해외와 섞인 한국은 "한국 · 도" 꼴.
+export function tripRegionSummary(
+  index: RegionIndex,
+  stops: readonly TripStop[],
+): TripRegionSummary {
+  const unknownIds: string[] = [];
+  const resolved: ResolvedStop[] = [];
+  for (const stop of stops) {
+    const { countryCode, unknownIds: unknown } = regionLabel(index, stop.ids);
+    unknownIds.push(...unknown);
+    if (countryCode === null) continue;
+    resolved.push({
+      stop,
+      code: countryCode,
+      region: entryOf(index, stop.ids.regionPlaceId, ["region", "metro"]),
+      city: entryOf(index, stop.ids.cityPlaceId, ["city"]),
+    });
+  }
+  const result = (
+    text: string,
+    short = text,
+    rest: Partial<
+      Pick<TripRegionSummary, "countries" | "mainCountryCode">
+    > = {},
+  ): TripRegionSummary => ({
+    full: text,
+    short,
+    countries: [] as string[],
+    mainCountryCode: null as string | null,
+    unknownIds: unique(unknownIds),
+    ...rest,
+  });
+  if (stops.length === 0) return result(EMPTY_TRIP_LINE);
+  if (resolved.length === 0) return result("지역 모름");
+
+  const keepKorea = countsKorea(resolved);
+  const seen = new Set<string>();
+  const kept = resolved.filter((r) => {
+    if ((r.code === "KR" && !keepKorea) || seen.has(r.stop.placeId)) {
+      return false;
+    }
+    seen.add(r.stop.placeId);
+    return true;
+  });
+  const byCountry = new Map<string, ResolvedStop[]>();
+  for (const r of kept) {
+    byCountry.set(r.code, [...(byCountry.get(r.code) ?? []), r]);
+  }
+  const countries = [...byCountry.keys()];
+  const domestic = countries.length === 1 && countries[0] === "KR";
+  const names = [...byCountry].flatMap(([code, group]) =>
+    groupItems(index, code, group, domestic),
+  );
+  const items = names.flat();
+  // 줄이기(설계 §6.1)는 이름(도·광역시·나라)을 3개까지 시군째 보이고, 가려진 이름 수를 센다.
+  const hidden = names.length - SHORT_ITEMS;
+  const short =
+    hidden > 0
+      ? `${names.slice(0, SHORT_ITEMS).flat().join(", ")} 외 ${hidden}곳`
+      : items.join(", ");
+  // 주 나라: 남은 장소가 가장 많은 나라, 같으면 먼저 들른 나라(Map 은 들어온 순서 그대로).
+  let mainCountryCode: string | null = null;
+  let best = 0;
+  for (const [code, group] of byCountry) {
+    if (group.length > best) {
+      best = group.length;
+      mainCountryCode = code;
+    }
+  }
+  return result(items.join(", "), short, { countries, mainCountryCode });
+}
+
 export function isMetroCounty(index: RegionIndex, placeId: string): boolean {
   const e = entryOf(index, placeId, ["city"]);
   if (!e || e.parentId === null) return false;

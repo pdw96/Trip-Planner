@@ -1,3 +1,4 @@
+import { loadTripRegions } from "@/app/trips/trip-regions";
 import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import { budgetStartValues, currencyInfo } from "@/lib/budget";
 import { countryCurrency } from "@/lib/countries";
@@ -20,14 +21,12 @@ export async function BudgetSection({
   const budget = toPanelBudget(await loadBudget(userId, trip), trip);
   // 예산이 없으면 처음 값(#100). 기준환율은 기다리지 않고 Promise 로 넘겨, 설정 양식을 열 때만 기다린다
   // (Frankfurter 가 느리거나 멈춰도 예산 줄이 늦게 뜨지 않게). 예산을 처음 정하지 못하는 보기만·기록(!canEdit)은 받지 않는다.
-  const local = trip.countryCode ? countryCurrency(trip.countryCode) : null;
-  const startValues =
-    budget || !trip.canEdit
-      ? null
-      : (local && local !== "KRW" && currencyInfo(local)?.ecb
-          ? getEcbRate(today, local, "KRW")
-          : Promise.resolve(null)
-        ).then((rate) => budgetStartValues(local, rate?.rate ?? null));
+  // 현지 통화는 여행 일정 장소의 주 나라로 정한다(#134). 로더는 캐시라 같은 요청의 다른 칸과 쿼리를 나눈다.
+  let startValues: ReturnType<typeof startValuesFor> | null = null;
+  if (!budget && trip.canEdit) {
+    const main = (await loadTripRegions(userId, trip.id)).mainCountryCode;
+    startValues = startValuesFor(main, today);
+  }
   const todayInTrip = today >= trip.startDate && today <= trip.endDate;
   return (
     <BudgetArea
@@ -41,4 +40,14 @@ export async function BudgetSection({
       record={trip.detachedAt !== null}
     />
   );
+}
+
+// 처음 값: 현지 통화와 예정 환율(ECB). 환율은 기다리지 않고 Promise 로 넘긴다.
+function startValuesFor(mainCountryCode: string | null, today: string) {
+  const local = mainCountryCode ? countryCurrency(mainCountryCode) : null;
+  return (
+    local && local !== "KRW" && currencyInfo(local)?.ecb
+      ? getEcbRate(today, local, "KRW")
+      : Promise.resolve(null)
+  ).then((rate) => budgetStartValues(local, rate?.rate ?? null));
 }

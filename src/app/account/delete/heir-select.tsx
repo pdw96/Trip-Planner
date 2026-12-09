@@ -25,7 +25,7 @@ export function HeirSelect({
   const id = useId();
 
   // React 는 action 이 끝난 뒤 양식을 reset 해 select 가 기본값으로 돌아간다. 오류 뒤 다시 누르면 고른 사람이 아닌
-  // 사람에게 넘어가지 않게 reset 직후 고른 값을 되돌린다(country-field.tsx 와 같은 방법).
+  // 사람에게 넘어가지 않게 reset 직후 고른 값을 되돌린다(region-field.tsx 와 같은 방법).
   const selectRef = useRef<HTMLSelectElement>(null);
   const valueRef = useRef(value);
   useLayoutEffect(() => {

@@ -29,7 +29,7 @@ export type StatsRaw = {
   activeUsers: { last7Days: number };
   featureUsage: Count<FeatureKey>;
   tripLength: { days: string; trips: number }[];
-  tripCountries: { country: string | null; trips: number }[];
+  tripCountries: { countryPlaceId: string | null; trips: number }[];
   placeRegions: {
     countryPlaceId: string | null;
     regionPlaceId: string | null;
@@ -60,8 +60,9 @@ export type PurgeSummary = {
 
 export type StatsResponse = Omit<
   StatsRaw,
-  "totals" | "featureUsage" | "placeRegions"
+  "totals" | "featureUsage" | "placeRegions" | "tripCountries"
 > & {
+  tripCountries: { country: string | null; trips: number }[];
   asOfDate: string;
   totals: StatsTotalsRaw & {
     avgTripsPerUser: number | null;
@@ -78,24 +79,38 @@ const ratio = (part: number, whole: number) =>
 
 export function shapeStats(
   raw: StatsRaw,
-  labelRegion: (ids: {
+  region: (ids: {
     countryPlaceId: string | null;
     regionPlaceId: string | null;
     cityPlaceId: null;
-  }) => string,
+  }) => { countryCode: string | null; label: string },
   asOfDate: string,
 ): StatsResponse {
   const regions = new Map<string, number>();
   for (const row of raw.placeRegions) {
-    const region =
+    const label =
       row.countryPlaceId === null && row.regionPlaceId === null
         ? EMPTY_REGION
-        : labelRegion({
+        : region({
             countryPlaceId: row.countryPlaceId,
             regionPlaceId: row.regionPlaceId,
             cityPlaceId: null,
-          });
-    regions.set(region, (regions.get(region) ?? 0) + row.places);
+          }).label;
+    regions.set(label, (regions.get(label) ?? 0) + row.places);
+  }
+
+  // 나라 코드로 합친다(같은 코드의 여러 장소 ID, 코드를 모르는 것은 null 로).
+  const countries = new Map<string | null, number>();
+  for (const row of raw.tripCountries) {
+    const code =
+      row.countryPlaceId === null
+        ? null
+        : region({
+            countryPlaceId: row.countryPlaceId,
+            regionPlaceId: null,
+            cityPlaceId: null,
+          }).countryCode;
+    countries.set(code, (countries.get(code) ?? 0) + row.trips);
   }
 
   const featureUsage = Object.fromEntries(
@@ -117,9 +132,16 @@ export function shapeStats(
     activeUsers: { last7Days: raw.activeUsers.last7Days },
     featureUsage,
     tripLength: raw.tripLength,
-    tripCountries: raw.tripCountries,
+    tripCountries: [...countries]
+      .map(([country, trips]) => ({ country, trips }))
+      .sort(
+        (a, b) =>
+          b.trips - a.trips ||
+          (a.country === null ? 1 : b.country === null ? -1 : 0) ||
+          (a.country ?? "").localeCompare(b.country ?? ""),
+      ),
     placeRegions: [...regions]
-      .map(([region, places]) => ({ region, places }))
+      .map(([name, places]) => ({ region: name, places }))
       .sort((a, b) => b.places - a.places || a.region.localeCompare(b.region)),
     placeCategories: raw.placeCategories,
     budgetSetup: raw.budgetSetup,

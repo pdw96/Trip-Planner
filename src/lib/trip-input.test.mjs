@@ -3,19 +3,14 @@ import { test } from "node:test";
 import {
   EMPTY_TRIP_FIELDS,
   isValidIsoDate,
-  parseTripInput as parseRaw,
+  parseTripInput,
 } from "./trip-input.ts";
-
-const isCountry = (code) => code === "JP" || code === "KR";
-const parseTripInput = (raw) => parseRaw(raw, isCountry);
 
 const valid = {
   title: "겨울 휴가",
-  destination: "오사카",
   startDate: "2026-12-20",
   endDate: "2026-12-23",
   notes: "",
-  countryCode: "",
 };
 
 function errorsOf(raw) {
@@ -27,7 +22,7 @@ function errorsOf(raw) {
 test("accepts valid input", () => {
   assert.deepEqual(parseTripInput(valid), {
     ok: true,
-    value: { ...valid, notes: null, countryCode: null },
+    value: { ...valid, notes: null },
   });
 });
 
@@ -35,19 +30,17 @@ test("trims values", () => {
   const result = parseTripInput({
     ...valid,
     title: "  겨울 휴가 ",
-    destination: " 오사카",
     notes: " 메모 ",
   });
   assert.deepEqual(result, {
     ok: true,
-    value: { ...valid, notes: "메모", countryCode: null },
+    value: { ...valid, notes: "메모" },
   });
 });
 
 test("whitespace-only fields", () => {
-  const errors = errorsOf({ ...valid, title: "   ", destination: " " });
+  const errors = errorsOf({ ...valid, title: "   " });
   assert.equal(errors.title, "여행 이름을 입력해 주세요.");
-  assert.equal(errors.destination, "여행지를 입력해 주세요.");
 
   const result = parseTripInput({ ...valid, notes: "  \n " });
   assert.equal(result.ok, true);
@@ -58,14 +51,6 @@ test("length limits", () => {
   assert.equal(parseTripInput({ ...valid, title: "가".repeat(100) }).ok, true);
   assert.equal(
     errorsOf({ ...valid, title: "가".repeat(101) }).title,
-    "100자 이하로 입력해 주세요.",
-  );
-  assert.equal(
-    parseTripInput({ ...valid, destination: "가".repeat(100) }).ok,
-    true,
-  );
-  assert.equal(
-    errorsOf({ ...valid, destination: "가".repeat(101) }).destination,
     "100자 이하로 입력해 주세요.",
   );
   assert.equal(parseTripInput({ ...valid, notes: "가".repeat(2000) }).ok, true);
@@ -116,30 +101,21 @@ test("end before start", () => {
 test("reports every field at once", () => {
   const errors = errorsOf(EMPTY_TRIP_FIELDS);
   assert.deepEqual(Object.keys(errors).sort(), [
-    "destination",
     "endDate",
     "startDate",
     "title",
   ]);
 });
 
-test("country code: empty is null, listed code is kept trimmed", () => {
-  const result = parseTripInput({ ...valid, countryCode: " JP " });
+test("destination and country code are no longer part of the input", () => {
+  const result = parseTripInput({
+    ...valid,
+    destination: "오사카",
+    countryCode: "JP",
+  });
   assert.equal(result.ok, true);
-  assert.equal(result.value.countryCode, "JP");
-  assert.equal(parseTripInput(valid).value.countryCode, null);
-});
-
-test("country code outside the list is a field error", () => {
-  for (const code of ["jp", "ZZ", "JPN"]) {
-    assert.equal(
-      errorsOf({ ...valid, countryCode: code }).countryCode,
-      "나라를 목록에서 다시 골라 주세요.",
-      code,
-    );
-  }
-});
-
-test("EMPTY_TRIP_FIELDS has an empty country", () => {
-  assert.equal(EMPTY_TRIP_FIELDS.countryCode, "");
+  assert.equal("destination" in result.value, false);
+  assert.equal("countryCode" in result.value, false);
+  assert.equal("destination" in EMPTY_TRIP_FIELDS, false);
+  assert.equal("countryCode" in EMPTY_TRIP_FIELDS, false);
 });

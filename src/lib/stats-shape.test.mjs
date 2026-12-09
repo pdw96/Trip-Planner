@@ -32,8 +32,8 @@ function raw(overrides = {}) {
       { days: "2-3", trips: 1 },
     ],
     tripCountries: [
-      { country: "JP", trips: 1 },
-      { country: null, trips: 1 },
+      { countryPlaceId: "jp", trips: 1 },
+      { countryPlaceId: null, trips: 1 },
     ],
     placeRegions: [
       { countryPlaceId: "c1", regionPlaceId: "r1", places: 2 },
@@ -61,8 +61,10 @@ const names = {
   r2: "일본 · 후쿠오카현",
   c2: "싱가포르",
 };
-const labelRegion = ({ countryPlaceId, regionPlaceId }) =>
-  names[regionPlaceId ?? countryPlaceId] ?? "지역 모름";
+const labelRegion = ({ countryPlaceId, regionPlaceId }) => ({
+  countryCode: ["jp", "jp2"].includes(countryPlaceId) ? "JP" : null,
+  label: names[regionPlaceId ?? countryPlaceId] ?? "지역 모름",
+});
 
 test("shapeStats names regions and merges same name", () => {
   const out = shapeStats(raw(), labelRegion, "2026-12-02");
@@ -133,8 +135,68 @@ test("shapeStats output has no id-like fields", () => {
 test("activeUsers has only last7Days (#194: 30-day count removed)", () => {
   const out = shapeStats(
     raw({ activeUsers: { last7Days: 1, last30Days: 2 } }),
-    () => "x",
+    () => ({ countryCode: null, label: "x" }),
     "2026-12-05",
   );
   assert.deepEqual(out.activeUsers, { last7Days: 1 });
+});
+
+test("tripCountries merges place ids by country code, null last", () => {
+  const out = shapeStats(
+    raw({
+      tripCountries: [
+        { countryPlaceId: null, trips: 3 },
+        { countryPlaceId: "jp", trips: 2 },
+        { countryPlaceId: "jp2", trips: 1 },
+      ],
+    }),
+    labelRegion,
+    "2026-12-02",
+  );
+  assert.deepEqual(out.tripCountries, [
+    { country: "JP", trips: 3 },
+    { country: null, trips: 3 },
+  ]);
+});
+
+test("tripCountries merges every place id that maps to KR", () => {
+  const krRegion = ({ countryPlaceId }) => ({
+    countryCode:
+      countryPlaceId === "kr" || countryPlaceId === "kr2" ? "KR" : null,
+    label: "",
+  });
+  const out = shapeStats(
+    raw({
+      tripCountries: [
+        { countryPlaceId: "kr", trips: 2 },
+        { countryPlaceId: "kr2", trips: 1 },
+      ],
+    }),
+    krRegion,
+    "2026-12-02",
+  );
+  assert.deepEqual(out.tripCountries, [{ country: "KR", trips: 3 }]);
+});
+
+test("tripCountries orders ties between non-null codes by code", () => {
+  const byCode = ({ countryPlaceId }) => ({
+    countryCode: countryPlaceId.toUpperCase(),
+    label: "",
+  });
+  const out = shapeStats(
+    raw({
+      tripCountries: [
+        { countryPlaceId: "th", trips: 1 },
+        { countryPlaceId: "jp", trips: 1 },
+        { countryPlaceId: "kr", trips: 2 },
+      ],
+    }),
+    byCode,
+    "2026-12-02",
+  );
+  assert.deepEqual(out.tripCountries, [
+    { country: "KR", trips: 2 },
+    { country: "JP", trips: 1 },
+    { country: "TH", trips: 1 },
+  ]);
 });
