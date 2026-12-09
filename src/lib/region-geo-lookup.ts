@@ -9,7 +9,13 @@ export async function loadCountryGeo(
     ? GEO_LOADERS[countryCode]
     : undefined;
   if (!load) return null;
-  return (await load()).GEO;
+  try {
+    return (await load()).GEO;
+  } catch {
+    // 경계를 못 불러오면 그리지 못할 뿐이다(설계 §6.3).
+    logMissingGeo(countryCode);
+    return null;
+  }
 }
 
 // 고정 문구 + 지역 ID 만(회원 데이터 없음, 설계 §6.3). "요청마다 한 번"은 부르는 쪽이 넘긴 logged 로 지킨다.

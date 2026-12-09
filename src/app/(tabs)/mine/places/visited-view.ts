@@ -7,9 +7,7 @@ import type { VisitedBig } from "@/lib/regions";
 // 다녀온 곳 지도 입력을 만들어 그린다(#126). 경계는 서버에서만 쓰고 path 글자만 돌려준다.
 export async function unitMap(big: VisitedBig): Promise<MapDrawing | null> {
   const logged = new Set<string>(); // 요청(= 이 호출)마다 한 번
-  const geo = await loadCountryGeo(
-    big.countryCode === "KR" ? "KR" : big.countryCode,
-  );
+  const geo = await loadCountryGeo(big.countryCode);
   if (!geo) {
     logMissingGeo(big.id, logged);
     return null;

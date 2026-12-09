@@ -78,16 +78,11 @@ export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
   return summary;
 }
 
-// 다녀온 곳(#126). 표에 없는 ID 는 tripRegions 와 같게 요청마다 한 번 로그.
+// 다녀온 곳(#126). 같은 장소를 loadTripLists 가 tripRegions 로 이미 로그하므로 여기서는 로그하지 않는다.
 export function visitedRegions(
   trips: readonly VisitedTripInput[],
 ): VisitedSummary {
-  const summary = visitedPlaces(index, trips);
-  logUnknownOf(
-    summary.unknownIds,
-    trips.map((t) => t.stops),
-  );
-  return summary;
+  return visitedPlaces(index, trips);
 }
 
 // 큰 단위의 작은 단위 목록(#126, 표 순서). 한국 도는 시·군, 나라는 광역 지역만.
