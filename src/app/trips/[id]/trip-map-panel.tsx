@@ -16,7 +16,13 @@ import {
   sectionTitleClass,
 } from "@/app/ui/styles";
 import { formatDistance, sortByDistance } from "@/lib/geo";
-import { directionsUrl, legText, naverSearchUrl } from "@/lib/leg-display";
+import {
+  directionsUrl,
+  legText,
+  type NaverRule,
+  naverSearchUrl,
+  opensNaver,
+} from "@/lib/leg-display";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -49,8 +55,8 @@ type Props = {
   defaultOverviewBaseId: string | null;
   // 없으면 지도·장소 검색 대신 "지도를 쓸 수 없어요"(§3.3).
   maps: Maps | null;
-  // 국내 여행이면 장소·구간 링크를 네이버 지도로(#36).
-  naverMap: boolean;
+  // 장소마다 네이버 지도로 열지(#36, #134).
+  naverMap: NaverRule;
   // 모두의 것을 고칠 수 없음(= !trip.canEdit: 떼어 낸 기록 #103 은 장소·기준점이 사본, 보기만 #104 는 권한이 없음).
   // 장소 넣기·고치기·지우기·기준점 정하기를 그리지 않는다(보기는 그대로).
   readOnly: boolean;
@@ -490,7 +496,7 @@ function legRows(
   day: PanelDay,
   placesById: Map<string, PanelPlace>,
   result: DayRouteResult | null,
-  naverMap: boolean,
+  naverMap: NaverRule,
 ): LegRow[] {
   if (day.legs.length === 0) return [];
   const points = [
@@ -525,7 +531,7 @@ function legRows(
       text,
       distanceText: leg.distanceText,
       directionsUrl: directionsUrl(from, to),
-      naverUrl: naverMap ? naverSearchUrl(to.label) : null,
+      naverUrl: opensNaver(naverMap, to.id) ? naverSearchUrl(to.label) : null,
     });
   });
   return rows;

@@ -18,8 +18,9 @@ import {
   withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
-import { directionsUrl, usesNaverMap } from "@/lib/leg-display";
+import { directionsUrl } from "@/lib/leg-display";
 import { dateLabel, displayTime, groupSchedule } from "@/lib/schedule";
+import { loadNaverRule } from "../trip-regions";
 import { loadBudget } from "./budget-data";
 import { lodgingFirst, type PlaceOption, toCategory } from "./map-types";
 import { type DayTravel, ScheduleDayItems } from "./schedule-day-items";
@@ -56,6 +57,7 @@ function dayTravel(
       toItemId: leg.toItemId,
       fromLabel: leg.from.label,
       toLabel: leg.to.label,
+      toPlaceId: leg.to.id,
       distanceText: formatDistance(leg.straightMeters),
       directionsUrl: directionsUrl(leg.from, leg.to),
     })),
@@ -82,6 +84,7 @@ export async function ScheduleSection({
       listTripPeople(userId, trip.id),
       listScheduleItemPeople(userId, trip.id),
     ]);
+  const naverRule = await loadNaverRule(userId, trip.id, placeRows);
   // 여행 사람 이름(이메일 없이 이름만, #15). 잔뼈 "같이 갈 사람" 칸은 나를 뺀 여행 사람 순서(주인 먼저).
   const nameOf = new Map(
     (tripPeople ?? []).map((person) => [person.userId, person.name]),
@@ -188,7 +191,7 @@ export async function ScheduleSection({
         places={placeOptions}
         browserKey={browserKey}
         companions={companions}
-        naverMap={usesNaverMap(trip.countryCode)}
+        naverMap={naverRule}
         record={trip.detachedAt !== null}
         spineReadOnly={!trip.canEdit}
         budget={

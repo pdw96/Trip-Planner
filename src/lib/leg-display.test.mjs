@@ -12,7 +12,6 @@ import {
   placeUrl,
   summarizeTransit,
   summarizeWalk,
-  usesNaverMap,
   WALK_MAX_SECONDS,
 } from "./leg-display.ts";
 
@@ -264,12 +263,6 @@ test("naverRule: 두 목록은 나라를 아는 장소만, 값은 평범한 데�
     fallback: true,
   });
   assert.deepEqual(JSON.parse(JSON.stringify(rule)), rule);
-});
-
-test("usesNaverMap: 한국 여행만", () => {
-  assert.equal(usesNaverMap("KR"), true);
-  assert.equal(usesNaverMap("JP"), false);
-  assert.equal(usesNaverMap(null), false);
 });
 
 test("naverSearchUrl: 이름표만 검색어로", () => {

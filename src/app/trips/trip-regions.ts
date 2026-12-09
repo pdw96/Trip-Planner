@@ -4,7 +4,8 @@ import {
   type CountedPlaceRow,
   listCountedPlaces,
 } from "@/db/queries/trip-regions";
-import { tripRegions } from "@/lib/region-lookup";
+import { type NaverRule, naverRule } from "@/lib/leg-display";
+import { placeRegionLabel, tripRegions } from "@/lib/region-lookup";
 import type { TripRegionSummary, TripStop } from "@/lib/regions";
 
 // 여행 한 줄(#134)을 만드는 서버 쪽 묶음. 표는 브라우저로 보내지 않고 글자만 보낸다.
@@ -42,5 +43,30 @@ export function summariesByTrip(
   }
   return new Map(
     [...grouped].map(([tripId, stops]) => [tripId, tripRegions(stops)]),
+  );
+}
+
+// 장소마다 네이버 지도를 쓸지 정하는 규칙(#134). 지도 칸·일정 칸이 각자 읽은 장소 행으로 만든다.
+export async function loadNaverRule(
+  userId: string,
+  tripId: string,
+  places: readonly {
+    id: string;
+    countryPlaceId: string | null;
+    regionPlaceId: string | null;
+    cityPlaceId: string | null;
+  }[],
+): Promise<NaverRule> {
+  const { mainCountryCode } = await loadTripRegions(userId, tripId);
+  return naverRule(
+    places.map((p) => ({
+      id: p.id,
+      countryCode: placeRegionLabel({
+        countryPlaceId: p.countryPlaceId,
+        regionPlaceId: p.regionPlaceId,
+        cityPlaceId: p.cityPlaceId,
+      }).countryCode,
+    })),
+    mainCountryCode,
   );
 }

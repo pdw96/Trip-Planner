@@ -21,7 +21,12 @@ import {
   itemSides,
   type Side,
 } from "@/lib/budget-wallets";
-import { naverSearchUrl, placeUrl } from "@/lib/leg-display";
+import {
+  type NaverRule,
+  naverSearchUrl,
+  opensNaver,
+  placeUrl,
+} from "@/lib/leg-display";
 import { mapsSearchUrl } from "@/lib/schedule";
 import {
   EMPTY_SCHEDULE_FIELDS,
@@ -136,8 +141,8 @@ type OpenState = {
   budget: EditorBudget | null;
   // 잔뼈 "같이 갈 사람" 칸에 보일 여행 사람(나 빼고, 이름만, #104). 없으면 칸을 그리지 않는다.
   companions: PersonOption[];
-  // 국내 여행이면 장소·이동 링크를 네이버 지도로(#36).
-  naverMap: boolean;
+  // 장소마다 네이버 지도로 열지(#36, #134).
+  naverMap: NaverRule;
   // 모두 일정(척추)을 고칠 수 없음(= !trip.canEdit: 기록 #103, 보기만 #104). 척추는 보기만(내 돈만 적는다, 끌어 옮기기·완료 없음),
   // 새 일정은 내 일정(잔뼈)만, 금액은 내 돈 쪽만(서버가 같은 규칙으로 막는다). 보기만은 잔뼈 장소를 Google 로 고른다.
   spineReadOnly: boolean;
@@ -172,7 +177,7 @@ export function ScheduleEditorProvider({
   browserKey: string | null;
   budget: EditorBudget | null;
   companions: PersonOption[];
-  naverMap: boolean;
+  naverMap: NaverRule;
   // 떼어 낸 기록(#103): 장소는 Google 검색 없이 이 기록의 장소 고르기와 직접 적기만(서버가 같은 규칙으로 막는다).
   record: boolean;
   spineReadOnly: boolean;
@@ -207,8 +212,8 @@ export function ScheduleEditorProvider({
   );
 }
 
-// 국내 여행이면 true: 장소·이동 링크를 네이버 지도로 연다(#36).
-export function useNaverMap(): boolean {
+// 장소마다 네이버 지도로 열지 정하는 규칙(#36, #134).
+export function useNaverMap(): NaverRule {
   return useOpen().naverMap;
 }
 
@@ -614,12 +619,17 @@ export function ScheduleItemRow({
       : item.placeGoogleId !== null && item.place
         ? { label: item.place, googlePlaceId: item.placeGoogleId }
         : undefined;
+  // 이어진 장소는 그 장소의 나라로, 잔뼈 장소·글자만 적은 장소는 나라를 몰라 여행의 주 나라로(#134).
+  const useNaver =
+    item.placeId !== null
+      ? opensNaver(naverMap, item.placeId)
+      : naverMap.fallback;
   const placeHref = linkedPlace
-    ? naverMap
+    ? useNaver
       ? naverSearchUrl(linkedPlace.label)
       : placeUrl(linkedPlace)
     : item.place
-      ? naverMap
+      ? useNaver
         ? naverSearchUrl(item.place)
         : mapsSearchUrl(item.place)
       : null;

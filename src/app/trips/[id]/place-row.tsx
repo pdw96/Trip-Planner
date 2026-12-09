@@ -14,7 +14,12 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "@/app/ui/styles";
-import { naverSearchUrl, placeUrl } from "@/lib/leg-display";
+import {
+  type NaverRule,
+  naverSearchUrl,
+  opensNaver,
+  placeUrl,
+} from "@/lib/leg-display";
 import type { PlaceFormState } from "@/lib/place-input";
 import { deletePlaceAction, updatePlaceAction } from "../place-actions";
 import {
@@ -50,8 +55,8 @@ export function PlaceRow({
   onCloseEdit: () => void;
   // 지도가 있고 이 장소에 좌표가 있을 때만.
   onShowOnMap: (() => void) | null;
-  // 국내 여행이면 이름 링크를 네이버 지도 검색으로(#36).
-  naverMap: boolean;
+  // 이 장소가 네이버 지도로 열리는지 정하는 규칙(#36, #134).
+  naverMap: NaverRule;
   // 떼어 낸 기록(#103)·보기만(#104)의 장소: ⋯ 메뉴(고치기·삭제) 없이 보기만.
   readOnly: boolean;
 }) {
@@ -84,7 +89,11 @@ export function PlaceRow({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <a
-          href={naverMap ? naverSearchUrl(place.label) : placeUrl(place)}
+          href={
+            opensNaver(naverMap, place.id)
+              ? naverSearchUrl(place.label)
+              : placeUrl(place)
+          }
           target="_blank"
           rel="noopener noreferrer"
           className="self-start font-medium break-words hover:underline"

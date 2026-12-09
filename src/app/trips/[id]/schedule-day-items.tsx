@@ -29,7 +29,12 @@ import {
   useTransition,
 } from "react";
 import { errorTextClass } from "@/app/ui/styles";
-import { legText, NOTICES, naverSearchUrl } from "@/lib/leg-display";
+import {
+  legText,
+  NOTICES,
+  naverSearchUrl,
+  opensNaver,
+} from "@/lib/leg-display";
 import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
 import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
@@ -240,6 +245,7 @@ export function ScheduleDayItems({
       toItemId: leg.toItemId,
       fromLabel: travel.labels[leg.fromId] ?? null,
       toLabel: travel.labels[leg.toId] ?? null,
+      toPlaceId: leg.toId,
       text: leg.text !== "" ? leg.text : `직선 ${leg.distanceText}`,
       directionsUrl: leg.directionsUrl,
       failed: leg.result.kind === "failed",
@@ -352,10 +358,12 @@ function TravelLine({
   onRetry: () => void;
   concealed: boolean;
 }) {
-  // 국내 여행은 Google 길찾기 옆에 네이버 지도 도착지 검색을 더한다(#36). 도착 이름표가 없으면 Google 만.
-  const naverMap = useNaverMap();
+  // 도착 장소가 네이버 지도로 열리면 Google 길찾기 옆에 네이버 지도 도착지 검색을 더한다(#36, #134). 도착 이름표가 없으면 Google 만.
+  const naverRule = useNaverMap();
   const naverUrl =
-    naverMap && line.toLabel ? naverSearchUrl(line.toLabel) : null;
+    line.toLabel && opensNaver(naverRule, line.toPlaceId)
+      ? naverSearchUrl(line.toLabel)
+      : null;
   return (
     <li
       aria-hidden={concealed || undefined}
