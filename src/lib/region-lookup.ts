@@ -11,6 +11,9 @@ import {
   type TripRegionSummary,
   type TripStop,
   tripRegionSummary,
+  type VisitedSummary,
+  type VisitedTripInput,
+  visitedPlaces,
 } from "./regions";
 
 // 실제 지역 표(region-table.ts)를 묶은 서버 전용 래퍼(#133). 표는 브라우저로 보내지 않는다.
@@ -59,6 +62,24 @@ export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
     for (const k of KIND) {
       const id = s.ids[k];
       if (id !== null && !kinds.has(id)) kinds.set(id, k);
+    }
+  }
+  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  return summary;
+}
+
+// 다녀온 곳(#126). 표에 없는 ID 는 tripRegions 와 같게 요청마다 한 번 로그.
+export function visitedRegions(
+  trips: readonly VisitedTripInput[],
+): VisitedSummary {
+  const summary = visitedPlaces(index, trips);
+  const kinds = new Map<string, string>();
+  for (const t of trips) {
+    for (const s of t.stops) {
+      for (const k of KIND) {
+        const id = s.ids[k];
+        if (id !== null && !kinds.has(id)) kinds.set(id, k);
+      }
     }
   }
   logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");

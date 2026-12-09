@@ -185,11 +185,9 @@ function groupItems(
     : names.map((n, i) => [i === 0 ? `${name} · ${n}` : n]);
 }
 
-// stops 는 들른 순서로 이미 정렬돼 온다. 국내(한국만) 여행은 도 아래 시군까지, 해외와 섞인 한국은 "한국 · 도" 꼴.
-export function tripRegionSummary(
-  index: RegionIndex,
-  stops: readonly TripStop[],
-): TripRegionSummary {
+// 해석 + 한국 빼기 + 같은 장소 한 번. 여행 한 줄과 다녀온 곳 집계가 같은 장소를 세도록 둘이 함께 쓴다.
+// resolved = 나라를 아는 장소(한국 빼기 전), kept = 한국 규칙을 적용하고 같은 장소를 한 번만 남긴 것.
+function resolveCountedStops(index: RegionIndex, stops: readonly TripStop[]) {
   const unknownIds: string[] = [];
   const resolved: ResolvedStop[] = [];
   for (const stop of stops) {
@@ -203,6 +201,24 @@ export function tripRegionSummary(
       city: entryOf(index, stop.ids.cityPlaceId, ["city"]),
     });
   }
+  const keepKorea = countsKorea(resolved);
+  const seen = new Set<string>();
+  const kept = resolved.filter((r) => {
+    if ((r.code === "KR" && !keepKorea) || seen.has(r.stop.placeId)) {
+      return false;
+    }
+    seen.add(r.stop.placeId);
+    return true;
+  });
+  return { unknownIds, resolved, kept };
+}
+
+// stops 는 들른 순서로 이미 정렬돼 온다. 국내(한국만) 여행은 도 아래 시군까지, 해외와 섞인 한국은 "한국 · 도" 꼴.
+export function tripRegionSummary(
+  index: RegionIndex,
+  stops: readonly TripStop[],
+): TripRegionSummary {
+  const { unknownIds, resolved, kept } = resolveCountedStops(index, stops);
   const result = (
     text: string,
     short = text,
@@ -220,15 +236,6 @@ export function tripRegionSummary(
   if (stops.length === 0) return result(EMPTY_TRIP_LINE);
   if (resolved.length === 0) return result("지역 모름");
 
-  const keepKorea = countsKorea(resolved);
-  const seen = new Set<string>();
-  const kept = resolved.filter((r) => {
-    if ((r.code === "KR" && !keepKorea) || seen.has(r.stop.placeId)) {
-      return false;
-    }
-    seen.add(r.stop.placeId);
-    return true;
-  });
   const byCountry = new Map<string, ResolvedStop[]>();
   for (const r of kept) {
     byCountry.set(r.code, [...(byCountry.get(r.code) ?? []), r]);
@@ -317,4 +324,146 @@ export function isValidRegionPick(
   if (pick.cityPlaceId === null) return true;
   const city = entryOf(index, pick.cityPlaceId, ["city"]);
   return city !== null && city.parentId === region.id;
+}
+
+// --- 다녀온 곳(#126, 설계 §5·§6.2) ---
+export type VisitedTripInput = { tripId: string; stops: readonly TripStop[] };
+export type VisitedSmall = {
+  id: string | null; // null = "지역 모름"
+  name: string;
+  tripIds: string[];
+};
+export type VisitedBig = {
+  id: string;
+  name: string;
+  countryCode: string;
+  divisible: boolean;
+  smalls: VisitedSmall[];
+  tripIds: string[];
+};
+export type VisitedSummary = {
+  domestic: VisitedBig[];
+  abroad: VisitedBig[];
+  domesticCount: number; // 국내 작은 단위 수(시·군 + 광역시)
+  abroadCount: number; // 해외 나라 수
+  tripCount: number; // 큰 단위를 하나라도 센 여행 수
+  noPlaceTripCount: number;
+  unknownPlaceCount: number;
+  unknownIds: string[];
+};
+
+const UNKNOWN_SMALL = "지역 모름";
+
+type BigAcc = {
+  big: Entry;
+  divisible: boolean;
+  smalls: Map<string | null, { name: string; trips: Set<string> }>;
+  trips: Set<string>;
+};
+
+const byTripsThenName = (
+  a: { name: string; tripIds: readonly string[] },
+  b: { name: string; tripIds: readonly string[] },
+) => b.tripIds.length - a.tripIds.length || byName(a, b);
+
+// 여행마다 tripRegionSummary 와 같은 내부 함수로 해석·한국 빼기·같은 장소 한 번을 거친 장소를
+// (큰 단위, 작은 단위 | 지역 모름) 으로 바꿔 단위마다 다녀온 여행 id 를 모은다.
+export function visitedPlaces(
+  index: RegionIndex,
+  trips: readonly VisitedTripInput[],
+): VisitedSummary {
+  const domestic = new Map<string, BigAcc>();
+  const abroad = new Map<string, BigAcc>();
+  const unknownIds: string[] = [];
+  const unknownPlaces = new Set<string>();
+  const tripsWithBig = new Set<string>();
+  let noPlaceTripCount = 0;
+
+  for (const { tripId, stops } of trips) {
+    if (stops.length === 0) noPlaceTripCount++;
+    const {
+      unknownIds: unknown,
+      resolved,
+      kept,
+    } = resolveCountedStops(index, stops);
+    unknownIds.push(...unknown);
+    // 나라를 모르는 장소는 어디에도 세지 않고 "지역 모름 장소" 로만 센다.
+    const resolvedIds = new Set(resolved.map((r) => r.stop.placeId));
+    for (const stop of stops) {
+      if (!resolvedIds.has(stop.placeId)) unknownPlaces.add(stop.placeId);
+    }
+    for (const r of kept) {
+      const isKorea = r.code === "KR";
+      let big: Entry | null;
+      let divisible: boolean;
+      let small: Entry | null = null;
+      if (isKorea) {
+        big = r.region;
+        divisible = big?.kind === "region";
+        if (divisible && r.city?.parentId === big?.id) small = r.city;
+      } else {
+        big = countryEntry(index, r.code);
+        divisible = big !== null && hasRegions(index, big);
+        if (divisible) small = r.region;
+      }
+      if (!big) {
+        unknownPlaces.add(r.stop.placeId);
+        continue;
+      }
+      const group = isKorea ? domestic : abroad;
+      let acc = group.get(big.id);
+      if (!acc) {
+        acc = { big, divisible, smalls: new Map(), trips: new Set() };
+        group.set(big.id, acc);
+      }
+      acc.trips.add(tripId);
+      tripsWithBig.add(tripId);
+      if (!divisible) continue;
+      if (!small) unknownPlaces.add(r.stop.placeId);
+      const key = small?.id ?? null;
+      const entry = acc.smalls.get(key) ?? {
+        name: small?.name ?? UNKNOWN_SMALL,
+        trips: new Set<string>(),
+      };
+      entry.trips.add(tripId);
+      acc.smalls.set(key, entry);
+    }
+  }
+
+  const build = (group: Map<string, BigAcc>): VisitedBig[] =>
+    [...group.values()]
+      .map(({ big, divisible, smalls, trips: tripSet }) => {
+        const list = [...smalls].map(([id, v]) => ({
+          id,
+          name: v.name,
+          tripIds: [...v.trips],
+        }));
+        const known = list.filter((v) => v.id !== null).sort(byTripsThenName);
+        return {
+          id: big.id,
+          name: big.name,
+          countryCode: big.countryCode,
+          divisible,
+          smalls: [...known, ...list.filter((v) => v.id === null)],
+          tripIds: [...tripSet],
+        };
+      })
+      .sort(byTripsThenName);
+
+  const domesticList = build(domestic);
+  const abroadList = build(abroad);
+  return {
+    domestic: domesticList,
+    abroad: abroadList,
+    domesticCount: domesticList.reduce(
+      (n, b) =>
+        n + (b.divisible ? b.smalls.filter((v) => v.id !== null).length : 1),
+      0,
+    ),
+    abroadCount: abroadList.length,
+    tripCount: tripsWithBig.size,
+    noPlaceTripCount,
+    unknownPlaceCount: unknownPlaces.size,
+    unknownIds: unique(unknownIds),
+  };
 }

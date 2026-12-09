@@ -7,6 +7,7 @@ import {
   regionLabel,
   regionPickerOptions,
   tripRegionSummary,
+  visitedPlaces,
 } from "./regions.ts";
 
 const ROWS = [
@@ -510,4 +511,102 @@ test("the real table: one KR country row, one country row per code, parents exis
     }
   }
   assert.equal(new Set(REGION_ROWS.map((r) => r[0])).size, REGION_ROWS.length);
+});
+
+// --- 다녀온 곳(#126) ---
+const visit = (...trips) =>
+  visitedPlaces(
+    tindex,
+    trips.map((stops, i) => ({ tripId: `t${i + 1}`, stops })),
+  );
+
+test("visited: 국내 도 여러 시·군", () => {
+  const v = visit([
+    stop("a", "1", where.gangneung),
+    stop("b", "2", where.sokcho),
+  ]);
+  assert.equal(v.domestic[0].name, "강원특별자치도");
+  assert.deepEqual(
+    v.domestic[0].smalls.map((s) => s.name),
+    ["강릉", "속초"],
+  );
+  assert.equal(v.domesticCount, 2);
+  assert.equal(v.tripCount, 1);
+});
+
+test("visited: 광역시는 하나", () => {
+  const v = visit([stop("a", "1", where.busan), stop("b", "2", where.gijang)]);
+  const busan = v.domestic.find((b) => b.name === "부산");
+  assert.equal(busan.divisible, false);
+  assert.equal(busan.smalls.length, 0);
+  assert.equal(v.domesticCount, 1);
+});
+
+test("visited: 두 여행이 같은 곳", () => {
+  const v = visit(
+    [stop("a", "1", where.sokcho), stop("b", "2", where.gangneung)],
+    [stop("c", "1", where.gangneung)],
+  );
+  const gw = v.domestic[0];
+  assert.equal(gw.smalls[0].name, "강릉");
+  assert.equal(gw.smalls[0].tripIds.length, 2);
+  assert.deepEqual(gw.tripIds, ["t1", "t2"]);
+});
+
+test("visited: 출국 공항 빠짐", () => {
+  const v = visit([
+    stop("공항", "1", where.incheon),
+    stop("다자이후", "1", where.fukuoka),
+  ]);
+  assert.equal(v.domestic.length, 0);
+  assert.equal(v.abroad[0].name, "일본");
+  assert.equal(v.abroadCount, 1);
+});
+
+test("visited: 도가 없는 나라", () => {
+  const v = visit([stop("a", "1", where.singapore)]);
+  assert.equal(v.abroad[0].divisible, false);
+  assert.equal(v.abroad[0].smalls.length, 0);
+  assert.equal(v.abroadCount, 1);
+  assert.equal(v.unknownPlaceCount, 0);
+});
+
+test("visited: 지역 모름", () => {
+  const v = visit([
+    stop("a", "1", where.fukuoka),
+    stop("b", "2", where.jpOnly),
+    stop("c", "3", where.unknown),
+  ]);
+  const jp = v.abroad[0];
+  assert.deepEqual(jp.smalls.at(-1), {
+    id: null,
+    name: "지역 모름",
+    tripIds: ["t1"],
+  });
+  assert.equal(jp.smalls[0].name, "후쿠오카현");
+  assert.equal(v.unknownPlaceCount, 2);
+  assert.equal(v.domestic.length + v.abroad.length, 1);
+});
+
+test("visited: 장소 없는 여행", () => {
+  const v = visit([]);
+  assert.equal(v.noPlaceTripCount, 1);
+  assert.equal(v.tripCount, 0);
+});
+
+test("visited: 한국인데 도를 모르는 장소는 모름으로만 센다", () => {
+  const v = visit([stop("a", "1", where.krOnly), stop("b", "2", where.krOnly)]);
+  assert.equal(v.domestic.length, 0);
+  assert.equal(v.unknownPlaceCount, 2);
+  assert.equal(v.tripCount, 0);
+  assert.equal(v.noPlaceTripCount, 0);
+});
+
+test("visited: 표에 없는 ID", () => {
+  const v = visit([
+    stop("a", "1", ids("KR", "KR_GW", "ZZ")),
+    stop("b", "2", ids("KR", "KR_GW", "ZZ")),
+  ]);
+  assert.deepEqual(v.unknownIds, ["ZZ"]);
+  assert.equal(v.domestic[0].smalls[0].name, "지역 모름");
 });
