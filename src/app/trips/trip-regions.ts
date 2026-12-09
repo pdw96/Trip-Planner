@@ -15,7 +15,7 @@ export const loadTripRegions = cache(
   },
 );
 
-function toStop(r: CountedPlaceRow): TripStop {
+export function toStop(r: CountedPlaceRow): TripStop {
   return {
     placeId: r.placeId,
     date: r.date,

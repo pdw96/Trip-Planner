@@ -11,6 +11,9 @@ import {
   type TripRegionSummary,
   type TripStop,
   tripRegionSummary,
+  type VisitedSummary,
+  type VisitedTripInput,
+  visitedPlaces,
 } from "./regions";
 
 // 실제 지역 표(region-table.ts)를 묶은 서버 전용 래퍼(#133). 표는 브라우저로 보내지 않는다.
@@ -42,6 +45,23 @@ function logUnknown(
   }
 }
 
+// 표에 없는 ID 를 어느 종류(나라·도·시군)였는지 붙여 로그한다. stopLists 는 ID 를 찾아볼 장소 묶음들.
+function logUnknownOf(
+  unknownIds: readonly string[],
+  stopLists: readonly (readonly TripStop[])[],
+) {
+  const kinds = new Map<string, string>();
+  for (const stops of stopLists) {
+    for (const s of stops) {
+      for (const k of KIND) {
+        const id = s.ids[k];
+        if (id !== null && !kinds.has(id)) kinds.set(id, k);
+      }
+    }
+  }
+  logUnknown(unknownIds, (id) => kinds.get(id) ?? "unknown");
+}
+
 export function placeRegionLabel(ids: RegionIds): {
   countryCode: string | null;
   label: string;
@@ -54,15 +74,30 @@ export function placeRegionLabel(ids: RegionIds): {
 // 여행 한 줄(#134). stops 는 들른 순서로 정렬돼 온다. 표에 없는 ID 는 placeRegionLabel 과 같게 요청마다 한 번 로그.
 export function tripRegions(stops: readonly TripStop[]): TripRegionSummary {
   const summary = tripRegionSummary(index, stops);
-  const kinds = new Map<string, string>();
-  for (const s of stops) {
-    for (const k of KIND) {
-      const id = s.ids[k];
-      if (id !== null && !kinds.has(id)) kinds.set(id, k);
-    }
-  }
-  logUnknown(summary.unknownIds, (id) => kinds.get(id) ?? "unknown");
+  logUnknownOf(summary.unknownIds, [stops]);
   return summary;
+}
+
+// 다녀온 곳(#126). 같은 장소를 loadTripLists 가 tripRegions 로 이미 로그하므로 여기서는 로그하지 않는다.
+export function visitedRegions(
+  trips: readonly VisitedTripInput[],
+): VisitedSummary {
+  return visitedPlaces(index, trips);
+}
+
+// 큰 단위의 작은 단위 목록(#126, 표 순서). 한국 도는 시·군, 나라는 광역 지역만.
+export function regionChildren(id: string): { id: string; name: string }[] {
+  const parent = index.byId.get(id);
+  const kind =
+    parent?.kind === "region"
+      ? "city"
+      : parent?.kind === "country"
+        ? "region"
+        : null;
+  if (!kind) return [];
+  return (index.children.get(id) ?? [])
+    .filter((e) => e.kind === kind)
+    .map((e) => ({ id: e.id, name: e.name }));
 }
 
 export function regionIsMetroCounty(placeId: string): boolean {

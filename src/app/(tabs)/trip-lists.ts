@@ -1,9 +1,10 @@
 import "server-only";
-import { summariesByTrip } from "@/app/trips/trip-regions";
+import { summariesByTrip, toStop } from "@/app/trips/trip-regions";
 import { listCountedPlaces } from "@/db/queries/places";
 import { listTripCompanions } from "@/db/queries/trip-members";
 import { listTrips, type TripListItem } from "@/db/queries/trips";
-import { tripRegions } from "@/lib/region-lookup";
+import { tripRegions, visitedRegions } from "@/lib/region-lookup";
+import type { VisitedSummary } from "@/lib/regions";
 import { groupTrips } from "@/lib/trip-dates";
 import { countCompanions, namesByTrip } from "@/lib/trip-people";
 
@@ -19,11 +20,24 @@ export type ListedTrip = TripListItem & {
 export type TripLists = ReturnType<typeof groupTrips<ListedTrip>> & {
   companions: { name: string; count: number }[];
 };
+// 다녀온 곳(#126): 지역 이름·여행 id 가 들어 있어 서버에만 둔다. 통째로 Client Component 에 넘기지 않는다.
+export type TripListsWithVisited = TripLists & { visited: VisitedSummary };
 
 export async function loadTripLists(
   userId: string,
   today: string,
-): Promise<TripLists> {
+  options: { visited: true },
+): Promise<TripListsWithVisited>;
+export async function loadTripLists(
+  userId: string,
+  today: string,
+  options?: { visited?: false },
+): Promise<TripLists>;
+export async function loadTripLists(
+  userId: string,
+  today: string,
+  options?: { visited?: boolean },
+): Promise<TripLists | TripListsWithVisited> {
   // 장소 읽기는 여행 id 가 필요해 여행 뒤에 잇고, 함께한 사람 읽기와는 나란히 돈다.
   const [{ trips, places }, rows] = await Promise.all([
     listTrips(userId).then(async (trips) => ({
@@ -45,5 +59,17 @@ export async function loadTripLists(
   }));
   const groups = groupTrips(listed, today);
   const memoryIds = groups.memories.flatMap((m) => m.trips.map((t) => t.id));
-  return { ...groups, companions: countCompanions(rows, memoryIds) };
+  const base = { ...groups, companions: countCompanions(rows, memoryIds) };
+  if (!options?.visited) return base;
+  const memorySet = new Set(memoryIds);
+  const stopsByTrip = new Map<string, ReturnType<typeof toStop>[]>();
+  for (const id of memoryIds) stopsByTrip.set(id, []);
+  for (const p of places) {
+    if (memorySet.has(p.tripId)) stopsByTrip.get(p.tripId)?.push(toStop(p));
+  }
+  // 표에 없는 ID 로그는 위 tripRegions 가 이미 남겼다.
+  const visited = visitedRegions(
+    [...stopsByTrip].map(([tripId, stops]) => ({ tripId, stops })),
+  );
+  return { ...base, visited };
 }
