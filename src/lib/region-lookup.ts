@@ -76,3 +76,31 @@ export function regionOptions(countryPlaceId: string | null) {
 export function isValidPick(pick: RegionIds): boolean {
   return isValidRegionPick(index, pick);
 }
+
+// 통계 SQL 이 regionLabel 처럼 장소의 나라를 정하게 넘기는 표 조각. 나라 ID 전부, 그리고 도·광역시 ID 와 그 나라 ID 의 짝(두 배열은 같은 순서).
+export function regionCountryTables(): {
+  countryIds: string[];
+  regionIds: string[];
+  regionCountryIds: string[];
+} {
+  const countryByCode = new Map<string, string>();
+  for (const [id, kind, code] of REGION_ROWS) {
+    if (kind === "country" && !countryByCode.has(code)) {
+      countryByCode.set(code, id);
+    }
+  }
+  const regionIds: string[] = [];
+  const regionCountryIds: string[] = [];
+  for (const [id, kind, code] of REGION_ROWS) {
+    const countryId = countryByCode.get(code);
+    if ((kind === "region" || kind === "metro") && countryId) {
+      regionIds.push(id);
+      regionCountryIds.push(countryId);
+    }
+  }
+  return {
+    countryIds: [...countryByCode.values()],
+    regionIds,
+    regionCountryIds,
+  };
+}
