@@ -35,6 +35,7 @@ const MARGIN = 14;
 const INSET_MARGIN = 6;
 const INSET_SHARE = 0.34;
 const NEAR_SHARE = 0.1; // 본토 상자 긴 변 × 0.1 안이면 본토
+const KEEP_NEAR_SHARE = 0.35; // keepFarIslands 일 때 본토 상자 긴 변 × 0.35 안의 먼 고리도 본토(제주 마라도·가파도)
 const GROW_SHARE = 0.05; // 가장 넓은 고리의 5% 이상인 고리만 본토 상자를 넓힌다(작은 섬 사슬이 상자를 끌고 가지 않게)
 const DOT_INSET_PX = 4; // 점 가운데는 칸 테두리에서 이만큼 안쪽(지도는 반지름 3 으로 그린다)
 const DOT_PX = 3; // 투영 뒤 가로·세로가 모두 이보다 작으면 작은 고리(색은 그 shape 의 tone, outline 고리면 outlineTone)
@@ -102,15 +103,17 @@ const boxGap = (mb: Box, b: Box, k: number) =>
     Math.max(0, b.minX - mb.maxX, mb.minX - b.maxX) * k,
     Math.max(0, b.minY - mb.maxY, mb.minY - b.maxY),
   );
-const nearLimit = (mb: Box, k: number) =>
-  Math.max((mb.maxX - mb.minX) * k, mb.maxY - mb.minY) * NEAR_SHARE;
+const longSide = (mb: Box, k: number) =>
+  Math.max((mb.maxX - mb.minX) * k, mb.maxY - mb.minY);
+const nearLimit = (mb: Box, k: number) => longSide(mb, k) * NEAR_SHARE;
 
 /**
  * 본토 고리들. 가장 넓은 고리의 상자에서 시작해, 넓은 고리(가장 넓은 것의 5% 이상)가 상자 가장자리에서
  * (상자 긴 변 × 0.1) 안에 들면 더하며 상자를 넓힌다. 작은 고리는 마지막 상자 안이나 같은 거리 안이면 본토지만
- * 상자를 넓히지 않는다. 나머지 = 먼 고리.
+ * 상자를 넓히지 않는다. keepFarIslands(한국)이면 마지막 상자에서 (긴 변 × 0.35) 안의 고리도 한 번에 더한다
+ * (사슬로 늘리지 않음). 나머지 = 먼 고리.
  */
-function mainland(items: readonly Item[]): Set<Item> {
+function mainland(items: readonly Item[], keepFarIslands: boolean): Set<Item> {
   const main = new Set<Item>();
   if (items.length === 0) return main;
   let start = items[0];
@@ -135,7 +138,34 @@ function mainland(items: readonly Item[]): Set<Item> {
   for (const it of items) {
     if (!main.has(it) && boxGap(mb, it.box, k) <= limit) main.add(it);
   }
+  if (keepFarIslands) {
+    const keepLimit = longSide(mb, k) * KEEP_NEAR_SHARE;
+    for (const it of items) {
+      if (!main.has(it) && boxGap(mb, it.box, k) <= keepLimit) main.add(it);
+    }
+  }
   return main;
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** 고리들의 상자를 칸 안 여백 안에 가운데 맞추는 등장방형 투영. items 는 비어 있지 않아야 한다. */
+function fit(items: readonly Item[], frame: Rect, margin: number) {
+  let bb = items[0].box;
+  for (const it of items) bb = unionBox(bb, it.box);
+  const k = cosLat(bb);
+  const bw = (bb.maxX - bb.minX) * k;
+  const bh = bb.maxY - bb.minY;
+  const availW = Math.max(frame.w - margin * 2, 0);
+  const availH = Math.max(frame.h - margin * 2, 0);
+  const scales = [bw > 0 ? availW / bw : null, bh > 0 ? availH / bh : null];
+  const finite = scales.filter((v): v is number => v !== null);
+  const s = finite.length > 0 ? Math.min(...finite) : 1;
+  const offX = frame.x + (frame.w - bw * s) / 2;
+  const offY = frame.y + (frame.h - bh * s) / 2;
+  const px = (lng: number) => offX + (lng - bb.minX) * k * s;
+  const py = (lat: number) => offY + (bb.maxY - lat) * s;
+  return { k, s, px, py };
 }
 
 type FrameOptions = {
@@ -150,7 +180,7 @@ type FrameOptions = {
 
 function drawFrame(
   items: readonly Item[],
-  frame: { x: number; y: number; w: number; h: number },
+  frame: Rect,
   opt: FrameOptions,
 ): MapFrame {
   const out: MapFrame = {
@@ -164,21 +194,7 @@ function drawFrame(
     labels: [],
   };
   if (items.length === 0) return out;
-
-  let bb = items[0].box;
-  for (const it of items) bb = unionBox(bb, it.box);
-  const k = cosLat(bb);
-  const bw = (bb.maxX - bb.minX) * k;
-  const bh = bb.maxY - bb.minY;
-  const availW = Math.max(frame.w - opt.margin * 2, 0);
-  const availH = Math.max(frame.h - opt.margin * 2, 0);
-  const scales = [bw > 0 ? availW / bw : null, bh > 0 ? availH / bh : null];
-  const finite = scales.filter((s): s is number => s !== null);
-  const s = finite.length > 0 ? Math.min(...finite) : 1;
-  const offX = frame.x + (frame.w - bw * s) / 2;
-  const offY = frame.y + (frame.h - bh * s) / 2;
-  const px = (lng: number) => offX + (lng - bb.minX) * k * s;
-  const py = (lat: number) => offY + (bb.maxY - lat) * s;
+  const { k, s, px, py } = fit(items, frame, opt.margin);
 
   const outlineParts: string[] = [];
   const byTone = new Map<Tone, string[]>();
@@ -306,7 +322,7 @@ export function drawMap(input: MapInput): MapDrawing {
     for (const ring of shape.rings) add(ring, shape.tone, shape);
   }
 
-  const main = mainland(items);
+  const main = mainland(items, input.keepFarIslands);
   const farShapes = items.filter(
     (it) =>
       !main.has(it) &&
@@ -325,33 +341,58 @@ export function drawMap(input: MapInput): MapDrawing {
   const farItems = [...farOutline, ...farShapes];
 
   const { width, height, outlineTone } = input;
-  let insetRect: { x: number; y: number; w: number; h: number } | null = null;
+  const mainRect = { x: 0, y: 0, w: width, h: height };
+  let insetRect: Rect | null = null;
   if (farItems.length > 0) {
-    // 귀퉁이: 먼 고리 상자 가운데가 본토 상자 가운데의 어느 쪽인지(왼·오른, 위·아래)로 고른다.
+    // 귀퉁이: 본토 고리의 꼭짓점이 가장 적게 드는 귀퉁이. 같으면 먼 고리 상자 가운데가
+    // 본토 상자 가운데의 어느 쪽인지(왼·오른, 위·아래)에 맞는 것.
     const w = width * INSET_SHARE;
     const h = height * INSET_SHARE;
     const fb = boxOf(farItems);
     const mb = mainItems.length > 0 ? boxOf(mainItems) : fb;
     const right = fb.minX + fb.maxX >= mb.minX + mb.maxX;
     const top = fb.minY + fb.maxY >= mb.minY + mb.maxY;
-    insetRect = { x: right ? width - w : 0, y: top ? 0 : height - h, w, h };
+    const corners = [
+      { right: true, top: true },
+      { right: false, top: true },
+      { right: false, top: false },
+      { right: true, top: false },
+    ].map((c) => ({
+      ...c,
+      rect: { x: c.right ? width - w : 0, y: c.top ? 0 : height - h, w, h },
+      score: 0,
+      miss: Number(c.right !== right) + Number(c.top !== top),
+    }));
+    if (mainItems.length > 0) {
+      const { px, py } = fit(mainItems, mainRect, MARGIN);
+      for (const it of mainItems) {
+        for (let i = 0; i + 1 < it.ring.length; i += 2) {
+          const x = px(it.ring[i]);
+          const y = py(it.ring[i + 1]);
+          for (const c of corners) {
+            const r = c.rect;
+            if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+              c.score++;
+            }
+          }
+        }
+      }
+    }
+    corners.sort((a, b) => a.score - b.score || a.miss - b.miss);
+    insetRect = corners[0].rect;
   }
-  const mainFrame = drawFrame(
-    mainItems,
-    { x: 0, y: 0, w: width, h: height },
-    {
-      margin: MARGIN,
-      outlineTone,
-      dotEveryTiny: false,
-      labels: true,
-      avoid: insetRect && {
-        minX: insetRect.x,
-        minY: insetRect.y,
-        maxX: insetRect.x + insetRect.w,
-        maxY: insetRect.y + insetRect.h,
-      },
+  const mainFrame = drawFrame(mainItems, mainRect, {
+    margin: MARGIN,
+    outlineTone,
+    dotEveryTiny: false,
+    labels: true,
+    avoid: insetRect && {
+      minX: insetRect.x,
+      minY: insetRect.y,
+      maxX: insetRect.x + insetRect.w,
+      maxY: insetRect.y + insetRect.h,
     },
-  );
+  });
   if (insetRect === null) return { main: mainFrame, inset: null };
   const inset = drawFrame(farItems, insetRect, {
     margin: INSET_MARGIN,

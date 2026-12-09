@@ -134,35 +134,86 @@ test("본토의 안 간 작은 바위섬은 점을 찍지 않음", () => {
   assert.equal(map.main.dots.length, 0);
 });
 
-test("귀퉁이 상자: 먼 고리 쪽 귀퉁이, 그 아래 이름은 뺌", () => {
-  const big = { id: "big", rings: [box(0, 0, 10, 10)], tone: 0, label: null };
-  const corner = { id: "c", rings: [box(9, 9, 10, 10)], tone: 1, label: "가" };
-  // 북동쪽 먼 섬 → 오른쪽 위. 오른쪽 위 구석의 이름은 상자와 겹쳐 뺀다.
+const bigShape = {
+  id: "big",
+  rings: [box(0, 0, 10, 10)],
+  tone: 0,
+  label: null,
+};
+const farAt = (x, y) => ({
+  id: "f",
+  rings: [box(x, y, x + 0.5, y + 0.5)],
+  tone: 0,
+  label: null,
+});
+
+test("귀퉁이 상자: 겹침이 같으면 먼 고리 쪽 귀퉁이", () => {
+  // 네 귀퉁이에 본토 꼭짓점이 하나씩(같음) → 먼 고리 방향으로 고른다.
   const ne = drawMap({
     ...base,
     keepFarIslands: true,
-    shapes: [
-      big,
-      corner,
-      { id: "f", rings: [box(30, 20, 30.5, 20.5)], tone: 0, label: null },
-    ],
+    shapes: [bigShape, farAt(30, 20)],
   });
   assert.ok(ne.inset.x > 0);
   assert.equal(ne.inset.y, 0);
-  assert.equal(ne.main.labels.length, 0);
-  // 남서쪽 먼 섬 → 왼쪽 아래. 이름은 상자와 멀어 남는다.
   const sw = drawMap({
     ...base,
     keepFarIslands: true,
-    shapes: [
-      big,
-      corner,
-      { id: "f", rings: [box(-20, -20, -19.5, -19.5)], tone: 0, label: null },
-    ],
+    shapes: [bigShape, farAt(-20, -20)],
   });
   assert.equal(sw.inset.x, 0);
   assert.equal(sw.inset.y + sw.inset.h, 300);
-  assert.equal(sw.main.labels.length, 1);
+});
+
+test("귀퉁이 상자: 본토가 채운 귀퉁이는 피함", () => {
+  // 먼 고리는 북동쪽이지만 오른쪽 위 귀퉁이에 본토가 있다.
+  const fill = { id: "ne", rings: [box(8, 8, 9.5, 9.5)], tone: 0, label: null };
+  const map = drawMap({
+    ...base,
+    keepFarIslands: true,
+    shapes: [bigShape, fill, farAt(30, 20)],
+  });
+  assert.ok(!(map.inset.x > 0 && map.inset.y === 0), JSON.stringify(map.inset));
+});
+
+test("귀퉁이 상자: 상자와 겹치는 이름은 뺌", () => {
+  // 다른 세 귀퉁이를 본토로 채워 상자가 오른쪽 위로 가게 하고,
+  // 꼭짓점은 귀퉁이 밖이지만 상자 가운데가 귀퉁이 안인 삼각형에 이름을 단다.
+  const fillers = [
+    box(0.5, 8.5, 1.5, 9.5),
+    box(0.5, 0.5, 1.5, 1.5),
+    box(8.5, 0.5, 9.5, 1.5),
+  ].map((r, i) => ({ id: `fill${i}`, rings: [r], tone: 0, label: null }));
+  const tri = {
+    id: "tri",
+    rings: [[5, 10, 10, 10, 10, 5]],
+    tone: 1,
+    label: "가",
+  };
+  const shapes = [bigShape, ...fillers, tri];
+  assert.equal(drawMap({ ...base, shapes }).main.labels.length, 1);
+  const map = drawMap({
+    ...base,
+    keepFarIslands: true,
+    shapes: [...shapes, farAt(30, 20)],
+  });
+  assert.ok(map.inset.x > 0);
+  assert.equal(map.inset.y, 0);
+  assert.equal(map.main.labels.length, 0);
+});
+
+test("먼 섬: 한국은 가까운 작은 섬을 본토에 둠", () => {
+  // 큰 고리(긴 변 10)에서 2도 떨어진 작은 섬: 0.1 × 10 보다 멀고 0.35 × 10 보다 가깝다.
+  const shapes = [
+    bigShape,
+    { id: "near", rings: [box(12, 5, 12.5, 5.5)], tone: 0, label: null },
+  ];
+  const kr = drawMap({ ...base, keepFarIslands: true, shapes });
+  assert.equal(kr.inset, null);
+  assert.equal(allPaths(kr.main).flatMap(points).length, 8);
+  const overseas = drawMap({ ...base, keepFarIslands: false, shapes });
+  assert.equal(overseas.inset, null);
+  assert.equal(allPaths(overseas.main).flatMap(points).length, 4);
 });
 
 test("귀퉁이 상자: 작은 고리마다 점, 테두리에서 4px 안", () => {
