@@ -1,6 +1,6 @@
 // 앱(src/db/index.ts)과 마이그레이션 스크립트(scripts/*.mjs)가 함께 쓰는 DB 연결(#146).
 // DB_CONNECTION=url(기본)이면 접속 문자열로, cloudsql 이면 Cloud SQL 커넥터 + Vercel OIDC 로 붙는다.
-// 그래서 코드를 먼저 머지하고 Vercel 환경 변수만 바꿔 Neon → Cloud SQL 로 전환한다.
+// 프로덕션은 cloudsql(2026-12-04 Neon 에서 환경 변수만 바꿔 전환), 개발은 url(세션 안 로컬 Postgres).
 // 스크립트가 Node 타입 지우기로 직접 import 하므로 지울 수 없는 TS 문법과 server-only 를 쓰지 않는다.
 // 오류 메시지에는 변수 이름만 넣고 값(URL·연결 이름)은 넣지 않는다.
 import { Connector } from "@google-cloud/cloud-sql-connector";

@@ -23,7 +23,7 @@ variable "instance_name" {
 variable "database_version" {
   type        = string
   default     = "POSTGRES_18"
-  description = "Neon 과 같은 메이저 버전"
+  description = "Postgres 메이저 버전(#146 전환 때 옛 DB 와 맞춤)"
 }
 
 variable "tier" {

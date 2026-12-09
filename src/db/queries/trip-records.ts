@@ -349,7 +349,7 @@ export function recordWithoutMembersSql(recordAlias: string): SQL {
 //  back_money   그 행을 T 로.
 //  back_budget  P 의 내 예산을 T 로. T 에 (T, P) 행이 이미 있으면 옮기지 않는다(R 과 함께 지워진다).
 //  gone_record  R 을 지운다. 사본(모두 일정·장소·기준점·예산 설정·모임 지출)과 함께한 사람 행은 cascade 로 지워진다.
-//               cascade 는 문 끝에 돌아 같은 문에서 T 로 옮긴 행은 지우지 않는다(deleteTrip 의 떼기와 같은 까닭, PGlite 로 확인).
+//               cascade 는 문 끝에 돌아 같은 문에서 T 로 옮긴 행은 지우지 않는다(deleteTrip 의 떼기와 같은 까닭, 당시 PGlite 로 확인).
 //
 // 동시성(§6). 읽기는 문 시작 스냅숏이다.
 // - 참여는 새 멤버 행을 넣을 때만 붙인다(ON CONFLICT 로 0행이면 rec 이 비어 아무것도 안 함). 이미 멤버인 사람(옛 배포로 참여)은 붙지 않는다.

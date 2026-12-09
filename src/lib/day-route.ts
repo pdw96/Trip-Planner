@@ -17,7 +17,8 @@ export type RoutePlace = {
   lng: number | null;
 };
 
-export type LatLng = { lat: number; lng: number };
+// geo.ts 의 LatLng 와 같은 모양(순수 모듈이라 import 하지 않고 이 파일 안에서만 쓴다).
+type LatLng = { lat: number; lng: number };
 
 export type BaseRow = { startDate: string; placeId: string | null };
 

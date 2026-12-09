@@ -1,5 +1,5 @@
 // 마이그레이션 스크립트(scripts/migrate.mjs·db-reset-dev.mjs)가 어느 DB 에 붙을지 정한다(#139 설계 §5.4, #146).
-// 배포는 Vercel 프로덕션 빌드에서만(연결은 src/lib/db-connect.ts — Neon 접속 문자열 또는 Cloud SQL),
+// 배포는 Vercel 프로덕션 빌드에서만(연결은 src/lib/db-connect.ts — 지금은 Cloud SQL 커넥터),
 // 개발 명령은 세션 컨테이너 안 로컬 Postgres 에서만 돈다.
 // 스크립트가 Node 타입 지우기로 직접 import 하므로 지울 수 없는 TS 문법과 server-only 를 쓰지 않는다.
 // 오류 메시지에는 URL 을 넣지 않는다(비밀번호·프로덕션 호스트가 빌드 로그에 남지 않게).

@@ -3,8 +3,8 @@ import { types } from "node:util";
 
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_.]{0,60}$/;
 const CODE_RE = /^[A-Z0-9_]{2,40}$/;
-const NEON_FIELD_RE = /^[A-Za-z0-9_.$-]{1,100}$/;
-const NEON_FIELDS = [
+const PG_FIELD_RE = /^[A-Za-z0-9_.$-]{1,100}$/;
+const PG_FIELDS = [
   "code",
   "constraint",
   "table",
@@ -55,17 +55,16 @@ function errorLines(
     const name =
       typeof e.name === "string" && NAME_RE.test(e.name) ? e.name : "Error";
     const head = [name];
-    // Neon 드라이버 오류, 또는 pg(pg-protocol) DatabaseError(severity 문자열 + SQLSTATE code, #146).
-    const isNeon =
-      e.name === "NeonDbError" ||
-      (e.name === "error" &&
-        typeof e.severity === "string" &&
-        typeof e.code === "string" &&
-        /^[0-9A-Z]{5}$/.test(e.code));
-    if (isNeon) {
-      for (const key of NEON_FIELDS) {
+    // pg(pg-protocol) DatabaseError(severity 문자열 + SQLSTATE code, #146). Neon 드라이버 오류 판별은 Neon 을 지우며 뺐다.
+    const isPg =
+      e.name === "error" &&
+      typeof e.severity === "string" &&
+      typeof e.code === "string" &&
+      /^[0-9A-Z]{5}$/.test(e.code);
+    if (isPg) {
+      for (const key of PG_FIELDS) {
         const v = e[key];
-        if (typeof v === "string" && NEON_FIELD_RE.test(v)) {
+        if (typeof v === "string" && PG_FIELD_RE.test(v)) {
           head.push(`${key}=${v}`);
         }
       }

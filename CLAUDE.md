@@ -17,7 +17,7 @@
 ## 명령
 - `npm run dev` / `npm run build`
 - `npm run lint` · `npm run typecheck` — 커밋 전 둘 다 통과 (CI 의 `check` 가 다시 확인)
-- `npm test` — `src/**/*.test.mjs` 단위 시험 (CI `check` 에서도 돈다)
+- `npm test` — `src/**/*.test.mjs` 단위 시험과 `scripts/**/*.test.mjs`(지역 표·경계 표 스크립트) 시험 (CI `check` 에서도 돈다)
 - `node --test '.github/scripts/*.test.mjs'` — 사람 승인 게이트(`human-gate`) 스크립트 테스트
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
 - `npm run db:migrate` — 로컬 개발 DB 에 마이그레이션 적용. `DATABASE_URL` 호스트가 `127.0.0.1`·`localhost`·`::1` 이 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
