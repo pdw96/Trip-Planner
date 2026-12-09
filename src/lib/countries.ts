@@ -17,12 +17,6 @@ export const COUNTRY_CODES: readonly string[] = (
   "UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"
 ).split(" ");
 
-const CODE_SET: ReadonlySet<string> = new Set(COUNTRY_CODES);
-
-export function isCountryCode(value: string): boolean {
-  return CODE_SET.has(value);
-}
-
 // 지원 통화(src/lib/budget.ts 의 CURRENCIES)를 법정 통화로 쓰는 나라만. 없으면 통화 처음 값이 없다.
 const CURRENCY_COUNTRIES: Record<string, string> = {
   KRW: "KR",

@@ -1,9 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import {
-  type CountedPlaceRow,
-  listCountedPlaces,
-} from "@/db/queries/trip-regions";
+import { type CountedPlaceRow, listCountedPlaces } from "@/db/queries/places";
 import { type NaverRule, naverRule } from "@/lib/leg-display";
 import { placeRegionLabel, tripRegions } from "@/lib/region-lookup";
 import type { TripRegionSummary, TripStop } from "@/lib/regions";

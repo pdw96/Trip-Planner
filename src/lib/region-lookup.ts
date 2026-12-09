@@ -77,17 +77,19 @@ export function isValidPick(pick: RegionIds): boolean {
   return isValidRegionPick(index, pick);
 }
 
-// 통계 SQL 이 regionLabel 처럼 장소의 나라를 정하게 넘기는 표 조각. 나라 ID 전부, 그리고 도·광역시 ID 와 그 나라 ID 의 짝(두 배열은 같은 순서).
+// 통계 SQL 이 regionLabel 처럼 장소의 나라를 정하게 넘기는 표 조각. 나라 ID 는 나라 행 전부(regionLabel 이 어느 나라 행이든 받으므로),
+// 도·광역시 ID 와 그 나라 ID 의 짝(두 배열은 같은 순서)은 코드마다 첫 나라 행 하나로 잇는다.
 export function regionCountryTables(): {
   countryIds: string[];
   regionIds: string[];
   regionCountryIds: string[];
 } {
+  const countryIds: string[] = [];
   const countryByCode = new Map<string, string>();
   for (const [id, kind, code] of REGION_ROWS) {
-    if (kind === "country" && !countryByCode.has(code)) {
-      countryByCode.set(code, id);
-    }
+    if (kind !== "country") continue;
+    countryIds.push(id);
+    if (!countryByCode.has(code)) countryByCode.set(code, id);
   }
   const regionIds: string[] = [];
   const regionCountryIds: string[] = [];
@@ -99,7 +101,7 @@ export function regionCountryTables(): {
     }
   }
   return {
-    countryIds: [...countryByCode.values()],
+    countryIds,
     regionIds,
     regionCountryIds,
   };

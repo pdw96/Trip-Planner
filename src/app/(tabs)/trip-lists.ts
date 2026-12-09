@@ -1,7 +1,7 @@
 import "server-only";
 import { summariesByTrip } from "@/app/trips/trip-regions";
+import { listCountedPlaces } from "@/db/queries/places";
 import { listTripCompanions } from "@/db/queries/trip-members";
-import { listCountedPlaces } from "@/db/queries/trip-regions";
 import { listTrips, type TripListItem } from "@/db/queries/trips";
 import { tripRegions } from "@/lib/region-lookup";
 import { groupTrips } from "@/lib/trip-dates";
