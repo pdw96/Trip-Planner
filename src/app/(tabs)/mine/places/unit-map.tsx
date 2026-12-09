@@ -35,8 +35,12 @@ function Frame({ frame }: { frame: MapFrame }) {
       {frame.layers.map((layer) => (
         <Fill key={layer.tone} tone={layer.tone} d={layer.d} />
       ))}
-      {frame.dots.map((dot) => (
-        <g key={`${dot.x},${dot.y}`}>
+      {frame.dots.map((dot, i) => (
+        <g
+          // 칸 가장자리로 민 점은 좌표가 같을 수 있어 순서를 키에 더한다. 서버에서 한 번 그리는 목록이다.
+          // biome-ignore lint/suspicious/noArrayIndexKey: 위 주석
+          key={`${i}:${dot.x},${dot.y}`}
+        >
           <circle cx={dot.x} cy={dot.y} r={2.5} className={TONE_FILL[0]} />
           {dot.tone > 0 && (
             <circle
@@ -58,7 +62,8 @@ function Frame({ frame }: { frame: MapFrame }) {
           fontSize={12}
           fontWeight={600}
           paintOrder="stroke"
-          strokeWidth={3}
+          strokeWidth={2}
+          strokeOpacity={0.7}
           strokeLinejoin="round"
           className="fill-foreground stroke-background"
         >
