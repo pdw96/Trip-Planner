@@ -16,7 +16,7 @@ import {
 } from "@/app/ui/styles";
 import {
   type NaverRule,
-  naverSearchUrl,
+  naverPlaceUrl,
   opensNaver,
   placeUrl,
 } from "@/lib/leg-display";
@@ -95,7 +95,7 @@ export function PlaceRow({
         <a
           href={
             opensNaver(naverMap, place.id)
-              ? naverSearchUrl(place.label)
+              ? naverPlaceUrl(naverMap, place.id, place.label)
               : placeUrl(place)
           }
           target="_blank"

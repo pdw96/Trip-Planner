@@ -20,7 +20,7 @@ import {
   directionsUrl,
   legText,
   type NaverRule,
-  naverSearchUrl,
+  naverPlaceUrl,
   opensNaver,
 } from "@/lib/leg-display";
 import { lodgingStartDays } from "@/lib/lodging-days";
@@ -567,7 +567,9 @@ function legRows(
       text,
       distanceText: leg.distanceText,
       directionsUrl: directionsUrl(from, to),
-      naverUrl: opensNaver(naverMap, to.id) ? naverSearchUrl(to.label) : null,
+      naverUrl: opensNaver(naverMap, to.id)
+        ? naverPlaceUrl(naverMap, to.id, to.label)
+        : null,
     });
   });
   return rows;

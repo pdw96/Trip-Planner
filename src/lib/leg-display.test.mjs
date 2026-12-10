@@ -6,7 +6,9 @@ import {
   fallbackRule,
   legText,
   NOTICES,
+  naverPlaceUrl,
   naverRule,
+  naverSearchQuery,
   naverSearchUrl,
   opensNaver,
   placeUrl,
@@ -262,6 +264,7 @@ test("naverRule: 두 목록은 나라를 아는 장소만, 값은 평범한 데�
     krPlaceIds: ["a"],
     otherPlaceIds: ["b"],
     fallback: true,
+    hints: {},
   });
   assert.deepEqual(JSON.parse(JSON.stringify(rule)), rule);
 });
@@ -279,4 +282,40 @@ test("naverSearchUrl: 이름표만 검색어로", () => {
     decodeURIComponent(u.pathname.slice("/p/search/".length)),
     "카페 A/B #2 ?&%",
   );
+});
+
+test("naverSearchUrl: 지역 이름을 앞에 붙인다(#109)", () => {
+  const q = (url) =>
+    decodeURIComponent(new URL(url).pathname.slice("/p/search/".length));
+  assert.equal(q(naverSearchUrl("청춘회집", "부산")), "부산 청춘회집");
+  assert.equal(
+    q(naverSearchUrl("초당순두부", "강원 강릉")),
+    "강원 강릉 초당순두부",
+  );
+  // 이름표가 지역 이름으로 시작할 때만 그대로. 낱말 일부가 겹쳐도 붙인다.
+  assert.equal(q(naverSearchUrl("부산 청춘회집", "부산")), "부산 청춘회집");
+  assert.equal(q(naverSearchUrl("부산역", "부산")), "부산 부산역");
+  assert.equal(q(naverSearchUrl("대구뽈찜", "대구")), "대구 대구뽈찜");
+  assert.equal(
+    q(naverSearchUrl("고성 막국수", "강원 고성")),
+    "강원 고성 고성 막국수",
+  );
+  assert.equal(q(naverSearchUrl("청춘회집", null)), "청춘회집");
+  assert.equal(naverSearchQuery("청춘회집", "부산"), "부산 청춘회집");
+});
+
+test("naverPlaceUrl: 규칙의 지역 이름은 목록 장소에만", () => {
+  const rule = naverRule(
+    [
+      { id: "a", countryCode: "KR", naverHint: "부산" },
+      { id: "b", countryCode: "KR", naverHint: null },
+    ],
+    "KR",
+  );
+  assert.deepEqual(rule.hints, { a: "부산" });
+  const q = (url) =>
+    decodeURIComponent(new URL(url).pathname.slice("/p/search/".length));
+  assert.equal(q(naverPlaceUrl(rule, "a", "청춘회집")), "부산 청춘회집");
+  assert.equal(q(naverPlaceUrl(rule, "b", "청춘회집")), "청춘회집");
+  assert.equal(q(naverPlaceUrl(rule, null, "청춘회집")), "청춘회집");
 });

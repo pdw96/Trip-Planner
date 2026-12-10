@@ -4,6 +4,7 @@ import {
   indexRegions,
   isMetroCounty,
   isValidRegionPick,
+  naverRegionHint,
   regionLabel,
   regionPickerOptions,
   tripRegionSummary,
@@ -71,6 +72,25 @@ test("labels metro cities alone unless the city is a county", () => {
     regionLabel(index, ids("KR", "KR_BS", "GJ")).label,
     "부산 · 기장",
   );
+});
+
+test("naverRegionHint: 한국 장소만, 도는 줄여서", () => {
+  assert.equal(naverRegionHint(index, ids("KR", "KR_BS", null)), "부산");
+  assert.equal(naverRegionHint(index, ids("KR", "KR_BS", "KR_BS")), "부산");
+  assert.equal(naverRegionHint(index, ids("KR", "KR_BS", "GJ")), "부산 기장");
+  assert.equal(naverRegionHint(index, ids("KR", "KR_GW", "GN")), "강원 강릉");
+  assert.equal(naverRegionHint(index, ids("KR", "KR_GW", null)), "강원");
+  const jeju = indexRegions([
+    ["KR", "country", "KR", "한국", null],
+    ["KR_JJ", "region", "KR", "제주특별자치도", "KR"],
+    ["JJC", "city", "KR", "제주", "KR_JJ"],
+  ]);
+  assert.equal(naverRegionHint(jeju, ids("KR", "KR_JJ", "JJC")), "제주");
+  // 다른 도의 시군 ID 는 붙이지 않는다(화면 이름과 같은 규칙).
+  assert.equal(naverRegionHint(index, ids("KR", "KR_BS", "GN")), "부산");
+  assert.equal(naverRegionHint(index, ids("KR", null, null)), null);
+  assert.equal(naverRegionHint(index, ids("JP", "JP_FK", null)), null);
+  assert.equal(naverRegionHint(index, ids(null, null, null)), null);
 });
 
 test("falls back to country or unknown", () => {

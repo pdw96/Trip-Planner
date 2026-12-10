@@ -23,6 +23,7 @@ import {
 } from "@/lib/budget-wallets";
 import {
   type NaverRule,
+  naverPlaceUrl,
   naverSearchUrl,
   opensNaver,
   placeUrl,
@@ -627,7 +628,7 @@ export function ScheduleItemRow({
   const useNaver = opensNaver(naverMap, item.placeId);
   const placeHref = linkedPlace
     ? useNaver
-      ? naverSearchUrl(linkedPlace.label)
+      ? naverPlaceUrl(naverMap, item.placeId, linkedPlace.label)
       : placeUrl(linkedPlace)
     : item.place
       ? useNaver

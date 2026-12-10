@@ -106,6 +106,36 @@ export function regionLabel(
   return { countryCode, label, unknownIds };
 }
 
+// 네이버 지도 검색어 앞에 붙일 한국 지역 이름(#109). 네이버는 휴대폰 현재 위치 근처부터 찾으므로 지역을 붙여 그 지역 가게가 먼저 나오게 한다.
+// 광역시 "부산"(군이면 "부산 기장"), 도 아래 시군 "강원 강릉"(시군 이름이 겹치는 도가 있어 도를 줄여 붙인다), 도만 "강원". 한국이 아니거나 모르면 null.
+const SHORT_PROVINCE: Readonly<Record<string, string>> = {
+  경기도: "경기",
+  충청북도: "충북",
+  충청남도: "충남",
+  경상북도: "경북",
+  경상남도: "경남",
+  전라남도: "전남",
+  제주특별자치도: "제주",
+  강원특별자치도: "강원",
+  전북특별자치도: "전북",
+};
+
+export function naverRegionHint(
+  index: RegionIndex,
+  ids: RegionIds,
+): string | null {
+  const region = entryOf(index, ids.regionPlaceId, ["region", "metro"]);
+  if (region?.countryCode !== "KR") return null;
+  const name =
+    region.kind === "region"
+      ? (SHORT_PROVINCE[region.name] ?? region.name)
+      : region.name;
+  const city = entryOf(index, ids.cityPlaceId, ["city"]);
+  if (!city || city.parentId !== region.id) return name;
+  // 제주특별자치도 · 제주 → "제주"(같은 낱말을 두 번 붙이지 않는다).
+  return city.name === name ? name : `${name} ${city.name}`;
+}
+
 // --- 여행 한 줄(#134, 설계 §5·§6.1) ---
 export type TripStop = {
   placeId: string;
