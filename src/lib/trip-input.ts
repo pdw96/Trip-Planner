@@ -55,6 +55,8 @@ export function isValidIsoDate(value: string): boolean {
 export function lastAllowedEnd(startDate: string): string {
   const [year, month, day] = startDate.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day + TRIP_MAX_DAYS - 1));
+  // 9999년 끝 가까이에서는 연도가 5자리가 되어 문자열 비교가 깨지므로 막는다.
+  if (date.getUTCFullYear() > 9999) return "9999-12-31";
   return date.toISOString().slice(0, 10);
 }
 

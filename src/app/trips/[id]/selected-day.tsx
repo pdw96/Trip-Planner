@@ -3,7 +3,7 @@
 // 왜 있나: 날짜 줄·지도 칸·예산·일정·아래 예산 줄이 같은 "고른 날"을 읽는다(#53 설계 §5.4.1).
 // 페이지 안 상태로만 둔다(주소·DB 에 저장하지 않음). 고른 날이 여행 기간에서 사라지면 [전체]로 본다.
 
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect, useRef, useState } from "react";
 import {
   resolveSelection,
   type VisibleWeek,
@@ -22,7 +22,8 @@ type SelectedDay = {
   week: VisibleWeek | null;
   // [전체]면 묶음만, 날짜를 고른 중이면 새 묶음의 첫날을 고른다. 범위 밖이면 아무 일 없다.
   moveWeek: (delta: -1 | 1) => void;
-  openDayPicker: () => void;
+  // scrollToPick: 고른 날의 칸으로 스크롤하고 제목에 초점을 준다(아래 '다른 날 고르기'에서 열 때).
+  openDayPicker: (scrollToPick?: boolean) => void;
   // 짧은 여행이면 늘 true, 긴 여행이면 보이는 묶음 안의 날짜인지.
   inView: (date: string) => boolean;
 };
@@ -51,7 +52,12 @@ export function SelectedDayProvider({
     return first === "all" ? 0 : weekOfDate(startDate, first);
   });
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 아래 줄에서 연 달력이면 고른 뒤 그날 칸으로 간다. 닫기만 하면 버린다.
+  const scrollOnPick = useRef(false);
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
   const week = visibleWeek(startDate, endDate, selected, rawWeek);
+  // 달력이 열린 채 여행이 짧아져 묶음이 없어지면 닫힘으로 되돌려, 나중에 다시 길어져도 저절로 열리지 않게 한다.
+  if (!week && pickerOpen) setPickerOpen(false);
   // raw 는 늘 고른 값으로 둔다(기간에서 사라진 옛 날짜가 남아 있다가 날짜를 되돌리면 그날로 튀지 않게).
   function select(value: string) {
     if (value === selected) setReselectCount((n) => n + 1);
@@ -68,11 +74,18 @@ export function SelectedDayProvider({
       return;
     }
     // 날짜를 고른 중이면 새 묶음의 첫날을 고른다.
-    const [y, m, d] = startDate.split("-").map(Number);
-    select(
-      new Date(Date.UTC(y, m - 1, d + next * 7)).toISOString().slice(0, 10),
-    );
+    const target = visibleWeek(startDate, endDate, "all", next);
+    if (target) select(target.firstDate);
   }
+  // 고른 날의 칸이 보이게 그려진 뒤(커밋 뒤)에 스크롤한다. 숨은 칸은 스크롤이 먹지 않는다.
+  useEffect(() => {
+    if (!scrollTarget) return;
+    setScrollTarget(null);
+    document
+      .getElementById(`day-${scrollTarget}`)
+      ?.scrollIntoView({ block: "start" });
+    document.getElementById(`day-${scrollTarget}-heading`)?.focus();
+  }, [scrollTarget]);
   function inView(date: string) {
     return !week || (date >= week.firstDate && date <= week.lastDate);
   }
@@ -84,7 +97,10 @@ export function SelectedDayProvider({
         reselectCount,
         week,
         moveWeek,
-        openDayPicker: () => setPickerOpen(true),
+        openDayPicker: (scrollToPick = false) => {
+          scrollOnPick.current = scrollToPick;
+          setPickerOpen(true);
+        },
         inView,
       }}
     >
@@ -98,8 +114,14 @@ export function SelectedDayProvider({
           today={today}
           selected={selected}
           fallbackDate={week.firstDate}
-          onPick={select}
-          onClose={() => setPickerOpen(false)}
+          onPick={(date) => {
+            select(date);
+            if (scrollOnPick.current) setScrollTarget(date);
+          }}
+          onClose={() => {
+            scrollOnPick.current = false;
+            setPickerOpen(false);
+          }}
         />
       )}
     </SelectedDayContext>
@@ -112,7 +134,7 @@ export function useSelectedDay(): SelectedDay {
   return value;
 }
 
-// value 가 "all" 이면 [전체]일 때만, 날짜면 [전체]이거나 그날일 때 보인다.
+// value 가 "all" 이면 [전체]일 때만, 날짜면 [전체]이면서 (긴 여행이면) 보이는 7일 묶음 안이거나, 그날을 골랐을 때 보인다.
 // 감출 때도 그린다(hidden): 열린 입력칸·끌기 상태가 날짜를 오가도 남게.
 export function ShownWhen({
   value,

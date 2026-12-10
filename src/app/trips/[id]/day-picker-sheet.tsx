@@ -68,7 +68,7 @@ export function DayPickerSheet({
       onClick={(e) => {
         if (isOnBackdrop(e)) onClose();
       }}
-      className="m-0 mt-auto max-h-[85dvh] w-full max-w-none flex-col rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-black/50 open:flex sm:m-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-3xl"
+      className="m-0 mt-auto max-h-[85dvh] w-full max-w-none flex-col rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-foreground/30 open:flex sm:m-auto sm:max-h-[80dvh] sm:max-w-md sm:rounded-3xl"
     >
       {open && (
         <Sheet
@@ -77,7 +77,8 @@ export function DayPickerSheet({
           today={today}
           selected={selected}
           onPick={(date) => {
-            onPick(date);
+            // 이미 고른 날이면 다시 고르지 않는다(지도 칸이 그날 구간을 다시 묻지 않게).
+            if (date !== selected) onPick(date);
             onClose();
           }}
           onClose={onClose}

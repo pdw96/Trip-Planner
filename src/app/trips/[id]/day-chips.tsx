@@ -26,7 +26,7 @@ export function centerSelectedChip(row: HTMLElement) {
 // 달력·‹·› 버튼: [전체]와 같은 높이의 둥근 테두리 버튼. 끝 묶음에서는 disabled 로 흐리게.
 // ‹ › 는 줄 양끝에 붙인다(sticky): 휴대폰 폭에서는 칩 줄이 넘쳐 › 가 줄 밖으로 밀린다(#119, 375px 확인).
 // 붙는 감싸개에 바탕색을 둔다 — disabled 버튼은 반투명이라 그 아래로 지나가는 칩이 비친다. 감싸개는 줄의 안쪽 여백(px-1)까지
-// 덮도록 1 만큼 바깥에 붙이고, 같은 만큼 음수 여백으로 제자리 간격을 지킨다.
+// 덮도록 4px(-left-1·-right-1) 바깥에 붙이고, 같은 만큼 음수 여백으로 제자리 간격을 지킨다.
 const edgeNavClass = "sticky z-10 flex shrink-0 bg-background";
 const navButtonClass =
   "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-rule hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent";
@@ -77,7 +77,7 @@ export function DayChips({
         <>
           <button
             type="button"
-            onClick={openDayPicker}
+            onClick={() => openDayPicker()}
             aria-label="날짜 고르기"
             title="날짜 고르기"
             className={navButtonClass}

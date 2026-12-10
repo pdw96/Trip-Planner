@@ -52,7 +52,11 @@ export function WeekFooter() {
           다음 7일
           <NextIcon />
         </button>
-        <button type="button" className={button} onClick={openDayPicker}>
+        <button
+          type="button"
+          className={button}
+          onClick={() => openDayPicker(true)}
+        >
           <CalendarIcon />
           다른 날 고르기
         </button>

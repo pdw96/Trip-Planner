@@ -215,6 +215,7 @@ export async function ScheduleSection({
             >
               <h3
                 id={`day-${day.date}-heading`}
+                tabIndex={-1}
                 className="flex items-center gap-2 text-[17px] font-bold"
               >
                 <span

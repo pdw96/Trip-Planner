@@ -125,6 +125,7 @@ test("lastAllowedEnd is the 365th day", () => {
   assert.equal(lastAllowedEnd("2027-01-01"), "2027-12-31");
   assert.equal(lastAllowedEnd("2028-01-01"), "2028-12-30"); // 윤년
   assert.equal(lastAllowedEnd("2026-12-31"), "2027-12-30");
+  assert.equal(lastAllowedEnd("9999-06-01"), "9999-12-31"); // 9999년 상한
 });
 
 test("parseTripInput accepts 365 days", () => {
