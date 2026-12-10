@@ -183,6 +183,8 @@ export async function updatePlaceAction(
     updated = await updatePlace(user.id, tripId, placeId, {
       ...parsed.value,
       region: region ?? null,
+      confirmRegion:
+        region === undefined && formData.get("regionConfirm") === "1",
     });
   } catch {
     return {

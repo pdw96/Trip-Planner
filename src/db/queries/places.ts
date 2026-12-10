@@ -223,6 +223,8 @@ export async function updatePlace(
     category: PlaceCategory;
     memo: string | null;
     region: RegionIds | null;
+    // 지역 ID 는 그대로 두고 사람이 확인한 지역으로만 표시한다(#109). region 이 있으면 무시.
+    confirmRegion?: boolean;
   },
 ): Promise<boolean> {
   if (!validIds(tripId, placeId)) return false;
@@ -234,7 +236,12 @@ export async function updatePlace(
         regionSource: "user",
         regionCheckedAt: new Date(),
       }
-    : {};
+    : input.confirmRegion
+      ? {
+          // 도·광역시가 있는 행만(없는 지역은 확인할 것이 없다). ID 는 바꾸지 않아 표에 없는 시군 ID 도 남는다.
+          regionSource: sql<string>`case when ${places.regionPlaceId} is not null then 'user' else ${places.regionSource} end`,
+        }
+      : {};
   const updatedPlace = db.$with("updated_place").as(
     db
       .update(places)
