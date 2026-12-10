@@ -16,9 +16,9 @@ import { loadRegionOptionsAction } from "../place-actions";
 // 장소 고치기 양식의 "지역" 칸(#133). 처음에는 지금 지역 이름과 [바꾸기]만 보이고, 펼치면 나라 → 도 → (한국 도이면) 시군을 고른다.
 // 지역을 보내는 것은 펼쳐서 처음과 다른 값을 골랐을 때뿐이다(이름 있는 입력칸이 그때만 생긴다).
 // 그 밖에는 서버가 지역을 그대로 둔다. [그대로 두기]로 다시 접는다. 목록은 서버가 고른 나라 것만 준다.
-// 펼친 채 처음 값 그대로 저장하면 ID 는 보내지 않고 regionConfirm 만 보내, 지금 지역을 사람이 확인한 지역으로 표시한다(#109:
-// 네이버 검색어의 지역 이름은 사람이 고른 지역에만 붙는데, 자동 지역이 이미 맞으면 같은 값을 다시 고를 수 없었다).
-// 지금 도·광역시가 목록에 있을 때만 보낸다(지역이 없거나 표에 없으면 확인할 것이 없다).
+// 처음 값이 목록에 그대로 보이면 [이 지역이 맞아요]를 보인다. 누르고 저장하면 ID 는 바꾸지 않고 사람이 확인한 지역으로 표시한다
+// (#109: 네이버 검색어의 지역 이름은 사람이 고른 지역에만 붙는데, 자동 지역이 이미 맞으면 같은 값을 다시 고를 수 없었다).
+// 확인은 분명한 누르기로만 한다(펼쳐 보기만 하고 저장하면 자동 지역 그대로). 본 ID 를 함께 보내 서버가 그 값일 때만 바꾼다.
 
 type Options = {
   countries: RegionOption[];
@@ -43,6 +43,7 @@ export function RegionField({
   const [options, setOptions] = useState<Options | null>(null);
   const [pick, setPick] = useState<RegionIds>(region);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [pending, startTransition] = useTransition();
   const idPrefix = useId();
   // 나라를 빨리 여러 번 바꾸면 늦게 온 목록은 버린다.
@@ -93,11 +94,16 @@ export function RegionField({
     setOptions(null);
     setPick(region);
     setLoadFailed(false);
+    setConfirmed(false);
   }
 
   // 처음과 같은 값이면 보내지 않는다(출처가 'user' 로 굳거나 표에 없는 시군 ID 가 지워지지 않게).
   const name = (field: keyof RegionIds) =>
     sameIds(pick, region) ? undefined : field;
+  // 다른 값을 고르면 확인은 의미가 없다(고른 값이 그대로 사람이 고른 지역으로 저장된다).
+  useEffect(() => {
+    if (!sameIds(pick, region)) setConfirmed(false);
+  }, [pick, region]);
   // 불러오는 동안에는 새 나라의 도 목록이 아직 없으므로 비운다(그때 저장하면 "지역을 다시 골라 주세요").
   const regions = pending ? [] : (options?.regions ?? []);
   const cities = regions.find((r) => r.id === pick.regionPlaceId)?.cities ?? [];
@@ -196,9 +202,30 @@ export function RegionField({
           )}
           {sameIds(pick, region) &&
             !pending &&
-            regions.some((r) => r.id === region.regionPlaceId) && (
-              <input type="hidden" name="regionConfirm" value="1" />
-            )}
+            // 시군은 따지지 않는다: 광역시의 시 ID 처럼 표에 없는 시군은 화면에 보이지 않고 네이버 검색어에도 쓰이지 않는다.
+            regions.some((r) => r.id === region.regionPlaceId) &&
+            (confirmed ? (
+              <>
+                <span className="text-sm text-sub">✓ 확인함</span>
+                <input type="hidden" name="regionConfirm" value="1" />
+                {FIELDS.map((f) => (
+                  <input
+                    key={f}
+                    type="hidden"
+                    name={`confirm.${f}`}
+                    value={region[f] ?? ""}
+                  />
+                ))}
+              </>
+            ) : (
+              <button
+                type="button"
+                className={quietButtonClass}
+                onClick={() => setConfirmed(true)}
+              >
+                이 지역이 맞아요
+              </button>
+            ))}
           <button type="button" className={quietButtonClass} onClick={collapse}>
             그대로 두기
           </button>

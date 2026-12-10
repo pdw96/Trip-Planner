@@ -72,6 +72,26 @@ function readRegionPick(formData: FormData): RegionIds | undefined {
   };
 }
 
+// [이 지역이 맞아요](#109): 사용자가 본 지역 ID. 나라·도가 표에 있고 짝이 맞을 때만(아니면 확인하지 않는다).
+// 시군은 검사하지 않는다(표에 없는 광역시의 시 ID 등은 화면·네이버 검색어에 쓰이지 않는다). 서버는 DB 가 아직 세 값 그대로일 때만
+// 출처를 'user' 로 바꾼다(updatePlace).
+function readRegionConfirm(formData: FormData): RegionIds | null {
+  if (formData.get("regionConfirm") !== "1") return null;
+  const field = (name: string) => {
+    const value = formData.get(`confirm.${name}`);
+    return typeof value === "string" && value !== "" ? value : null;
+  };
+  const ids = {
+    countryPlaceId: field("countryPlaceId"),
+    regionPlaceId: field("regionPlaceId"),
+    cityPlaceId: field("cityPlaceId"),
+  };
+  return ids.regionPlaceId !== null &&
+    isValidPick({ ...ids, cityPlaceId: null })
+    ? ids
+    : null;
+}
+
 function tripPath(tripId: string): string {
   return `/trips/${tripId}`;
 }
@@ -183,8 +203,7 @@ export async function updatePlaceAction(
     updated = await updatePlace(user.id, tripId, placeId, {
       ...parsed.value,
       region: region ?? null,
-      confirmRegion:
-        region === undefined && formData.get("regionConfirm") === "1",
+      confirmRegion: region === undefined ? readRegionConfirm(formData) : null,
     });
   } catch {
     return {

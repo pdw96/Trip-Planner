@@ -223,11 +223,18 @@ export async function updatePlace(
     category: PlaceCategory;
     memo: string | null;
     region: RegionIds | null;
-    // 지역 ID 는 그대로 두고 사람이 확인한 지역으로만 표시한다(#109). region 이 있으면 무시.
-    confirmRegion?: boolean;
+    // [이 지역이 맞아요](#109): 사용자가 본 지역 ID. DB 가 아직 이 값이면 ID 는 그대로 두고 사람이 확인한 지역으로 표시한다.
+    // region 이 있으면 무시.
+    confirmRegion?: RegionIds | null;
   },
 ): Promise<boolean> {
   if (!validIds(tripId, placeId)) return false;
+  const confirm = input.region ? null : (input.confirmRegion ?? null);
+  const stillSeen = confirm
+    ? sql`(${places.countryPlaceId} is not distinct from ${confirm.countryPlaceId}
+        and ${places.regionPlaceId} is not distinct from ${confirm.regionPlaceId}
+        and ${places.cityPlaceId} is not distinct from ${confirm.cityPlaceId})`
+    : null;
   const regionSet = input.region
     ? {
         countryPlaceId: input.region.countryPlaceId,
@@ -236,10 +243,10 @@ export async function updatePlace(
         regionSource: "user",
         regionCheckedAt: new Date(),
       }
-    : input.confirmRegion
+    : stillSeen
       ? {
-          // 도·광역시가 있는 행만(없는 지역은 확인할 것이 없다). ID 는 바꾸지 않아 표에 없는 시군 ID 도 남는다.
-          regionSource: sql<string>`case when ${places.regionPlaceId} is not null then 'user' else ${places.regionSource} end`,
+          regionSource: sql<string>`case when ${stillSeen} then 'user' else ${places.regionSource} end`,
+          regionCheckedAt: sql<Date>`case when ${stillSeen} then now() else ${places.regionCheckedAt} end`,
         }
       : {};
   const updatedPlace = db.$with("updated_place").as(
