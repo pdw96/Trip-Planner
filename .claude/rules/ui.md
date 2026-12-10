@@ -17,7 +17,7 @@ paths:
 - 색은 `src/app/globals.css` 의 CSS 변수 + `@theme inline` 하나. 다크 모드는 변수만 바꾼다. 컴포넌트에 `dark:` 클래스·`zinc-*`·`black/[.08]` 같은 값을 쓰지 않는다.
 - 공용 클래스는 `src/app/ui/styles.ts`(`buttonClass`, `fieldClass` 는 **폭 없음** — 쓰는 쪽이 `w-full` 등을 붙인다, `cardClass` 등).
 - 날짜 색은 `src/lib/day-line.ts` 의 `lineClass(dayNumber, "bg"|"text"|"border")`. Tailwind 가 찾도록 클래스 이름을 표로 적어 두었다(문자열 조립 금지). 노선 색은 `section` 의 `style={{"--line": lineVar(n)}}` 를 자식이 `bg-(--line)` 으로 읽는다. **`lineVar` 는 `:root` 의 `--line-N`** 을 가리킨다(`@theme inline` 은 `--color-*` 를 CSS 변수로 내보내지 않아 `var(--color-line-N)` 은 비어 있다). 지도 선 hex(`LINE_HEX`)가 `globals.css` 와 어긋나면 `day-line.test.mjs` 가 실패한다. 노선 색은 글자에 쓰지 않는다(주황·노랑 대비 4.5:1 미만).
-- 여행 기간 상한이 없으니 날을 펼치는 `tripDays` 를 목록에서 쓰지 않는다(`tripCountdown`·`tripDayCount`).
+- 여행 기간 상한은 365일(`TRIP_MAX_DAYS`, `src/lib/trip-input.ts`)이다. 날을 펼치는 `tripDays` 는 여전히 목록에서 쓰지 않는다(`tripCountdown`·`tripDayCount`). 긴 여행(15일 이상) 여행 화면은 `useSelectedDay().week` 로 7일 묶음만 보인다(#119).
 - 전역 `:focus-visible` 외곽선은 레이어 밖 CSS 라 Tailwind `outline-none` 이 이기지 못한다.
 
 ## 여행 화면
