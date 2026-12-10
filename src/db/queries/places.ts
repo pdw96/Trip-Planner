@@ -272,7 +272,7 @@ export async function updatePlace(
   return rows.length > 0;
 }
 
-// 이어진 일정은 place_id 가 null 이 되고(place 글자는 남음), 기준점 행은 함께 지워진다(FK).
+// 이어진 일정은 place_id 가 null 이 되고(place 글자는 남음), 기준점(숙소) 행은 남고 place_id 만 비워져 그날부터 숙소 없음이 된다(FK set null, #118).
 // 기록 여행(#103)은 장소가 사본이고 보기만(#104)은 권한이 없어 지우지 않는다(editablePlaceCondition, 0행 → false).
 export async function deletePlace(
   userId: string,

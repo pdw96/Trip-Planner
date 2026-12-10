@@ -20,6 +20,7 @@ import {
   opensNaver,
   placeUrl,
 } from "@/lib/leg-display";
+import { deletePlaceConfirmText } from "@/lib/lodging-days";
 import type { PlaceFormState } from "@/lib/place-input";
 import { deletePlaceAction, updatePlaceAction } from "../place-actions";
 import {
@@ -44,6 +45,7 @@ export function PlaceRow({
   onShowOnMap,
   naverMap,
   readOnly,
+  lodgingDays,
 }: {
   tripId: string;
   place: PanelPlace;
@@ -59,11 +61,13 @@ export function PlaceRow({
   naverMap: NaverRule;
   // 떼어 낸 기록(#103)·보기만(#104)의 장소: ⋯ 메뉴(고치기·삭제) 없이 보기만.
   readOnly: boolean;
+  // 이 장소가 숙소인 구간의 첫 일차들. 지우면 그날부터 숙소가 빈다는 것을 확인 창에 알린다(#118).
+  lodgingDays: number[];
 }) {
   const [deleting, startDelete] = useTransition();
 
   function onDelete() {
-    if (!window.confirm("이 장소를 삭제할까요?")) return;
+    if (!window.confirm(deletePlaceConfirmText(lodgingDays))) return;
     startDelete(async () => {
       await deletePlaceAction(tripId, place.id);
     });

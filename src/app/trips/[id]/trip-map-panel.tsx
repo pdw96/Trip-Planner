@@ -23,6 +23,7 @@ import {
   naverSearchUrl,
   opensNaver,
 } from "@/lib/leg-display";
+import { lodgingStartDays } from "@/lib/lodging-days";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -107,6 +108,19 @@ function PanelBody({
       setHighlightedId(null);
     },
     [],
+  );
+
+  // 삭제 확인 창이 볼 날별 숙소: 고르기 칸이 보이는 값(저장 중이거나 서버 값이 아직 오지 않은 고른 값)과 같게(#118).
+  const shownNights = useMemo(
+    () =>
+      days.map((d) => ({
+        dayNumber: d.dayNumber,
+        hasNight: d.hasNight,
+        nightBaseId: baseChoices[d.date]
+          ? baseChoices[d.date].value
+          : d.nightBaseId,
+      })),
+    [days, baseChoices],
   );
 
   const placesById = useMemo(
@@ -338,6 +352,7 @@ function PanelBody({
                 key={place.id}
                 tripId={tripId}
                 place={place}
+                lodgingDays={lodgingStartDays(shownNights, place.id)}
                 highlighted={place.id === highlightedId}
                 distance={distance}
                 editing={editingId === place.id}
@@ -589,7 +604,7 @@ function DayBasePicker({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <label htmlFor={id} className="text-sm font-medium">
-          {day.dayNumber}일차 밤 숙소
+          {day.dayNumber}일차 숙소
         </label>
         <select
           id={id}
@@ -656,7 +671,7 @@ function OverviewBasePicker({
         ))}
       </select>
       <span className="text-xs text-sub">
-        고르면 가까운 순으로 보여요. 일정 동선의 밤 숙소는 N일차 탭에서 정해요.
+        고르면 가까운 순으로 보여요. 일정 동선의 숙소는 N일차 탭에서 정해요.
       </span>
     </div>
   );

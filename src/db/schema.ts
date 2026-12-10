@@ -349,7 +349,7 @@ export const scheduleItemPeople = pgTable(
 export type ScheduleItemPerson = typeof scheduleItemPeople.$inferSelect;
 
 // --- 기준 숙소 ---
-// 여행의 날짜별 기준점(숙소 장소). 장소가 지워지면 행도 함께 지운다.
+// 여행의 날짜별 기준점(숙소 장소). 장소가 지워지면 행은 남기고 place_id 를 비운다 = 그날부터 숙소 없음(#118).
 
 export const tripBases = pgTable(
   "trip_bases",
@@ -359,7 +359,7 @@ export const tripBases = pgTable(
       .references(() => trips.id, { onDelete: "cascade" }),
     startDate: date("start_date").notNull(),
     placeId: uuid("place_id").references(() => places.id, {
-      onDelete: "cascade",
+      onDelete: "set null",
     }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
