@@ -20,7 +20,11 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
-import { type SeenRegion, summarizeHints } from "@/lib/region-confirm";
+import {
+  MAX_SEEN_REGIONS,
+  type SeenRegion,
+  summarizeHints,
+} from "@/lib/region-confirm";
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
 import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
@@ -228,6 +232,8 @@ function unconfirmedRegions(
     if (hint === null) continue;
     hints.push(hint);
     seen.push({ placeId: p.id, ...ids });
+    // 한 번에 보내는 상한(서버가 넘으면 거절). 남은 곳은 확인한 뒤 다시 보인다.
+    if (seen.length === MAX_SEEN_REGIONS) break;
   }
   return seen.length > 0 ? { summary: summarizeHints(hints), seen } : null;
 }

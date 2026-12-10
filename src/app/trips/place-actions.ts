@@ -22,13 +22,18 @@ import {
 } from "@/lib/place-input";
 import { parseSeenRegions } from "@/lib/region-confirm";
 import type { RegionIds } from "@/lib/region-ids";
-import { isValidPick, regionOptions } from "@/lib/region-lookup";
+import {
+  isValidPick,
+  placeNaverHint,
+  regionOptions,
+} from "@/lib/region-lookup";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
 import {
   PLACE_DUPLICATE,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
+  REGION_CHANGED,
   REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
@@ -270,11 +275,15 @@ export async function confirmTripRegionsAction(
   if (typeof tripId !== "string" || !isUuid(tripId)) notFound();
   const parsed = parseSeenRegions(seen);
   if (!parsed) return { error: SAVE_FAILED };
+  // 화면과 같은 조건: 네이버 검색어에 붙일 수 있는(표에 있는 한국 지역) 장소만.
+  const shown = parsed.filter((s) => placeNaverHint(s) !== null);
+  if (shown.length === 0) return { error: SAVE_FAILED };
+  let changed: number;
   try {
-    await confirmPlaceRegions(user.id, tripId, parsed);
+    changed = await confirmPlaceRegions(user.id, tripId, shown);
   } catch {
     return { error: SAVE_FAILED };
   }
   revalidatePath(tripPath(tripId));
-  return { error: null };
+  return { error: changed === 0 ? REGION_CHANGED : null };
 }

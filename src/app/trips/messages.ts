@@ -10,6 +10,9 @@ export const PLACE_LIMIT = "장소는 한 여행에 100개까지 넣을 수 있�
 
 export const REGION_INVALID = "지역을 다시 골라 주세요.";
 
+// 자동 지역 한 번에 확인(#109): 누르는 사이 지역이 바뀌어 아무것도 확인하지 못했을 때.
+export const REGION_CHANGED = "그사이 지역이 바뀌었어요. 다시 확인해 주세요.";
+
 export const PLACE_SEARCH_UNAVAILABLE =
   "지금은 장소를 검색할 수 없어요. 직접 적거나 잠시 뒤 다시 해 주세요.";
 
