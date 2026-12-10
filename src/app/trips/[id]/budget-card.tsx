@@ -27,6 +27,7 @@ import {
 import { BalanceText, BudgetBar, PrivateBadge } from "./budget-meter";
 import type { PanelBudget, PanelExtra, PanelWallet } from "./map-types";
 import { RATE_SOURCE_LABELS } from "./money-fields";
+import { useSelectedDay } from "./selected-day";
 
 // 예산 카드(#14 설계 §5.7.1, 자리는 예산 시트 #97). [전체]는 총 예산·예상 총지출·날짜별 표·여행 전체 항목·설정,
 // [N일차]는 그날 예상·실제와 일정 밖 지출. 숫자는 서버가 계산해 넘긴다. 금액은 일정 줄에 보이지 않는다.
@@ -528,6 +529,9 @@ function DayTable({
   onSelectTab: (tab: string) => void;
 }) {
   const { periods } = wallet;
+  // 긴 여행은 보이는 7일 묶음의 날만 줄로 그린다(합계·기간 밖 줄은 그대로).
+  const { inView } = useSelectedDay();
+  const shownDays = days.filter((d) => inView(d.date));
   if (days.length === 0 && !periods.outside) return null;
   return (
     <table className="w-full text-sm tabular-nums">
@@ -539,7 +543,7 @@ function DayTable({
         </tr>
       </thead>
       <tbody>
-        {days.map((d) => {
+        {shownDays.map((d) => {
           const t = periods.byDate[d.date];
           return (
             <tr key={d.date}>
