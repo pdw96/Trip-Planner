@@ -34,6 +34,8 @@ export const EMPTY_TRIP_FIELDS: TripFields = {
   notes: "",
 };
 
+export const TRIP_MAX_DAYS = 365;
+
 const NAME_MAX = 100;
 const NOTES_MAX = 2000;
 
@@ -47,6 +49,13 @@ export function isValidIsoDate(value: string): boolean {
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.toISOString().slice(0, 10) === value;
+}
+
+// 시작일을 1일째로 센 TRIP_MAX_DAYS 일째 날짜. 달력과 검증이 같은 값을 쓴다.
+export function lastAllowedEnd(startDate: string): string {
+  const [year, month, day] = startDate.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + TRIP_MAX_DAYS - 1));
+  return date.toISOString().slice(0, 10);
 }
 
 function checkName(value: string, emptyMessage: string): string | undefined {
@@ -76,6 +85,8 @@ export function parseTripInput(raw: TripFields): TripInputResult {
   if (endError) errors.endDate = endError;
   if (!startError && !endError && endDate < startDate) {
     errors.endDate = "끝 날짜는 시작 날짜와 같거나 그 뒤여야 해요.";
+  } else if (!startError && !endError && endDate > lastAllowedEnd(startDate)) {
+    errors.endDate = `여행 기간은 최대 ${TRIP_MAX_DAYS}일이에요.`;
   }
   if (length(notes) > NOTES_MAX) {
     errors.notes = `${NOTES_MAX}자 이하로 입력해 주세요.`;

@@ -17,6 +17,7 @@ import {
   type Selection,
   weekdayName,
 } from "@/lib/calendar";
+import { lastAllowedEnd } from "@/lib/trip-input";
 
 // 숙소 예약 앱처럼 달력 하나에서 시작일과 끝일을 차례로 고른다.
 // 고른 값은 숨은 입력(startDate, endDate)으로 양식에 실리고, 검증은 여전히 서버가 한다.
@@ -234,6 +235,11 @@ type MonthListProps = {
 
 function MonthList({ draft, today, range, holidays, onPick }: MonthListProps) {
   const months = useMemo(() => monthsInRange(range), [range]);
+  // 시작일만 골랐을 때는 365일째 뒤 날짜를 끝으로 못 고른다. 시작보다 앞(새 시작)은 그대로 누를 수 있다.
+  const limit =
+    draft.start !== null && draft.end === null
+      ? lastAllowedEnd(draft.start)
+      : null;
   return (
     <>
       {months.map((ym) => {
@@ -252,6 +258,7 @@ function MonthList({ draft, today, range, holidays, onPick }: MonthListProps) {
                     draft={draft}
                     today={today}
                     holiday={holidays.has(cell.date)}
+                    disabled={limit !== null && cell.date > limit}
                     onPick={onPick}
                   />
                 ) : (
@@ -274,6 +281,7 @@ function DayButton({
   draft,
   today,
   holiday,
+  disabled,
   onPick,
 }: {
   date: string;
@@ -282,6 +290,7 @@ function DayButton({
   draft: Selection;
   today: string;
   holiday: boolean;
+  disabled: boolean;
   onPick: (date: string) => void;
 }) {
   const { start, end } = draft;
@@ -312,9 +321,10 @@ function DayButton({
         onClick={() => onPick(date)}
         aria-label={label}
         aria-pressed={selected}
+        disabled={disabled}
         className={`flex h-14 w-12 flex-col items-center justify-center rounded-[10px] ${
           selected ? "bg-foreground text-on-ink" : red ? "text-danger" : ""
-        } ${date === today ? "font-bold underline underline-offset-4" : ""}`}
+        } ${date === today ? "font-bold underline underline-offset-4" : ""} ${disabled ? "opacity-30" : ""}`}
       >
         <span>{day}</span>
         {role && <span className="text-[10px] leading-3">{role}</span>}

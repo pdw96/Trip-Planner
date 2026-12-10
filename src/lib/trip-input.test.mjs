@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   EMPTY_TRIP_FIELDS,
   isValidIsoDate,
+  lastAllowedEnd,
   parseTripInput,
 } from "./trip-input.ts";
 
@@ -118,4 +119,31 @@ test("destination and country code are no longer part of the input", () => {
   assert.equal("countryCode" in result.value, false);
   assert.equal("destination" in EMPTY_TRIP_FIELDS, false);
   assert.equal("countryCode" in EMPTY_TRIP_FIELDS, false);
+});
+
+test("lastAllowedEnd is the 365th day", () => {
+  assert.equal(lastAllowedEnd("2027-01-01"), "2027-12-31");
+  assert.equal(lastAllowedEnd("2028-01-01"), "2028-12-30"); // 윤년
+  assert.equal(lastAllowedEnd("2026-12-31"), "2027-12-30");
+});
+
+test("parseTripInput accepts 365 days", () => {
+  const r = parseTripInput({
+    title: "길게",
+    startDate: "2027-01-01",
+    endDate: "2027-12-31",
+    notes: "",
+  });
+  assert.equal(r.ok, true);
+});
+
+test("parseTripInput rejects 366 days", () => {
+  const r = parseTripInput({
+    title: "길게",
+    startDate: "2028-01-01",
+    endDate: "2028-12-31",
+    notes: "",
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.errors.endDate, "여행 기간은 최대 365일이에요.");
 });
