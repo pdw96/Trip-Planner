@@ -33,6 +33,7 @@ import {
   ScheduleEditorProvider,
 } from "./schedule-editor";
 import { ShownWhen } from "./selected-day";
+import { WeekFooter } from "./week-footer";
 
 // 날마다 노선 색을 CSS 변수로 물려준다(레일·역·일정 추가 동그라미가 bg-(--line) 으로 읽는다, #53 설계 §5.6).
 function lineStyle(dayNumber: number | null): React.CSSProperties {
@@ -246,6 +247,7 @@ export async function ScheduleSection({
             </section>
           </ShownWhen>
         ))}
+        <WeekFooter />
         {outside.length > 0 && (
           <ShownWhen value="all">
             <section
