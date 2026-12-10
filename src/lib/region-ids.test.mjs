@@ -7,6 +7,7 @@ import {
   needsRegionCheck,
   pickRegionIds,
   REGION_RETRY_MS,
+  regionPickFrom,
   withNearbyRegion,
 } from "./region-ids.ts";
 
@@ -222,4 +223,22 @@ test("needsRegionCheck asks again, once, for country-only rows checked before th
     ),
     false,
   );
+});
+
+const from = (o) => regionPickFrom((name) => (name in o ? o[name] : null));
+test("regionPickFrom: regionPlaceId 가 없으면 보내지 않은 것", () => {
+  assert.equal(from({ countryPlaceId: "C" }), undefined);
+});
+test("regionPickFrom: 빈 칸은 null", () => {
+  assert.deepEqual(
+    from({ countryPlaceId: "C", regionPlaceId: "R", cityPlaceId: "" }),
+    { countryPlaceId: "C", regionPlaceId: "R", cityPlaceId: null },
+  );
+});
+test("regionPickFrom: 도가 빈 문자열이어도 보낸 것으로 본다(검사는 지역 표가)", () => {
+  assert.deepEqual(from({ countryPlaceId: "C", regionPlaceId: "" }), {
+    countryPlaceId: "C",
+    regionPlaceId: null,
+    cityPlaceId: null,
+  });
 });

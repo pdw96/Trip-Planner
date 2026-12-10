@@ -1,28 +1,26 @@
 import "server-only";
-import type { FetchedRegion, RegionIds } from "./region-ids";
-import { isValidPick, placeNaverHint } from "./region-lookup";
+import {
+  type FetchedRegion,
+  type RegionIds,
+  regionPickFrom,
+} from "./region-ids";
+import { isValidPick } from "./region-lookup";
 
-// 양식의 지역 칸(region-field.tsx)이 보낸 지역(#133). 칸이 값을 보낼 때만 regionPlaceId 가 온다(아니면 undefined).
-// 빈 칸은 null. 표에 있는지·위 지역이 맞는지는 isValidPick 이 본다.
+// 양식의 지역 칸이 보낸 지역(#133). 보내지 않았으면 undefined.
 export function readRegionPick(formData: FormData): RegionIds | undefined {
-  if (!formData.has("regionPlaceId")) return undefined;
-  const field = (name: string) => {
-    const value = formData.get(name);
-    return typeof value === "string" && value !== "" ? value : null;
-  };
-  return {
-    countryPlaceId: field("countryPlaceId"),
-    regionPlaceId: field("regionPlaceId"),
-    cityPlaceId: field("cityPlaceId"),
-  };
+  return regionPickFrom((name) => formData.get(name));
 }
 
-// 새 장소를 넣는 양식이 보낸 지역(#247). 사람이 지역을 보고 넣었으므로 출처 'user' 로 저장한다.
-// 네이버 검색어에 붙일 수 있는(표에 있는 한국 지역) 값일 때만 쓰고, 아니면 null — 지금처럼 Google 에 묻는다.
-export function newPlaceRegionPick(formData: FormData): FetchedRegion | null {
+// 새 장소를 넣는 양식이 보낸 지역(#247). 보낸 지역은 사람이 보고 넣은 것이라 출처 'user' 로 저장한다.
+// 보내지 않았으면 region=null(지금처럼 Google 에 묻는다). 표에 맞지 않으면 ok=false — 고친 지역을 말없이 버리지 않고
+// "지역을 다시 골라 주세요" 로 돌려준다(장소 고치기와 같다).
+export type NewPlaceRegionPick =
+  | { ok: true; region: FetchedRegion | null }
+  | { ok: false };
+
+export function newPlaceRegionPick(formData: FormData): NewPlaceRegionPick {
   const pick = readRegionPick(formData);
-  if (!pick || !isValidPick(pick) || placeNaverHint(pick) === null) {
-    return null;
-  }
-  return { ids: pick, checked: true, byUser: true };
+  if (pick === undefined) return { ok: true, region: null };
+  if (!isValidPick(pick)) return { ok: false };
+  return { ok: true, region: { ids: pick, checked: true, byUser: true } };
 }

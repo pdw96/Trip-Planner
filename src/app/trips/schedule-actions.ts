@@ -71,6 +71,7 @@ import {
   PEOPLE_SAVE_FAILED,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
+  REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
 
@@ -621,6 +622,8 @@ export async function createScheduleItemAction(
   if (!user) redirect("/");
 
   const values = readScheduleFields(formData, date);
+  // 새 장소의 지역(#247). 다른 칸과 함께 쿼리 전에 읽고 검사한다.
+  const regionPick = newPlaceRegionPick(formData);
   const trip = await getTrip(user.id, tripId);
   if (!trip) notFound();
   const parsed = parseScheduleInput(values, trip);
@@ -637,10 +640,11 @@ export async function createScheduleItemAction(
     },
   );
   const people = bone ? readPeople(formData) : undefined;
-  if (!parsed.ok || !money.ok || people === null) {
+  if (!parsed.ok || !money.ok || people === null || !regionPick.ok) {
     return {
       values,
       errors: {
+        ...(regionPick.ok ? {} : { place: REGION_INVALID }),
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
       },
@@ -686,7 +690,7 @@ export async function createScheduleItemAction(
       );
       return created.id !== null;
     },
-    newPlaceRegionPick(formData),
+    regionPick.region,
   );
   if (outcome.kind === "error") {
     return {
@@ -831,6 +835,8 @@ export async function updateScheduleItemAction(
     ...readScheduleFields(formData, null),
     who: "",
   };
+  // 새 장소의 지역(#247). 다른 칸과 함께 쿼리 전에 읽고 검사한다.
+  const regionPick = newPlaceRegionPick(formData);
   const [trip, item, budgetRows] = await Promise.all([
     getTrip(user.id, tripId),
     getScheduleItem(user.id, tripId, itemId),
@@ -866,10 +872,11 @@ export async function updateScheduleItemAction(
     },
   );
   const people = bone ? readPeople(formData) : undefined;
-  if (!parsed.ok || !money.ok || people === null) {
+  if (!parsed.ok || !money.ok || people === null || !regionPick.ok) {
     return {
       values,
       errors: {
+        ...(regionPick.ok ? {} : { place: REGION_INVALID }),
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
       },
@@ -908,7 +915,7 @@ export async function updateScheduleItemAction(
         coords,
         region,
       ),
-    newPlaceRegionPick(formData),
+    regionPick.region,
   );
   if (outcome.kind === "error") {
     return {

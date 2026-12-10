@@ -15,27 +15,42 @@ type Preview =
   | { state: "none" }
   | { state: "ready"; region: RegionIds; label: string };
 
+type Loaded = Exclude<Preview, { state: "loading" }>;
+
+// 같은 화면에서 같은 장소를 다시 그릴 때(일정 양식의 "누구"를 바꿨다 돌아옴, 검증 오류로 돌아옴) Google 을 다시 부르지 않는다.
+// 실패(null)는 담지 않아 다음에 다시 묻는다.
+const cache = new Map<string, Loaded>();
+
 export function NewPlaceRegion({
   tripId,
   googlePlaceId,
+  error,
 }: {
   tripId: string;
   googlePlaceId: string;
+  error?: string;
 }) {
-  const [preview, setPreview] = useState<Preview>({ state: "loading" });
+  const cacheKey = `${tripId}|${googlePlaceId}`;
+  const [preview, setPreview] = useState<Preview>(
+    () => cache.get(cacheKey) ?? { state: "loading" },
+  );
 
   useEffect(() => {
+    if (cache.has(cacheKey)) return;
     let alive = true;
     previewPlaceRegionAction(tripId, googlePlaceId)
       .catch(() => null)
       .then((result) => {
+        if (result) {
+          cache.set(cacheKey, { state: "ready", ...result });
+        }
         if (!alive) return;
         setPreview(result ? { state: "ready", ...result } : { state: "none" });
       });
     return () => {
       alive = false;
     };
-  }, [tripId, googlePlaceId]);
+  }, [cacheKey, tripId, googlePlaceId]);
 
   if (preview.state === "none") return null;
   if (preview.state === "loading") {
@@ -50,7 +65,7 @@ export function NewPlaceRegion({
       <RegionField
         label={preview.label}
         region={preview.region}
-        error={undefined}
+        error={error}
         alwaysSend
       />
       <p className="text-[12px] text-sub">

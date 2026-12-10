@@ -7,6 +7,7 @@ import {
   countPlaces,
   createPlace,
   deletePlace,
+  findPlaceIdByGoogleId,
   MAX_PLACES_PER_TRIP,
   updatePlace,
 } from "@/db/queries/places";
@@ -81,10 +82,15 @@ export async function createPlaceAction(
 
   const values = readPlaceFields(formData);
   const parsed = parsePlaceInput(values);
-  if (!parsed.ok) {
+  // 넣기 전에 보인 지역(#247). 다른 칸과 함께 쿼리 전에 검사한다.
+  const regionPick = newPlaceRegionPick(formData);
+  if (!parsed.ok || !regionPick.ok) {
     return {
       values,
-      errors: parsed.errors,
+      errors: {
+        ...(parsed.ok ? {} : parsed.errors),
+        ...(regionPick.ok ? {} : { region: REGION_INVALID }),
+      },
       formError: null,
       savedAt: prev.savedAt,
     };
@@ -121,7 +127,7 @@ export async function createPlaceAction(
   // 지역 Place ID(#133). 양식이 보여 준 지역을 사람이 보고 넣었으면 그것을(#247), 아니면 Google 에 묻는다.
   // 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
   const point = { lat: coords.lat, lng: coords.lng };
-  const region = newPlaceRegionPick(formData) ?? (await fetchRegionIds(point));
+  const region = regionPick.region ?? (await fetchRegionIds(point));
 
   let created: Awaited<ReturnType<typeof createPlace>>;
   try {
@@ -214,6 +220,10 @@ export async function previewPlaceRegionAction(
   try {
     const trip = await getTrip(user.id, tripId);
     if (!trip?.canEdit) return null;
+    // 이미 있는 장소는 넣지 않고 그 장소로 이으므로 지역 칸이 필요 없다(Google 도 부르지 않는다).
+    if (await findPlaceIdByGoogleId(user.id, trip.id, googlePlaceId)) {
+      return null;
+    }
     if ((await countPlaces(user.id, trip.id)) >= MAX_PLACES_PER_TRIP) {
       return null;
     }
@@ -223,8 +233,14 @@ export async function previewPlaceRegionAction(
   const coords = await fetchPlaceCoords(googlePlaceId);
   if (!coords.ok) return null;
   const region = await fetchRegionIds({ lat: coords.lat, lng: coords.lng });
-  if (!region.checked || placeNaverHint(region.ids) === null) return null;
-  return { region: region.ids, label: placeRegionLabel(region.ids).label };
+  if (!region.checked) return null;
+  // 넣기가 그대로 받아들일 값만 보낸다(isValidPick). 광역시의 자치구처럼 표에 없는 시군 ID 는 빼고 도까지만 —
+  // 화면 이름과 네이버 검색어도 원래 도까지라 달라지는 것이 없다. 그래도 맞지 않으면 칸 없이 지금처럼.
+  const ids = isValidPick(region.ids)
+    ? region.ids
+    : { ...region.ids, cityPlaceId: null };
+  if (!isValidPick(ids) || placeNaverHint(ids) === null) return null;
+  return { region: ids, label: placeRegionLabel(ids).label };
 }
 
 // 장소 고치기의 지역 고르기 목록(#133). 표 전체를 브라우저로 보내지 않고 고른 나라의 도·시군만 돌려준다.

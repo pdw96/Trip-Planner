@@ -142,7 +142,11 @@ function PlaceDraftForm({
         values={state.values}
         errors={state.errors}
       />
-      <NewPlaceRegion tripId={tripId} googlePlaceId={picked.googlePlaceId} />
+      <NewPlaceRegion
+        tripId={tripId}
+        googlePlaceId={picked.googlePlaceId}
+        error={state.errors.region}
+      />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "넣는 중…" : "넣기"}
