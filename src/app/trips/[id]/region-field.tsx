@@ -14,18 +14,26 @@ import type { RegionOption } from "@/lib/regions";
 import { loadRegionOptionsAction } from "../place-actions";
 
 // 장소 고치기 양식의 "지역" 칸(#133). 처음에는 지금 지역 이름과 [바꾸기]만 보이고, 펼치면 나라 → 도 → (한국 도이면) 시군을 고른다.
-// 지역을 보내는 것은 펼쳐서 처음과 다른 값을 골랐을 때뿐이다(이름 있는 입력칸이 그때만 생긴다).
-// 그 밖에는 서버가 지역을 그대로 둔다. [그대로 두기]로 다시 접는다. 목록은 서버가 고른 나라 것만 준다.
+// 펼친 채 저장하면 보이는 값을 그대로 보낸다 — 처음과 같은 값이어도 사람이 확인한 지역(region_source='user')이 된다(#109:
+// 네이버 검색어의 지역 이름은 사람이 고른 지역에만 붙는다. 자동 지역이 이미 '부산'이면 같은 값을 다시 고를 수 없었다).
+// 접힌 동안은 입력칸이 없어 서버가 지역을 그대로 둔다. [그대로 두기]로 다시 접는다. 목록은 서버가 고른 나라 것만 준다.
 
 type Options = {
   countries: RegionOption[];
   regions: (RegionOption & { cities: RegionOption[] })[];
 };
 
-const FIELDS = ["countryPlaceId", "regionPlaceId", "cityPlaceId"] as const;
-
-function sameIds(a: RegionIds, b: RegionIds): boolean {
-  return FIELDS.every((k) => a[k] === b[k]);
+// 목록에 없는 도·시군(표에 없는 ID 등)은 고르기 칸에 보이지 않으므로 비운다. 보이는 값과 보내는 값이 같아야 한다.
+function visiblePick(pick: RegionIds, options: Options): RegionIds {
+  const region = options.regions.find((r) => r.id === pick.regionPlaceId);
+  const city = region?.cities.find((c) => c.id === pick.cityPlaceId);
+  return {
+    countryPlaceId: options.countries.some((c) => c.id === pick.countryPlaceId)
+      ? pick.countryPlaceId
+      : null,
+    regionPlaceId: region ? region.id : null,
+    cityPlaceId: city ? city.id : null,
+  };
 }
 
 export function RegionField({
@@ -82,6 +90,7 @@ export function RegionField({
       }
       setLoadFailed(false);
       setOptions(result);
+      setPick((p) => visiblePick(p, result));
     });
   }
 
@@ -92,9 +101,6 @@ export function RegionField({
     setLoadFailed(false);
   }
 
-  // 처음과 같은 값이면 보내지 않는다(출처가 'user' 로 굳거나 표에 없는 시군 ID 가 지워지지 않게).
-  const name = (field: keyof RegionIds) =>
-    sameIds(pick, region) ? undefined : field;
   // 불러오는 동안에는 새 나라의 도 목록이 아직 없으므로 비운다(그때 저장하면 "지역을 다시 골라 주세요").
   const regions = pending ? [] : (options?.regions ?? []);
   const cities = regions.find((r) => r.id === pick.regionPlaceId)?.cities ?? [];
@@ -124,7 +130,7 @@ export function RegionField({
           <select
             aria-label="나라"
             data-field="countryPlaceId"
-            name={name("countryPlaceId")}
+            name="countryPlaceId"
             value={pick.countryPlaceId ?? ""}
             className={`min-w-0 flex-1 ${fieldClass}`}
             onChange={(e) => {
@@ -148,7 +154,7 @@ export function RegionField({
             <select
               aria-label="도·지역"
               data-field="regionPlaceId"
-              name={name("regionPlaceId")}
+              name="regionPlaceId"
               value={pick.regionPlaceId ?? ""}
               className={`min-w-0 flex-1 ${fieldClass}`}
               onChange={(e) =>
@@ -168,15 +174,13 @@ export function RegionField({
             </select>
           ) : (
             // 도가 없는 나라(싱가포르 등): 나라만 보낸다(서버가 "도 없음"을 받아들인다).
-            name("regionPlaceId") && (
-              <input type="hidden" name="regionPlaceId" value="" />
-            )
+            <input type="hidden" name="regionPlaceId" value="" />
           )}
           {cities.length > 0 && (
             <select
               aria-label="시·군"
               data-field="cityPlaceId"
-              name={name("cityPlaceId")}
+              name="cityPlaceId"
               value={pick.cityPlaceId ?? ""}
               className={`min-w-0 flex-1 ${fieldClass}`}
               onChange={(e) =>
