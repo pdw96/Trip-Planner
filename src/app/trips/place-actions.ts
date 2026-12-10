@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import {
+  confirmPlaceRegions,
   countPlaces,
   createPlace,
   deletePlace,
@@ -19,6 +20,7 @@ import {
   parsePlaceEdit,
   parsePlaceInput,
 } from "@/lib/place-input";
+import { parseSeenRegions } from "@/lib/region-confirm";
 import type { RegionIds } from "@/lib/region-ids";
 import { isValidPick, regionOptions } from "@/lib/region-lookup";
 import { getCurrentUser } from "@/lib/session";
@@ -70,26 +72,6 @@ function readRegionPick(formData: FormData): RegionIds | undefined {
     regionPlaceId: field("regionPlaceId"),
     cityPlaceId: field("cityPlaceId"),
   };
-}
-
-// [이 지역이 맞아요](#109): 사용자가 본 지역 ID. 나라·도가 표에 있고 짝이 맞을 때만(아니면 확인하지 않는다).
-// 시군은 검사하지 않는다(표에 없는 광역시의 시 ID 등은 화면·네이버 검색어에 쓰이지 않는다). 서버는 DB 가 아직 세 값 그대로일 때만
-// 출처를 'user' 로 바꾼다(updatePlace).
-function readRegionConfirm(formData: FormData): RegionIds | null {
-  if (formData.get("regionConfirm") !== "1") return null;
-  const field = (name: string) => {
-    const value = formData.get(`confirm.${name}`);
-    return typeof value === "string" && value !== "" ? value : null;
-  };
-  const ids = {
-    countryPlaceId: field("countryPlaceId"),
-    regionPlaceId: field("regionPlaceId"),
-    cityPlaceId: field("cityPlaceId"),
-  };
-  return ids.regionPlaceId !== null &&
-    isValidPick({ ...ids, cityPlaceId: null })
-    ? ids
-    : null;
 }
 
 function tripPath(tripId: string): string {
@@ -203,7 +185,6 @@ export async function updatePlaceAction(
     updated = await updatePlace(user.id, tripId, placeId, {
       ...parsed.value,
       region: region ?? null,
-      confirmRegion: region === undefined ? readRegionConfirm(formData) : null,
     });
   } catch {
     return {
@@ -276,4 +257,24 @@ export async function setTripBaseAction(
 
   revalidatePath(tripPath(tripId));
   return { ok: true };
+}
+
+// 자동으로 정해진 지역을 한 번에 확인(#109, 사용자 결정 2026-12-10). seen 은 화면이 보여 준 장소별 지역이다.
+// 쿼리가 DB 값과 그대로 맞는 행만 바꾸므로, 클라이언트가 값을 바꿔 보내도 지역 ID 는 바뀌지 않는다.
+export async function confirmTripRegionsAction(
+  tripId: string,
+  seen: unknown,
+): Promise<{ error: string | null }> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  if (typeof tripId !== "string" || !isUuid(tripId)) notFound();
+  const parsed = parseSeenRegions(seen);
+  if (!parsed) return { error: SAVE_FAILED };
+  try {
+    await confirmPlaceRegions(user.id, tripId, parsed);
+  } catch {
+    return { error: SAVE_FAILED };
+  }
+  revalidatePath(tripPath(tripId));
+  return { error: null };
 }
