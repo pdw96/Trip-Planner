@@ -31,7 +31,8 @@ function codePoint(original: string, n: number): string {
 export function plainText(html: string): string {
   return (
     html
-      .replace(/<[^>]*>/g, "")
+      // 네이버가 넣는 강조 태그(<b>)만 지운다. 결과는 HTML 이 아니라 글자로만 쓴다(React 가 이스케이프, 링크는 encodeURIComponent).
+      .replace(/<\/?b>/gi, "")
       // 한 번에 푼다(차례로 풀면 "&amp;lt;" 가 "<" 까지 두 번 풀린다).
       .replace(
         /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
