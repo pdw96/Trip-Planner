@@ -110,6 +110,7 @@ async function TripDetail({
           startDate={trip.startDate}
           endDate={trip.endDate}
           initial={todayInTrip ? today : "all"}
+          today={today}
         >
           <TripDayBar
             title={trip.title}
