@@ -265,6 +265,7 @@ test("naverRule: 두 목록은 나라를 아는 장소만, 값은 평범한 데�
     otherPlaceIds: ["b"],
     fallback: true,
     hints: {},
+    directionsTripId: null,
   });
   assert.deepEqual(JSON.parse(JSON.stringify(rule)), rule);
 });

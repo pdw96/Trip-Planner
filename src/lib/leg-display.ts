@@ -198,11 +198,13 @@ export function placeUrl(p: PlaceRef): string {
 
 // 장소마다 네이버 지도를 쓸지 정한다(#134). 나라를 아는 장소는 자기 나라로, 모르는 장소는 주 나라가 KR 일 때만 네이버다.
 // hints: 장소 id → 네이버 검색어 앞에 붙일 지역 이름(#109). 사람이 고른 한국 지역만 있다.
+// directionsTripId: 네이버 길찾기 바로 열기(#109)를 켤 때 그 여행 id(처리방침 판·키가 있을 때만). 아니면 null.
 export type NaverRule = {
   krPlaceIds: readonly string[];
   otherPlaceIds: readonly string[];
   fallback: boolean;
   hints: Readonly<Record<string, string>>;
+  directionsTripId: string | null;
 };
 
 export function naverRule(
@@ -212,6 +214,7 @@ export function naverRule(
     naverHint?: string | null;
   }[],
   mainCountryCode: string | null,
+  directionsTripId: string | null = null,
 ): NaverRule {
   const krPlaceIds: string[] = [];
   const otherPlaceIds: string[] = [];
@@ -227,6 +230,7 @@ export function naverRule(
     otherPlaceIds,
     fallback: mainCountryCode === "KR",
     hints,
+    directionsTripId,
   };
 }
 

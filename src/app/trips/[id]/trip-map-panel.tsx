@@ -20,7 +20,6 @@ import {
   directionsUrl,
   legText,
   type NaverRule,
-  naverPlaceUrl,
   opensNaver,
 } from "@/lib/leg-display";
 import { lodgingStartDays } from "@/lib/lodging-days";
@@ -323,6 +322,7 @@ function PanelBody({
                 dayNumber={day.dayNumber}
                 rows={legRows(day, dayPlacesById, routeResult, naverMap)}
                 notices={routeResult?.ok ? routeResult.notices : []}
+                naverMap={naverMap}
               />
             )}
           </div>
@@ -567,8 +567,8 @@ function legRows(
       text,
       distanceText: leg.distanceText,
       directionsUrl: directionsUrl(from, to),
-      naverUrl: opensNaver(naverMap, to.id)
-        ? naverPlaceUrl(naverMap, to.id, to.label)
+      naver: opensNaver(naverMap, to.id)
+        ? { placeId: to.id, label: to.label }
         : null,
     });
   });

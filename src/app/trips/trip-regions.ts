@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { type CountedPlaceRow, listCountedPlaces } from "@/db/queries/places";
 import { type NaverRule, naverRule } from "@/lib/leg-display";
+import { naverLocalSearchActive } from "@/lib/privacy-versions";
 import {
   placeNaverHint,
   placeRegionLabel,
@@ -76,5 +77,15 @@ export async function loadNaverRule(
       };
     }),
     mainCountryCode,
+    naverDirectionsEnabled() ? tripId : null,
+  );
+}
+
+// 네이버 길찾기 바로 열기(#109): 처리방침 표지 판이 시행 중이고 키가 있을 때만. 아니면 화면은 이름 검색 링크.
+function naverDirectionsEnabled(): boolean {
+  return (
+    naverLocalSearchActive(new Date()) &&
+    Boolean(process.env.NAVER_SEARCH_CLIENT_ID) &&
+    Boolean(process.env.NAVER_SEARCH_CLIENT_SECRET)
   );
 }
