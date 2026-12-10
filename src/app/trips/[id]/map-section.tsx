@@ -21,7 +21,7 @@ import {
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
-import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
+import { placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { loadNaverRule } from "../trip-regions";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
@@ -214,7 +214,6 @@ function bonePanelPlaces(stops: RoutePlace[], dayNumber: number): PanelPlace[] {
       scheduleDays: [dayNumber],
       regionLabel: "",
       region: EMPTY_REGION_IDS,
-      naverHint: null,
     }));
 }
 
@@ -303,20 +302,13 @@ async function refreshStaleBoneCoords(
 
 const BONE_COORDS_CONCURRENCY = 10;
 
-function placeRegion(
-  p: Place,
-): Pick<PanelPlace, "regionLabel" | "region" | "naverHint"> {
+function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
   const region = {
     countryPlaceId: p.countryPlaceId,
     regionPlaceId: p.regionPlaceId,
     cityPlaceId: p.cityPlaceId,
   };
-  return {
-    regionLabel: placeRegionLabel(region).label,
-    region,
-    // 사람이 고른 지역만 붙인다(#109): 자동으로 받은 지역은 Google Geocoding 결과로 정해져 Google 이 아닌 지도와 함께 쓰지 못한다(서비스별 약관 6.2).
-    naverHint: p.regionSource === "user" ? placeNaverHint(region) : null,
-  };
+  return { regionLabel: placeRegionLabel(region).label, region };
 }
 
 // 지역 Place ID(#133)가 없는 장소만 Google 에 물어 채운다(지금 장소와, 넣을 때 받지 못한 장소). after() 에서 부른다.

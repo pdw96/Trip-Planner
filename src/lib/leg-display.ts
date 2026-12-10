@@ -197,24 +197,37 @@ export function placeUrl(p: PlaceRef): string {
 }
 
 // 장소마다 네이버 지도를 쓸지 정한다(#134). 나라를 아는 장소는 자기 나라로, 모르는 장소는 주 나라가 KR 일 때만 네이버다.
+// hints: 장소 id → 네이버 검색어 앞에 붙일 지역 이름(#109). 사람이 고른 한국 지역만 있다.
 export type NaverRule = {
   krPlaceIds: readonly string[];
   otherPlaceIds: readonly string[];
   fallback: boolean;
+  hints: Readonly<Record<string, string>>;
 };
 
 export function naverRule(
-  places: readonly { id: string; countryCode: string | null }[],
+  places: readonly {
+    id: string;
+    countryCode: string | null;
+    naverHint?: string | null;
+  }[],
   mainCountryCode: string | null,
 ): NaverRule {
   const krPlaceIds: string[] = [];
   const otherPlaceIds: string[] = [];
+  const hints: Record<string, string> = {};
   for (const p of places) {
+    if (p.naverHint) hints[p.id] = p.naverHint;
     if (p.countryCode === null) continue;
     if (p.countryCode === "KR") krPlaceIds.push(p.id);
     else otherPlaceIds.push(p.id);
   }
-  return { krPlaceIds, otherPlaceIds, fallback: mainCountryCode === "KR" };
+  return {
+    krPlaceIds,
+    otherPlaceIds,
+    fallback: mainCountryCode === "KR",
+    hints,
+  };
 }
 
 export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
@@ -225,14 +238,14 @@ export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
 }
 
 // 네이버 지도 이름 검색. 이름표와 사람이 고른 지역의 이름(#109, 우리 표)만 넘긴다: Google 좌표·장소 id 는 Google 이 아닌 지도와 함께 쓰지 못한다(Google 약관).
-// 네이버는 휴대폰 현재 위치 근처부터 찾으므로 지역 이름을 앞에 붙인다("부산 청춘회집"). 이름표에 지역의 마지막 낱말이 이미 있으면("부산역") 붙이지 않는다.
+// 네이버는 휴대폰 현재 위치 근처부터 찾으므로 지역 이름을 앞에 붙인다("부산 청춘회집"). 이름표가 이미 지역 이름으로 시작하면("부산 청춘회집") 붙이지 않는다.
+// 이름표 속 낱말과 비교하지 않는다: "대구뽈찜"·"고성 막국수"(강원/경남)처럼 지역이 빠지면 안 되는 이름이 있다.
 export function naverSearchQuery(
   label: string,
   regionHint: string | null,
 ): string {
   if (regionHint === null) return label;
-  const last = regionHint.split(" ").at(-1);
-  if (last && label.includes(last)) return label;
+  if (label === regionHint || label.startsWith(`${regionHint} `)) return label;
   return `${regionHint} ${label}`;
 }
 
@@ -241,4 +254,16 @@ export function naverSearchUrl(
   regionHint: string | null = null,
 ): string {
   return `https://map.naver.com/p/search/${encodeURIComponent(naverSearchQuery(label, regionHint))}`;
+}
+
+// 목록의 장소(placeId)면 규칙의 지역 이름을 붙인다. 잔뼈 장소·글자만 적은 장소는 placeId 가 null 이라 이름표만.
+export function naverPlaceUrl(
+  rule: NaverRule,
+  placeId: string | null,
+  label: string,
+): string {
+  return naverSearchUrl(
+    label,
+    placeId !== null ? (rule.hints[placeId] ?? null) : null,
+  );
 }

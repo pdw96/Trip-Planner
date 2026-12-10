@@ -125,13 +125,15 @@ export function naverRegionHint(
   ids: RegionIds,
 ): string | null {
   const region = entryOf(index, ids.regionPlaceId, ["region", "metro"]);
-  if (!region || region.countryCode !== "KR") return null;
+  if (region?.countryCode !== "KR") return null;
   const name =
     region.kind === "region"
       ? (SHORT_PROVINCE[region.name] ?? region.name)
       : region.name;
   const city = entryOf(index, ids.cityPlaceId, ["city"]);
-  return city && city.parentId === region.id ? `${name} ${city.name}` : name;
+  if (!city || city.parentId !== region.id) return name;
+  // 제주특별자치도 · 제주 → "제주"(같은 낱말을 두 번 붙이지 않는다).
+  return city.name === name ? name : `${name} ${city.name}`;
 }
 
 // --- 여행 한 줄(#134, 설계 §5·§6.1) ---

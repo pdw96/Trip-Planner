@@ -2,7 +2,11 @@ import "server-only";
 import { cache } from "react";
 import { type CountedPlaceRow, listCountedPlaces } from "@/db/queries/places";
 import { type NaverRule, naverRule } from "@/lib/leg-display";
-import { placeRegionLabel, tripRegions } from "@/lib/region-lookup";
+import {
+  placeNaverHint,
+  placeRegionLabel,
+  tripRegions,
+} from "@/lib/region-lookup";
 import type { TripRegionSummary, TripStop } from "@/lib/regions";
 
 // 여행 한 줄(#134)을 만드는 서버 쪽 묶음. 표는 브라우저로 보내지 않고 글자만 보낸다.
@@ -44,6 +48,8 @@ export function summariesByTrip(
 }
 
 // 장소마다 네이버 지도를 쓸지 정하는 규칙(#134). 지도 칸·일정 칸이 각자 읽은 장소 행으로 만든다.
+// 네이버 검색어의 지역 이름(#109)은 사람이 고른 지역(region_source='user')만 붙인다: 자동으로 받은 지역은
+// Google Geocoding 결과로 정해져 Google 이 아닌 지도와 함께 쓰지 못한다(서비스별 약관 6.2).
 export async function loadNaverRule(
   userId: string,
   tripId: string,
@@ -52,18 +58,23 @@ export async function loadNaverRule(
     countryPlaceId: string | null;
     regionPlaceId: string | null;
     cityPlaceId: string | null;
+    regionSource: string | null;
   }[],
 ): Promise<NaverRule> {
   const { mainCountryCode } = await loadTripRegions(userId, tripId);
   return naverRule(
-    places.map((p) => ({
-      id: p.id,
-      countryCode: placeRegionLabel({
+    places.map((p) => {
+      const ids = {
         countryPlaceId: p.countryPlaceId,
         regionPlaceId: p.regionPlaceId,
         cityPlaceId: p.cityPlaceId,
-      }).countryCode,
-    })),
+      };
+      return {
+        id: p.id,
+        countryCode: placeRegionLabel(ids).countryCode,
+        naverHint: p.regionSource === "user" ? placeNaverHint(ids) : null,
+      };
+    }),
     mainCountryCode,
   );
 }

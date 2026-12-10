@@ -29,12 +29,7 @@ import {
   useTransition,
 } from "react";
 import { errorTextClass } from "@/app/ui/styles";
-import {
-  legText,
-  NOTICES,
-  naverSearchUrl,
-  opensNaver,
-} from "@/lib/leg-display";
+import { legText, NOTICES, naverPlaceUrl, opensNaver } from "@/lib/leg-display";
 import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
 import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
@@ -362,7 +357,7 @@ function TravelLine({
   const rule = useNaverMap();
   const naverUrl =
     line.toLabel && opensNaver(rule, line.toPlaceId)
-      ? naverSearchUrl(line.toLabel)
+      ? naverPlaceUrl(rule, line.toPlaceId, line.toLabel)
       : null;
   return (
     <li
