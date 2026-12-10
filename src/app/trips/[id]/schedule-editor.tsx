@@ -294,6 +294,7 @@ export function AddScheduleItem({
       initialValues={{ ...EMPTY_SCHEDULE_FIELDS, date }}
       places={places}
       searchEnabled={searchEnabled}
+      tripId={tripId}
       budget={budget}
       sidesForWho={
         budget
@@ -527,6 +528,7 @@ export function ScheduleItemRow({
         <ScheduleItemForm
           mode="edit"
           action={saveAndClose}
+          tripId={tripId}
           initialValues={{
             ...EMPTY_SCHEDULE_FIELDS,
             date: item.date,

@@ -17,11 +17,12 @@ import {
 import type { PlaceFields, PlaceFormState } from "@/lib/place-input";
 import { createPlaceAction } from "../place-actions";
 import { GooglePlaceSearch } from "./google-place-search";
+import { NewPlaceRegion } from "./new-place-region";
 import { PlaceFieldInputs } from "./place-fields";
 
 // 장소 넣기(§5.2): Google 자동완성(google-place-search.tsx)으로 고르면
 // 브라우저가 이름·유형을 받아 이름 칸과 종류 칸을 미리 채운다(저장 전, 화면에만).
-// [넣기]는 Google 장소 id·이름표·종류·메모만 보낸다. 좌표는 서버가 서버 키로 직접 받는다.
+// [넣기]는 Google 장소 id·이름표·종류·메모와, 한국 장소면 미리 보인 지역(#247)을 보낸다. 좌표는 서버가 서버 키로 직접 받는다.
 // APIProvider 안에서만 쓴다.
 
 // 저장하면 key 를 바꿔 검색칸까지 새로 만든다. 화면을 떠날 때도 바꿔 다음 방문에 쓰다 만 값이 남지 않게 한다
@@ -141,6 +142,7 @@ function PlaceDraftForm({
         values={state.values}
         errors={state.errors}
       />
+      <NewPlaceRegion tripId={tripId} googlePlaceId={picked.googlePlaceId} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "넣는 중…" : "넣기"}

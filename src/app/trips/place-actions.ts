@@ -15,6 +15,7 @@ import { getTrip } from "@/db/queries/trips";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import {
+  GOOGLE_PLACE_ID_PATTERN,
   type PlaceFields,
   type PlaceFormState,
   parsePlaceEdit,
@@ -25,8 +26,10 @@ import type { RegionIds } from "@/lib/region-ids";
 import {
   isValidPick,
   placeNaverHint,
+  placeRegionLabel,
   regionOptions,
 } from "@/lib/region-lookup";
+import { newPlaceRegionPick, readRegionPick } from "@/lib/region-pick";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
 import {
@@ -61,21 +64,6 @@ function readPlaceFields(formData: FormData): PlaceFields {
     label: field("label"),
     category: field("category"),
     memo: field("memo"),
-  };
-}
-
-// 장소 고치기의 지역 칸(#133). 칸을 펼쳤을 때만 regionPlaceId 가 온다(접힌 동안은 보내지 않음 → undefined, 지역 그대로).
-// 빈 시군은 null. 표에 있는지·위 지역이 맞는지는 isValidPick 이 본다.
-function readRegionPick(formData: FormData): RegionIds | undefined {
-  if (!formData.has("regionPlaceId")) return undefined;
-  const field = (name: string) => {
-    const value = formData.get(name);
-    return typeof value === "string" && value !== "" ? value : null;
-  };
-  return {
-    countryPlaceId: field("countryPlaceId"),
-    regionPlaceId: field("regionPlaceId"),
-    cityPlaceId: field("cityPlaceId"),
   };
 }
 
@@ -130,9 +118,10 @@ export async function createPlaceAction(
     return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);
   }
 
-  // 지역 Place ID(#133). 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
+  // 지역 Place ID(#133). 양식이 보여 준 지역을 사람이 보고 넣었으면 그것을(#247), 아니면 Google 에 묻는다.
+  // 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
   const point = { lat: coords.lat, lng: coords.lng };
-  const region = await fetchRegionIds(point);
+  const region = newPlaceRegionPick(formData) ?? (await fetchRegionIds(point));
 
   let created: Awaited<ReturnType<typeof createPlace>>;
   try {
@@ -203,6 +192,39 @@ export async function updatePlaceAction(
 
   revalidatePath(tripPath(tripId));
   return { values, errors: {}, formError: null, savedAt: Date.now() };
+}
+
+// 새 장소를 넣기 전에 보여 줄 지역(#247, 사용자 결정 2026-12-10 "넣기 전 지역 칸에 미리 보이기").
+// 사람이 이 지역을 보고 넣으면 출처 'user' 로 저장돼, 여행 화면의 "장소 지역이 맞나요?" 줄에 다시 나오지 않는다.
+// 네이버 검색어에 붙일 수 있는(표에 있는 한국 지역) 장소만 돌려주고, 그 밖(해외·실패)은 null — 양식은 지역 칸 없이 지금처럼.
+// Google 을 부르므로 넣기와 같은 조건(고칠 수 있는 여행, 장소 수 상한)을 먼저 본다. 남의 여행과 실패는 똑같이 null.
+export async function previewPlaceRegionAction(
+  tripId: string,
+  googlePlaceId: string,
+): Promise<{ region: RegionIds; label: string } | null> {
+  const user = await getCurrentUser();
+  if (!user) return null;
+  if (typeof tripId !== "string" || !isUuid(tripId)) return null;
+  if (
+    typeof googlePlaceId !== "string" ||
+    !GOOGLE_PLACE_ID_PATTERN.test(googlePlaceId)
+  ) {
+    return null;
+  }
+  try {
+    const trip = await getTrip(user.id, tripId);
+    if (!trip?.canEdit) return null;
+    if ((await countPlaces(user.id, trip.id)) >= MAX_PLACES_PER_TRIP) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  const coords = await fetchPlaceCoords(googlePlaceId);
+  if (!coords.ok) return null;
+  const region = await fetchRegionIds({ lat: coords.lat, lng: coords.lng });
+  if (!region.checked || placeNaverHint(region.ids) === null) return null;
+  return { region: region.ids, label: placeRegionLabel(region.ids).label };
 }
 
 // 장소 고치기의 지역 고르기 목록(#133). 표 전체를 브라우저로 보내지 않고 고른 나라의 도·시군만 돌려준다.

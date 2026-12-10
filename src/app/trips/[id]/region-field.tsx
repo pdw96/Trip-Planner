@@ -16,6 +16,7 @@ import { loadRegionOptionsAction } from "../place-actions";
 // 장소 고치기 양식의 "지역" 칸(#133). 처음에는 지금 지역 이름과 [바꾸기]만 보이고, 펼치면 나라 → 도 → (한국 도이면) 시군을 고른다.
 // 지역을 보내는 것은 펼쳐서 처음과 다른 값을 골랐을 때뿐이다(이름 있는 입력칸이 그때만 생긴다).
 // 그 밖에는 서버가 지역을 그대로 둔다. [그대로 두기]로 다시 접는다. 목록은 서버가 고른 나라 것만 준다.
+// alwaysSend: 새 장소를 넣는 양식(#247). 접힌 채로도 보이는 지역을 보낸다(사람이 보고 넣은 지역 = 출처 'user').
 
 type Options = {
   countries: RegionOption[];
@@ -32,10 +33,12 @@ export function RegionField({
   label,
   region,
   error,
+  alwaysSend = false,
 }: {
   label: string;
   region: RegionIds;
   error: string | undefined;
+  alwaysSend?: boolean;
 }) {
   const [options, setOptions] = useState<Options | null>(null);
   const [pick, setPick] = useState<RegionIds>(region);
@@ -92,9 +95,9 @@ export function RegionField({
     setLoadFailed(false);
   }
 
-  // 처음과 같은 값이면 보내지 않는다(출처가 'user' 로 굳거나 표에 없는 시군 ID 가 지워지지 않게).
+  // 처음과 같은 값이면 보내지 않는다(출처가 'user' 로 굳거나 표에 없는 시군 ID 가 지워지지 않게). alwaysSend 면 늘 보낸다.
   const name = (field: keyof RegionIds) =>
-    sameIds(pick, region) ? undefined : field;
+    !alwaysSend && sameIds(pick, region) ? undefined : field;
   // 불러오는 동안에는 새 나라의 도 목록이 아직 없으므로 비운다(그때 저장하면 "지역을 다시 골라 주세요").
   const regions = pending ? [] : (options?.regions ?? []);
   const cities = regions.find((r) => r.id === pick.regionPlaceId)?.cities ?? [];
@@ -115,6 +118,15 @@ export function RegionField({
           >
             {pending ? "불러오는 중…" : "바꾸기"}
           </button>
+          {alwaysSend &&
+            FIELDS.map((field) => (
+              <input
+                key={field}
+                type="hidden"
+                name={field}
+                value={region[field] ?? ""}
+              />
+            ))}
         </div>
       ) : (
         <fieldset

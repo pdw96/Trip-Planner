@@ -14,7 +14,12 @@ export const EMPTY_REGION_IDS: RegionIds = {
 };
 
 // Geocoding 한 번의 결과. checked=false 는 일시적 실패(키·한도·네트워크 등): 지역을 비우고 나중에 다시 묻는다.
-export type FetchedRegion = { ids: RegionIds; checked: boolean };
+// byUser=true 는 장소를 넣는 양식에서 사람이 지역을 보고 넣은 경우(#247): 출처를 'user' 로 저장한다.
+export type FetchedRegion = {
+  ids: RegionIds;
+  checked: boolean;
+  byUser?: boolean;
+};
 
 export const REGION_RETRY_MS = 24 * 60 * 60 * 1000;
 
