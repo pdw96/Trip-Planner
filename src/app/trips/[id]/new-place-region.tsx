@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { RegionIds } from "@/lib/region-ids";
 import { previewPlaceRegionAction } from "../place-actions";
-import { RegionField } from "./region-field";
+import { RegionField, type RegionFieldDraft } from "./region-field";
 
 // 새 장소를 넣기 전에 지역을 미리 보이는 칸(#247, 사용자 결정 2026-12-10 "넣기 전 지역 칸에 미리 보이기").
 // 고른 장소가 한국 장소면 서버가 지역(예: 부산 › 기장군)을 알려 주고, 그대로 넣거나 [바꾸기]로 고친 지역을 보낸다.
@@ -20,6 +20,8 @@ type Loaded = Exclude<Preview, { state: "loading" }>;
 // 같은 화면에서 같은 장소를 다시 그릴 때(일정 양식의 "누구"를 바꿨다 돌아옴, 검증 오류로 돌아옴) Google 을 다시 부르지 않는다.
 // 실패(null)는 담지 않아 다음에 다시 묻는다.
 const cache = new Map<string, Loaded>();
+// [바꾸기]로 고르던 값. 검증 오류로 다시 그려져도 고친 지역이 처음 값으로 돌아가 그대로 저장되지 않게 되살린다.
+const drafts = new Map<string, RegionFieldDraft>();
 
 export function NewPlaceRegion({
   tripId,
@@ -67,6 +69,11 @@ export function NewPlaceRegion({
         region={preview.region}
         error={error}
         alwaysSend
+        draft={drafts.get(cacheKey)}
+        onDraftChange={(draft) => {
+          if (draft) drafts.set(cacheKey, draft);
+          else drafts.delete(cacheKey);
+        }}
       />
       <p className="text-[12px] text-sub">
         이 지역으로 넣고, 네이버 지도에서도 이 지역으로 찾아요. 다르면 바꿔

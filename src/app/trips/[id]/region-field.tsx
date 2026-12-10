@@ -18,6 +18,11 @@ import { loadRegionOptionsAction } from "../place-actions";
 // 그 밖에는 서버가 지역을 그대로 둔다. [그대로 두기]로 다시 접는다. 목록은 서버가 고른 나라 것만 준다.
 // alwaysSend: 새 장소를 넣는 양식(#247). 접힌 채로도 보이는 지역을 보낸다(사람이 보고 넣은 지역 = 출처 'user').
 
+export type RegionFieldOptions = Options;
+
+// 펼친 칸의 상태(#247). 다시 그려질 때(일정 양식이 검증 오류로 돌아옴) 고르던 값을 그대로 되살리는 데 쓴다.
+export type RegionFieldDraft = { pick: RegionIds; options: Options };
+
 type Options = {
   countries: RegionOption[];
   regions: (RegionOption & { cities: RegionOption[] })[];
@@ -34,14 +39,28 @@ export function RegionField({
   region,
   error,
   alwaysSend = false,
+  draft,
+  onDraftChange,
 }: {
   label: string;
   region: RegionIds;
   error: string | undefined;
   alwaysSend?: boolean;
+  // 있으면 펼친 채로 이 값에서 시작한다. onDraftChange 는 펼친 동안 값이 바뀔 때마다, 접으면 null.
+  draft?: RegionFieldDraft;
+  onDraftChange?: (draft: RegionFieldDraft | null) => void;
 }) {
-  const [options, setOptions] = useState<Options | null>(null);
-  const [pick, setPick] = useState<RegionIds>(region);
+  const [options, setOptions] = useState<Options | null>(
+    draft?.options ?? null,
+  );
+  const [pick, setPick] = useState<RegionIds>(draft?.pick ?? region);
+  const onDraftChangeRef = useRef(onDraftChange);
+  useLayoutEffect(() => {
+    onDraftChangeRef.current = onDraftChange;
+  });
+  useEffect(() => {
+    onDraftChangeRef.current?.(options ? { pick, options } : null);
+  }, [pick, options]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [pending, startTransition] = useTransition();
   const idPrefix = useId();
