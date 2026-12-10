@@ -37,12 +37,21 @@ export function DayPickerSheet({
   onClose,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // 열릴 때의 값만 쓴다(고른 뒤 값이 바뀌어도 effect 가 다시 돌지 않게).
+  const scrollToRef = useRef("");
+  scrollToRef.current = selected === "all" ? fallbackDate : selected;
 
   // open 이 켜지면 모달로 열고, 꺼지거나 사라지면 닫는다(Esc 는 브라우저가 닫고 close 이벤트로 알린다).
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!open || !dialog) return;
     if (!dialog.open) dialog.showModal();
+    // 자식 effect 는 부모보다 먼저 돌아 아직 닫힌(display:none) 때라 offsetTop 이 0 이다. 연 직후 여기서 스크롤한다.
+    const list = dialog.querySelector<HTMLElement>("[data-month-list]");
+    const month = list?.querySelector<HTMLElement>(
+      `[data-month="${scrollToRef.current.slice(0, 7)}"]`,
+    );
+    if (list && month) list.scrollTop = month.offsetTop;
     const unlock = lockPageScroll();
     return () => {
       unlock();
@@ -67,7 +76,6 @@ export function DayPickerSheet({
           endDate={endDate}
           today={today}
           selected={selected}
-          scrollTo={selected === "all" ? fallbackDate : selected}
           onPick={(date) => {
             onPick(date);
             onClose();
@@ -84,7 +92,6 @@ function Sheet({
   endDate,
   today,
   selected,
-  scrollTo,
   onPick,
   onClose,
 }: {
@@ -92,11 +99,9 @@ function Sheet({
   endDate: string;
   today: string;
   selected: string;
-  scrollTo: string;
   onPick: (date: string) => void;
   onClose: () => void;
 }) {
-  const listRef = useRef<HTMLDivElement>(null);
   const months = useMemo(
     () =>
       monthsInRange({
@@ -105,16 +110,6 @@ function Sheet({
       }),
     [startDate, endDate],
   );
-
-  // 열 때 한 번만 그 달로 스크롤한다.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 열릴 때 한 번만 실행
-  useEffect(() => {
-    const list = listRef.current;
-    const month = list?.querySelector<HTMLElement>(
-      `[data-month="${scrollTo.slice(0, 7)}"]`,
-    );
-    if (list && month) list.scrollTop = month.offsetTop;
-  }, []);
 
   return (
     <>
@@ -142,7 +137,7 @@ function Sheet({
       </div>
 
       <div
-        ref={listRef}
+        data-month-list
         className="relative min-h-0 flex-1 overflow-y-auto px-3 pb-4"
       >
         {months.map((ym) => {
