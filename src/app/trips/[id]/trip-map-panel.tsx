@@ -567,7 +567,9 @@ function legRows(
       text,
       distanceText: leg.distanceText,
       directionsUrl: directionsUrl(from, to),
-      naverUrl: opensNaver(naverMap, to.id) ? naverSearchUrl(to.label) : null,
+      naverUrl: opensNaver(naverMap, to.id)
+        ? naverSearchUrl(to.label, to.naverHint)
+        : null,
     });
   });
   return rows;

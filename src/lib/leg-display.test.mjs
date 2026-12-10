@@ -7,6 +7,7 @@ import {
   legText,
   NOTICES,
   naverRule,
+  naverSearchQuery,
   naverSearchUrl,
   opensNaver,
   placeUrl,
@@ -279,4 +280,22 @@ test("naverSearchUrl: 이름표만 검색어로", () => {
     decodeURIComponent(u.pathname.slice("/p/search/".length)),
     "카페 A/B #2 ?&%",
   );
+});
+
+test("naverSearchUrl: 지역 이름을 앞에 붙인다(#109)", () => {
+  const q = (url) =>
+    decodeURIComponent(new URL(url).pathname.slice("/p/search/".length));
+  assert.equal(q(naverSearchUrl("청춘회집", "부산")), "부산 청춘회집");
+  assert.equal(
+    q(naverSearchUrl("초당순두부", "강원 강릉")),
+    "강원 강릉 초당순두부",
+  );
+  // 이름표에 지역(마지막 낱말)이 이미 있으면 그대로.
+  assert.equal(q(naverSearchUrl("부산역", "부산")), "부산역");
+  assert.equal(
+    q(naverSearchUrl("강릉 커피거리", "강원 강릉")),
+    "강릉 커피거리",
+  );
+  assert.equal(q(naverSearchUrl("청춘회집", null)), "청춘회집");
+  assert.equal(naverSearchQuery("청춘회집", "부산"), "부산 청춘회집");
 });

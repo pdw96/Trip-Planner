@@ -30,6 +30,8 @@ export type PanelPlace = {
   // 지역(#133): 우리 표에서 만든 한 줄 이름과, 장소 고치기의 처음 값인 지역 Place ID.
   regionLabel: string;
   region: RegionIds;
+  // 네이버 지도 검색어 앞에 붙일 한국 지역 이름(#109, 우리 표에서). 사람이 고른 지역일 때만 있고, 한국이 아니거나 모르면 null.
+  naverHint: string | null;
 };
 
 // 서버가 미리 만든 하루 동선의 뼈대. 구간 이동 정보(Google)는 담지 않는다.

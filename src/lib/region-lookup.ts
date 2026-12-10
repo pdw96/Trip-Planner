@@ -6,6 +6,7 @@ import {
   indexRegions,
   isMetroCounty,
   isValidRegionPick,
+  naverRegionHint,
   regionLabel,
   regionPickerOptions,
   type TripRegionSummary,
@@ -69,6 +70,11 @@ export function placeRegionLabel(ids: RegionIds): {
   const { countryCode, label, unknownIds } = regionLabel(index, ids);
   logUnknown(unknownIds, (id) => KIND.find((k) => ids[k] === id) ?? "unknown");
   return { countryCode, label };
+}
+
+// 네이버 지도 검색어에 붙일 지역 이름(#109). 화면 이름과 같은 장소를 이미 placeRegionLabel 이 로그하므로 여기서는 로그하지 않는다.
+export function placeNaverHint(ids: RegionIds): string | null {
+  return naverRegionHint(index, ids);
 }
 
 // 여행 한 줄(#134). stops 는 들른 순서로 정렬돼 온다. 표에 없는 ID 는 placeRegionLabel 과 같게 요청마다 한 번 로그.

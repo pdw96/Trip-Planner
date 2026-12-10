@@ -95,7 +95,7 @@ export function PlaceRow({
         <a
           href={
             opensNaver(naverMap, place.id)
-              ? naverSearchUrl(place.label)
+              ? naverSearchUrl(place.label, place.naverHint)
               : placeUrl(place)
           }
           target="_blank"

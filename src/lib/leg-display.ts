@@ -224,7 +224,21 @@ export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
   return rule.fallback;
 }
 
-// 네이버 지도 이름 검색. 이름표만 넘긴다: Google 좌표·장소 id 는 Google 이 아닌 지도와 함께 쓰지 못한다(Google 약관).
-export function naverSearchUrl(label: string): string {
-  return `https://map.naver.com/p/search/${encodeURIComponent(label)}`;
+// 네이버 지도 이름 검색. 이름표와 사람이 고른 지역의 이름(#109, 우리 표)만 넘긴다: Google 좌표·장소 id 는 Google 이 아닌 지도와 함께 쓰지 못한다(Google 약관).
+// 네이버는 휴대폰 현재 위치 근처부터 찾으므로 지역 이름을 앞에 붙인다("부산 청춘회집"). 이름표에 지역의 마지막 낱말이 이미 있으면("부산역") 붙이지 않는다.
+export function naverSearchQuery(
+  label: string,
+  regionHint: string | null,
+): string {
+  if (regionHint === null) return label;
+  const last = regionHint.split(" ").at(-1);
+  if (last && label.includes(last)) return label;
+  return `${regionHint} ${label}`;
+}
+
+export function naverSearchUrl(
+  label: string,
+  regionHint: string | null = null,
+): string {
+  return `https://map.naver.com/p/search/${encodeURIComponent(naverSearchQuery(label, regionHint))}`;
 }
