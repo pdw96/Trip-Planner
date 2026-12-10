@@ -2,6 +2,7 @@ import "server-only";
 import {
   NAVER_LOCAL_MAX,
   type NaverPlace,
+  naverLocalItemCount,
   parseNaverLocal,
 } from "@/lib/naver-directions";
 
@@ -35,7 +36,15 @@ export async function searchNaverLocal(
       console.error(`[naver] 지역 검색 실패 ${res.status}`);
       return { ok: false, reason: "failed" };
     }
-    return { ok: true, places: parseNaverLocal(await res.json()) };
+    const body: unknown = await res.json();
+    const places = parseNaverLocal(body);
+    const items = naverLocalItemCount(body);
+    if (items > 0 && places.length === 0) {
+      // 결과는 있는데 모두 버렸다(좌표가 한국 밖이거나 형식이 다름). 엉뚱한 곳을 열지 않게 실패로 보인다.
+      console.error(`[naver] 지역 검색 결과를 읽지 못함 ${items}건`);
+      return { ok: false, reason: "failed" };
+    }
+    return { ok: true, places };
   } catch (error) {
     console.error(
       "[naver] 지역 검색 실패",

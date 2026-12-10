@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isUuid } from "@/lib/ids";
 import { type NaverRule, naverPlaceUrl } from "@/lib/leg-display";
 import {
@@ -98,7 +104,11 @@ function NaverDirectionsSheet({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // open 이 켜지면 모달로 열고, 꺼지거나 사라지면 닫는다(Esc 는 브라우저가 닫고 close 이벤트로 알린다).
   useEffect(() => {
@@ -106,7 +116,14 @@ function NaverDirectionsSheet({
     if (!open || !dialog) return;
     if (!dialog.open) dialog.showModal();
     const unlock = lockPageScroll();
+    // 후보를 눌러 네이버 지도 앱으로 넘어가면 닫는다. 누르자마자 닫지 않는 까닭: 앱이 없어 열리지 않으면
+    // (아이폰 Safari) 시트에 남은 검색 링크를 써야 한다.
+    const onHide = () => {
+      if (document.visibilityState === "hidden") onCloseRef.current();
+    };
+    document.addEventListener("visibilitychange", onHide);
     return () => {
+      document.removeEventListener("visibilitychange", onHide);
       unlock();
       if (dialog.open) dialog.close();
     };
@@ -115,7 +132,6 @@ function NaverDirectionsSheet({
   // 열 때마다 새로 묻는다(결과는 저장하지 않는다).
   useEffect(() => {
     if (!open) return;
-    setLoad({ kind: "loading" });
     const controller = new AbortController();
     fetch(`/trips/${tripId}/naver-places?${new URLSearchParams({ placeId })}`, {
       signal: controller.signal,
@@ -134,7 +150,11 @@ function NaverDirectionsSheet({
       .catch(() => {
         if (!controller.signal.aborted) setLoad({ kind: "failed" });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      // 닫을 때 비워 둔다: 다시 열 때 지난 결과가 한 번 그려지지 않게.
+      setLoad({ kind: "loading" });
+    };
   }, [open, tripId, placeId]);
 
   const appname = typeof window === "undefined" ? "" : window.location.origin;
@@ -143,7 +163,7 @@ function NaverDirectionsSheet({
     // biome-ignore lint/a11y/useKeyWithClickEvents: 바깥(backdrop) 클릭 닫기. 키보드는 dialog 기본 동작(Esc)으로 닫힌다
     <dialog
       ref={dialogRef}
-      aria-labelledby="naver-directions-title"
+      aria-labelledby={titleId}
       onClose={onClose}
       onClick={(e) => {
         if (isOnBackdrop(e)) onClose();
@@ -151,10 +171,7 @@ function NaverDirectionsSheet({
       className="m-0 mt-auto max-h-[85dvh] w-full max-w-none flex-col rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-foreground/30 open:flex sm:m-auto sm:max-w-md sm:rounded-3xl"
     >
       <div className="flex items-center justify-between gap-3 border-b border-rule px-5 pt-5 pb-3">
-        <h2
-          id="naver-directions-title"
-          className="min-w-0 text-lg font-bold break-words"
-        >
+        <h2 id={titleId} className="min-w-0 text-lg font-bold break-words">
           {label} 어디로 갈까요?
         </h2>
         <button
@@ -186,7 +203,6 @@ function NaverDirectionsSheet({
               <li key={`${p.lat},${p.lng},${p.name}`}>
                 <a
                   href={naverRouteUrl(platform, p, appname)}
-                  onClick={onClose}
                   className="flex flex-col gap-0.5 rounded-[10px] px-2 py-2.5 hover:bg-surface"
                 >
                   <span className="font-medium break-words">{p.name}</span>

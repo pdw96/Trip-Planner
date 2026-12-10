@@ -18,18 +18,35 @@ const ENTITIES: Readonly<Record<string, string>> = {
   gt: ">",
   quot: '"',
   apos: "'",
-  "#39": "'",
+  nbsp: " ",
 };
+
+function codePoint(original: string, n: number): string {
+  return Number.isInteger(n) && n > 0 && n <= 0x10ffff
+    ? String.fromCodePoint(n)
+    : original;
+}
 
 // 네이버 검색 결과의 이름은 검색어를 <b> 로 감싸고 HTML 엔터티를 쓴다. 화면 글자로 바꾼다(React 가 다시 이스케이프한다).
 export function plainText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, "")
-    .replace(
-      /&(amp|lt|gt|quot|apos|#39);/g,
-      (_, name: string) => ENTITIES[name],
-    )
-    .trim();
+  return (
+    html
+      .replace(/<[^>]*>/g, "")
+      // 한 번에 푼다(차례로 풀면 "&amp;lt;" 가 "<" 까지 두 번 풀린다).
+      .replace(
+        /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi,
+        (m, ref: string) => {
+          const lower = ref.toLowerCase();
+          if (lower.startsWith("#x")) {
+            return codePoint(m, Number.parseInt(lower.slice(2), 16));
+          }
+          if (lower.startsWith("#"))
+            return codePoint(m, Number(lower.slice(1)));
+          return ENTITIES[lower] ?? m;
+        },
+      )
+      .trim()
+  );
 }
 
 // mapx/mapy 는 WGS84(공식 문서). 실제 응답은 도에 10^7 을 곱한 정수 문자열로 알려져 있다(2차 자료).
@@ -43,6 +60,13 @@ function degrees(raw: unknown, min: number, max: number): number | null {
 
 function text(raw: unknown): string {
   return typeof raw === "string" ? plainText(raw) : "";
+}
+
+// 응답의 항목 수(다듬기 전). 항목이 있는데 후보가 하나도 남지 않으면 좌표 단위 가정이 틀린 신호다.
+export function naverLocalItemCount(body: unknown): number {
+  if (typeof body !== "object" || body === null) return 0;
+  const items = (body as { items?: unknown }).items;
+  return Array.isArray(items) ? items.length : 0;
 }
 
 export function parseNaverLocal(body: unknown): NaverPlace[] {

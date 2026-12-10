@@ -13,6 +13,11 @@ test("plainText: 강조 태그와 엔터티를 푼다", () => {
     plainText("A&lt;B&gt; &quot;C&quot; &#39;D&apos;"),
     "A<B> \"C\" 'D'",
   );
+  assert.equal(
+    plainText("Tom&#x27;s&nbsp;카페 &#0; &#xZZ;"),
+    "Tom's 카페 &#0; &#xZZ;",
+  );
+  assert.equal(plainText("&amp;lt;b&amp;gt;"), "&lt;b&gt;");
 });
 
 test("parseNaverLocal: 10^7 정수 좌표와 소수 좌표를 모두 받는다", () => {
