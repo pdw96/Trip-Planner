@@ -49,8 +49,9 @@ export function summariesByTrip(
 }
 
 // 장소마다 네이버 지도를 쓸지 정하는 규칙(#134). 지도 칸·일정 칸이 각자 읽은 장소 행으로 만든다.
-// 네이버 검색어의 지역 이름(#109)은 사람이 고른 지역(region_source='user')만 붙인다: 자동으로 받은 지역은
+// 네이버 검색어의 지역 이름(#109)은 사람이 고르거나 확인한 지역(region_source='user')만 붙인다: 자동으로 받은 지역은
 // Google Geocoding 결과로 정해져 Google 이 아닌 지도와 함께 쓰지 못한다(서비스별 약관 6.2).
+// 확인은 장소 고치기의 지역 칸이나 여행 화면의 [모두 맞아요](region-confirm-bar.tsx, 사용자 결정 2026-12-10).
 export async function loadNaverRule(
   userId: string,
   tripId: string,

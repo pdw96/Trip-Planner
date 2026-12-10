@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNull,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -14,6 +15,7 @@ import { db } from "@/db";
 import { type Place, places, scheduleItems, trips } from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { PlaceCategory, PlaceInput } from "@/lib/place-input";
+import type { SeenRegion } from "@/lib/region-confirm";
 import type { FetchedRegion, RegionIds } from "@/lib/region-ids";
 import { accessibleTrips, editableTrips } from "./trips";
 
@@ -270,6 +272,37 @@ export async function updatePlace(
     .select({ id: updatedPlace.id })
     .from(updatedPlace);
   return rows.length > 0;
+}
+
+// 자동 지역을 사람이 한 번에 확인(#109). 화면이 보여 준 값(seen)과 DB 값이 셋 다 같고 아직 'google' 인 행만
+// 출처를 'user' 로 바꾼다(ID 는 그대로). 그 사이 자동 채우기·다른 사람이 바꾼 행은 건드리지 않는다.
+// 고칠 수 있는 여행만(기록 여행·보기만은 0행). 바뀐 행 수를 돌려준다.
+export async function confirmPlaceRegions(
+  userId: string,
+  tripId: string,
+  seen: readonly SeenRegion[],
+): Promise<number> {
+  if (!validIds(tripId) || seen.length === 0) return 0;
+  if (!seen.every((s) => isUuid(s.placeId))) return 0;
+  const matches = or(
+    ...seen.map(
+      (s) =>
+        sql`(${places.id} = ${s.placeId}::uuid and ${places.countryPlaceId} is not distinct from ${s.countryPlaceId}::text and ${places.regionPlaceId} is not distinct from ${s.regionPlaceId}::text and ${places.cityPlaceId} is not distinct from ${s.cityPlaceId}::text)`,
+    ),
+  );
+  const rows = await db
+    .update(places)
+    .set({ regionSource: "user", regionCheckedAt: new Date() })
+    .where(
+      and(
+        eq(places.tripId, tripId),
+        inArray(places.tripId, editableTripIds(userId)),
+        eq(places.regionSource, "google"),
+        matches,
+      ),
+    )
+    .returning({ id: places.id });
+  return rows.length;
 }
 
 // 이어진 일정은 place_id 가 null 이 되고(place 글자는 남음), 기준점(숙소) 행은 남고 place_id 만 비워져 그날부터 숙소 없음이 된다(FK set null, #118).

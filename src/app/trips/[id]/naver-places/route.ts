@@ -11,7 +11,7 @@ import { loadNaverRule } from "../../trip-regions";
 
 // 네이버 길찾기의 도착지 후보(#109). GET /trips/<id>/naver-places?placeId=<uuid>
 // 하루 동선처럼 Route Handler 다(느린 외부 호출이 Server Action 줄을 막지 않게, #31).
-// 검색어는 브라우저가 아니라 서버가 DB 의 장소로 만든다: 이름표 + 사람이 고른 지역(region_source='user').
+// 검색어는 브라우저가 아니라 서버가 DB 의 장소로 만든다: 이름표 + 사람이 고르거나 확인한 지역(region_source='user').
 // 그래서 이 주소가 아무 검색어나 네이버에 대신 묻는 창구가 되지 않는다. 결과는 저장하지 않는다.
 // 처리방침 표지(naverLocalSearch) 판이 시행 중이고 키가 있을 때, 네이버로 여는 장소(opensNaver)만 네이버를 부른다. 아니면 404.
 // 상태 코드: 비로그인 401, 찾을 수 없음(형식 틀림·없음·남의 것 모두 같게)·꺼짐 404, 키 없음 503, 네이버 실패 502.

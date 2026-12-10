@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import {
+  confirmPlaceRegions,
   countPlaces,
   createPlace,
   deletePlace,
@@ -19,14 +20,20 @@ import {
   parsePlaceEdit,
   parsePlaceInput,
 } from "@/lib/place-input";
+import { parseSeenRegions } from "@/lib/region-confirm";
 import type { RegionIds } from "@/lib/region-ids";
-import { isValidPick, regionOptions } from "@/lib/region-lookup";
+import {
+  isValidPick,
+  placeNaverHint,
+  regionOptions,
+} from "@/lib/region-lookup";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
 import {
   PLACE_DUPLICATE,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
+  REGION_CHANGED,
   REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
@@ -255,4 +262,28 @@ export async function setTripBaseAction(
 
   revalidatePath(tripPath(tripId));
   return { ok: true };
+}
+
+// 자동으로 정해진 지역을 한 번에 확인(#109, 사용자 결정 2026-12-10). seen 은 화면이 보여 준 장소별 지역이다.
+// 쿼리가 DB 값과 그대로 맞는 행만 바꾸므로, 클라이언트가 값을 바꿔 보내도 지역 ID 는 바뀌지 않는다.
+export async function confirmTripRegionsAction(
+  tripId: string,
+  seen: unknown,
+): Promise<{ error: string | null }> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  if (typeof tripId !== "string" || !isUuid(tripId)) notFound();
+  const parsed = parseSeenRegions(seen);
+  if (!parsed) return { error: SAVE_FAILED };
+  // 화면과 같은 조건: 네이버 검색어에 붙일 수 있는(표에 있는 한국 지역) 장소만.
+  const shown = parsed.filter((s) => placeNaverHint(s) !== null);
+  if (shown.length === 0) return { error: SAVE_FAILED };
+  let changed: number;
+  try {
+    changed = await confirmPlaceRegions(user.id, tripId, shown);
+  } catch {
+    return { error: SAVE_FAILED };
+  }
+  revalidatePath(tripPath(tripId));
+  return { error: changed === 0 ? REGION_CHANGED : null };
 }

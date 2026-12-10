@@ -20,11 +20,17 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
+import {
+  MAX_SEEN_REGIONS,
+  type SeenRegion,
+  summarizeHints,
+} from "@/lib/region-confirm";
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
-import { placeRegionLabel } from "@/lib/region-lookup";
+import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { loadNaverRule } from "../trip-regions";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
+import { RegionConfirmBar } from "./region-confirm-bar";
 import { TripMapPanel } from "./trip-map-panel";
 
 // 여행 자세히 보기의 지도·가 볼 곳. 장소·기준점·일정으로 날마다 동선의 뼈대를 미리 만들어 패널에 넘긴다.
@@ -180,22 +186,56 @@ export async function MapSection({
 
   const naverRule = await loadNaverRule(userId, trip.id, placesNow);
 
+  const unconfirmed = trip.canEdit ? unconfirmedRegions(placesNow) : null;
+
   return (
-    <TripMapPanel
-      tripId={trip.id}
-      places={places}
-      days={panelDays}
-      overviewBaseIds={overviewBaseIds}
-      defaultOverviewBaseId={
-        firstDayBase !== null && overviewBaseIds.includes(firstDayBase)
-          ? firstDayBase
-          : null
-      }
-      maps={maps}
-      naverMap={naverRule}
-      readOnly={!trip.canEdit}
-    />
+    <>
+      {unconfirmed && (
+        <RegionConfirmBar
+          tripId={trip.id}
+          summary={unconfirmed.summary}
+          seen={unconfirmed.seen}
+        />
+      )}
+      <TripMapPanel
+        tripId={trip.id}
+        places={places}
+        days={panelDays}
+        overviewBaseIds={overviewBaseIds}
+        defaultOverviewBaseId={
+          firstDayBase !== null && overviewBaseIds.includes(firstDayBase)
+            ? firstDayBase
+            : null
+        }
+        maps={maps}
+        naverMap={naverRule}
+        readOnly={!trip.canEdit}
+      />
+    </>
   );
+}
+
+// 자동으로 정해진 지역(#109) 중 네이버 검색어에 붙일 수 있는(표에 있는 한국 지역) 장소. 없으면 null(줄을 보이지 않음).
+function unconfirmedRegions(
+  rows: Place[],
+): { summary: string; seen: SeenRegion[] } | null {
+  const hints: string[] = [];
+  const seen: SeenRegion[] = [];
+  for (const p of rows) {
+    if (p.regionSource !== "google" || p.regionPlaceId === null) continue;
+    const ids = {
+      countryPlaceId: p.countryPlaceId,
+      regionPlaceId: p.regionPlaceId,
+      cityPlaceId: p.cityPlaceId,
+    };
+    const hint = placeNaverHint(ids);
+    if (hint === null) continue;
+    hints.push(hint);
+    seen.push({ placeId: p.id, ...ids });
+    // 한 번에 보내는 상한(서버가 넘으면 거절). 남은 곳은 확인한 뒤 다시 보인다.
+    if (seen.length === MAX_SEEN_REGIONS) break;
+  }
+  return seen.length > 0 ? { summary: summarizeHints(hints), seen } : null;
 }
 
 const BONE_PREFIX = "item:";
