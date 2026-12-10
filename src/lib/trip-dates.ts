@@ -173,3 +173,53 @@ export function stayLength(startDate: string, endDate: string): string {
   const days = tripDayCount(startDate, endDate);
   return days <= 1 ? "당일" : `${days - 1}박 ${days}일`;
 }
+
+// 긴 여행(#119): 15일 이상이면 날을 고정 7일 묶음으로 나눠 한 묶음씩 보여 준다. k번째 묶음 = (7k+1)~(7k+7)일차.
+export const LONG_TRIP_MIN_DAYS = 15;
+export const WEEK_DAYS = 7;
+
+// 날짜가 속한 묶음 번호(0부터).
+export function weekOfDate(startDate: string, date: string): number {
+  return Math.floor((tripDayCount(startDate, date) - 1) / WEEK_DAYS);
+}
+
+// 날짜 더하기도 utcDay 처럼 UTC 로 해서 시간대·서머타임이 끼지 않게 한다.
+function addDays(date: string, days: number): string {
+  return new Date(utcDay(date) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+export type VisibleWeek = {
+  index: number;
+  count: number;
+  firstDate: string;
+  lastDate: string;
+  firstDay: number;
+  lastDay: number;
+};
+
+// 지금 보이는 묶음. 14일 이하면 null(묶지 않음). 날짜를 골랐으면 그날의 묶음, "all" 이면 rawWeek 를 범위로 잘라 쓴다.
+// selected 는 resolveSelection 을 지난 값. 마지막 묶음은 짧을 수 있어 lastDate 는 끝 날짜를 넘지 않는다.
+export function visibleWeek(
+  startDate: string,
+  endDate: string,
+  selected: string,
+  rawWeek: number,
+): VisibleWeek | null {
+  const total = tripDayCount(startDate, endDate);
+  if (total < LONG_TRIP_MIN_DAYS) return null;
+  const count = Math.ceil(total / WEEK_DAYS);
+  const index =
+    selected === "all"
+      ? Math.min(Math.max(rawWeek, 0), count - 1)
+      : weekOfDate(startDate, selected);
+  const firstDay = index * WEEK_DAYS + 1;
+  const lastDay = Math.min(firstDay + WEEK_DAYS - 1, total);
+  return {
+    index,
+    count,
+    firstDate: addDays(startDate, firstDay - 1),
+    lastDate: addDays(startDate, lastDay - 1),
+    firstDay,
+    lastDay,
+  };
+}

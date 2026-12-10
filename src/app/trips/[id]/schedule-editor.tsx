@@ -346,7 +346,7 @@ export function ScheduleItemRow({
     spineReadOnly,
     setMoved,
   } = useOpen();
-  const { selected } = useSelectedDay();
+  const { selected, inView } = useSelectedDay();
   const bone = item.bone;
   // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
   const guest = bone !== null && !bone.mine;
@@ -464,10 +464,14 @@ export function ScheduleItemRow({
     // 저장하는 사이 다른 입력칸을 열었으면 그것은 그대로 둔다.
     if (next.savedAt !== prev.savedAt) {
       setOpenKey((current) => (current === key ? null : current));
-      // 그날만 보고 있는데 다른 날로 옮겼으면 줄이 사라지므로 어디로 갔는지 알린다.
+      // 그날만 보거나 긴 여행의 다른 묶음으로 옮겼으면 줄이 사라지므로 어디로 갔는지 알린다.
       const to = formData.get("date");
       const target = dateOptions.find((option) => option.value === to);
-      if (selected !== "all" && to !== item.date && target?.dayNumber) {
+      if (
+        (selected !== "all" || (typeof to === "string" && !inView(to))) &&
+        to !== item.date &&
+        target?.dayNumber
+      ) {
         setMoved({
           fromDate: item.date,
           text: `${target.dayNumber}일차로 옮겼어요`,
