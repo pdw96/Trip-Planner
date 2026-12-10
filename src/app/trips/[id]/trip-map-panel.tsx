@@ -95,6 +95,7 @@ function PanelBody({
     null,
   );
   const [editingId, setEditingId] = useState<string | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
   // 날짜별로 고른 기준점. 고르기 칸은 탭마다 새로 그려지므로(key) 고른 값은 여기 둔다(#39).
   const [baseChoices, setBaseChoices] = useState<Record<string, BaseChoice>>(
     {},
@@ -230,9 +231,11 @@ function PanelBody({
     : overviewView(places, overviewBase?.id ?? null, overviewBaseCoords);
   // 가 볼 곳 목록은 [전체]에서만 보이므로(§5.4.1) 늘 [전체] 보기의 핀을 찾는다.
   // 포커스는 FocusPin 이 그 핀으로 적용한다. 좌표가 없으면 강조만 한다.
+  // 지도가 위 날짜 줄·아래 예산 줄에 가려 다 보이지 않으면 지도 쪽으로 스크롤한다(#236). 다 보이면 그대로 둔다.
   function showOnMap(placeId: string) {
     setHighlightedId(placeId);
     setFocus((f) => ({ placeId, seq: (f?.seq ?? 0) + 1 }));
+    if (mapRef.current) scrollIntoViewIfCovered(mapRef.current);
   }
 
   const fitKey = `${day?.date ?? "all"}|${view.pins.map((p) => p.key).join(",")}`;
@@ -258,7 +261,10 @@ function PanelBody({
           지도
         </h2>
         {maps ? (
-          <div className="flex flex-col gap-2">
+          <div
+            ref={mapRef}
+            className="flex scroll-mt-24 scroll-mb-24 flex-col gap-2"
+          >
             <TripMapCanvas
               mapId={maps.mapId}
               pins={view.pins}
@@ -376,6 +382,21 @@ function PanelBody({
       </section>
     </>
   );
+}
+
+// 요소가 화면의 가리지 않는 곳(scroll-margin 위아래를 뺀 곳)에 다 들어 있지 않으면 그 위 끝으로 스크롤한다.
+// 여백은 요소의 scroll-margin 이 정한다(위 날짜 줄·아래 예산 줄 높이). 움직임 줄이기 설정이면 바로 옮긴다.
+function scrollIntoViewIfCovered(element: HTMLElement) {
+  const style = getComputedStyle(element);
+  const top = Number.parseFloat(style.scrollMarginTop) || 0;
+  const bottom = Number.parseFloat(style.scrollMarginBottom) || 0;
+  const rect = element.getBoundingClientRect();
+  if (rect.top >= top && rect.bottom <= window.innerHeight - bottom) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  element.scrollIntoView({
+    block: "start",
+    behavior: reduce ? "auto" : "smooth",
+  });
 }
 
 // --- 보기 만들기 ---

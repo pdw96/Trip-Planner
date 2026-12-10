@@ -152,11 +152,80 @@ test("guessCategory uses primaryType first", () => {
 
 test("guessCategory falls back to types in order", () => {
   assert.equal(guessCategory(null, ["hotel"]), "lodging");
-  assert.equal(
-    guessCategory(null, ["point_of_interest", "establishment"]),
-    "sight",
-  );
   assert.equal(guessCategory("dentist", ["health", "cafe"]), "cafe");
   assert.equal(guessCategory("dentist", ["health"]), "etc");
   assert.equal(guessCategory(null, []), "etc");
+});
+
+// #237: "관심 장소"(point_of_interest)는 공항·역·사무실 등 거의 모든 장소에 붙어 종류를 정하지 않는다.
+// 응답은 2026-12-10 Places Text Search 로 받은 실제 primaryType·types.
+test("guessCategory does not treat point_of_interest as sight", () => {
+  assert.equal(
+    guessCategory("international_airport", [
+      "international_airport",
+      "airport",
+      "transportation_service",
+      "point_of_interest",
+      "establishment",
+    ]),
+    "etc",
+  );
+  assert.equal(
+    guessCategory("subway_station", [
+      "subway_station",
+      "transit_station",
+      "transportation_service",
+      "point_of_interest",
+      "establishment",
+    ]),
+    "etc",
+  );
+  assert.equal(
+    guessCategory(null, ["point_of_interest", "establishment"]),
+    "etc",
+  );
+});
+
+test("guessCategory keeps sights that have no tourist_attraction", () => {
+  // 송도해상케이블카
+  assert.equal(
+    guessCategory("scenic_spot", [
+      "scenic_spot",
+      "point_of_interest",
+      "establishment",
+    ]),
+    "sight",
+  );
+  // 해운대해수욕장·성산일출봉
+  assert.equal(
+    guessCategory("beach", ["beach", "natural_feature", "establishment"]),
+    "sight",
+  );
+  assert.equal(
+    guessCategory("mountain_peak", [
+      "mountain_peak",
+      "natural_feature",
+      "establishment",
+    ]),
+    "sight",
+  );
+  // 태종대
+  assert.equal(
+    guessCategory("park", ["park", "point_of_interest", "establishment"]),
+    "sight",
+  );
+  for (const type of [
+    "observation_deck",
+    "cultural_landmark",
+    "historical_place",
+    "landmark",
+    "monument",
+    "garden",
+    "botanical_garden",
+    "national_park",
+    "city_park",
+    "plaza",
+  ]) {
+    assert.equal(guessCategory(type, []), "sight", type);
+  }
 });
