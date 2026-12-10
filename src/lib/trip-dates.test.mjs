@@ -11,6 +11,8 @@ import {
   todayInSeoul,
   tripCountdown,
   tripDayCount,
+  visibleWeek,
+  weekOfDate,
 } from "./trip-dates.ts";
 
 test("todayInSeoul crosses midnight in Seoul", () => {
@@ -263,4 +265,54 @@ test("nextTripBadge", () => {
   assert.equal(nextTripBadge("2026-11-27", "2026-11-26"), "D-1");
   assert.equal(nextTripBadge("2026-11-25", "2026-11-26"), "여행 중 · 2일째");
   assert.equal(nextTripBadge("2026-11-26", "2026-11-26"), "여행 중 · 1일째");
+});
+
+test("visibleWeek is null below 15 days", () => {
+  assert.equal(visibleWeek("2027-01-01", "2027-01-14", "all", 0), null);
+});
+
+test("visibleWeek follows the selected day", () => {
+  assert.deepEqual(visibleWeek("2027-01-01", "2027-12-31", "2027-01-03", 5), {
+    index: 0,
+    count: 53,
+    firstDate: "2027-01-01",
+    lastDate: "2027-01-07",
+    firstDay: 1,
+    lastDay: 7,
+  });
+  assert.equal(
+    visibleWeek("2027-01-01", "2027-12-31", "2027-01-08", 0).index,
+    1,
+  );
+});
+
+test("visibleWeek uses rawWeek on all", () => {
+  const w = visibleWeek("2027-01-01", "2027-12-31", "all", 2);
+  assert.equal(w.firstDate, "2027-01-15");
+  assert.equal(w.lastDay, 21);
+});
+
+test("visibleWeek covers a single-day last week", () => {
+  const w = visibleWeek("2027-01-01", "2027-01-15", "2027-01-15", 0);
+  assert.deepEqual(
+    [w.index, w.count, w.firstDate, w.lastDate],
+    [2, 3, "2027-01-15", "2027-01-15"],
+  );
+});
+
+test("visibleWeek clamps a week past the end", () => {
+  assert.equal(visibleWeek("2027-01-01", "2027-01-20", "all", 9).index, 2);
+  assert.equal(visibleWeek("2027-01-01", "2027-01-20", "all", -1).index, 0);
+});
+
+test("visibleWeek crosses a year", () => {
+  assert.equal(
+    visibleWeek("2026-12-28", "2027-02-01", "all", 0).lastDate,
+    "2027-01-03",
+  );
+});
+
+test("weekOfDate counts from day one", () => {
+  assert.equal(weekOfDate("2027-01-01", "2027-01-07"), 0);
+  assert.equal(weekOfDate("2027-01-01", "2027-01-08"), 1);
 });
