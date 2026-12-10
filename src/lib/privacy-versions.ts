@@ -2,7 +2,7 @@
 // 판을 더할 때: 앞 판의 until 을 새 판의 effective 로 바꾸고 새 판을 맨 앞에 둔다.
 // effective 는 URL(/privacy/<effective>, 판마다 정적 폴더)에도 쓰이므로 리터럴 타입으로 남긴다.
 export const PRIVACY_VERSIONS = [
-  { effective: "2026-12-12", until: null },
+  { effective: "2026-12-12", until: null, naverLocalSearch: true },
 ] as const satisfies readonly PrivacyVersionEntry[];
 
 type PrivacyVersionEntry = {
@@ -12,6 +12,9 @@ type PrivacyVersionEntry = {
   // (뒤 판이 표지를 빼면 접속 기록이 멈춘다. 탈퇴 기록은 그 뒤 93일 더 남긴다: memberWithdrawalRecordActiveIn).
   // 표지를 바꾸는 판의 PR 이 수집을 켜고 끈다.
   memberAccessLog?: true;
+  // 이 판이 시행되는 동안 네이버 길찾기(#109)가 서버에서 네이버 지역 검색에 장소 이름표를 보낼 수 있다.
+  // 이 판의 본문이 그 사실을 적는다. 뒤 판이 표지를 빼면 기능이 꺼진다(본문에서도 문단을 뺀다).
+  naverLocalSearch?: true;
 };
 
 export type PrivacyEffective = (typeof PRIVACY_VERSIONS)[number]["effective"];
@@ -55,6 +58,15 @@ export function memberAccessLogActiveIn(
 ): boolean {
   const v = privacyVersionAtIn(list, now);
   return v.memberAccessLog === true && v.effective <= kstDate(now);
+}
+
+// 시행일 이후만 켠다(memberAccessLogActiveIn 과 같은 규칙).
+export function naverLocalSearchActiveIn(
+  list: readonly PrivacyVersionEntry[],
+  now: Date,
+): boolean {
+  const v = privacyVersionAtIn(list, now);
+  return v.naverLocalSearch === true && v.effective <= kstDate(now);
 }
 
 // 접속 파일의 보관 기간(버킷 보존 정책·자동 삭제 93일, 설계 §5.5).
@@ -151,4 +163,8 @@ export function isUpcomingPrivacyVersion(
   now: Date,
 ): boolean {
   return isUpcomingVersionIn(PRIVACY_VERSIONS, effective, now);
+}
+
+export function naverLocalSearchActive(now: Date): boolean {
+  return naverLocalSearchActiveIn(PRIVACY_VERSIONS, now);
 }

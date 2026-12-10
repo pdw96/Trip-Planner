@@ -9,6 +9,7 @@ import {
   memberAccessLogActiveIn,
   memberWithdrawalRecordActive,
   memberWithdrawalRecordActiveIn,
+  naverLocalSearchActiveIn,
   PRIVACY_VERSIONS,
   previousPrivacyVersionsIn,
   privacyVersionAt,
@@ -234,6 +235,28 @@ test("탈퇴 기록: 지금 목록에는 표지 판이 없어 남기지 않는�
   );
   assert.equal(
     memberWithdrawalRecordActive(new Date("2030-01-01T00:00:00Z")),
+    false,
+  );
+});
+
+test("naverLocalSearchActiveIn: 표지 판의 시행일(한국 날짜)부터", () => {
+  const list = [
+    { effective: "2026-12-12", until: null, naverLocalSearch: true },
+  ];
+  assert.equal(
+    naverLocalSearchActiveIn(list, new Date("2026-12-11T14:59:59Z")),
+    false,
+  );
+  assert.equal(
+    naverLocalSearchActiveIn(list, new Date("2026-12-11T15:00:00Z")),
+    true,
+  );
+  const later = [
+    { effective: "2027-01-10", until: null },
+    { effective: "2026-12-12", until: "2027-01-10", naverLocalSearch: true },
+  ];
+  assert.equal(
+    naverLocalSearchActiveIn(later, new Date("2027-01-10T00:00:00Z")),
     false,
   );
 });

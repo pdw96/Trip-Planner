@@ -29,12 +29,13 @@ import {
   useTransition,
 } from "react";
 import { errorTextClass } from "@/app/ui/styles";
-import { legText, NOTICES, naverPlaceUrl, opensNaver } from "@/lib/leg-display";
+import { legText, NOTICES, opensNaver } from "@/lib/leg-display";
 import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
 import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
 import { useDayRoute } from "./day-route-store";
+import { NaverLink } from "./naver-link";
 import {
   type DateOption,
   RAIL,
@@ -355,10 +356,8 @@ function TravelLine({
 }) {
   // 도착 장소가 네이버 지도로 열리면 Google 길찾기 옆에 네이버 지도 도착지 검색을 더한다(#36, #134). 도착 이름표가 없으면 Google 만.
   const rule = useNaverMap();
-  const naverUrl =
-    line.toLabel && opensNaver(rule, line.toPlaceId)
-      ? naverPlaceUrl(rule, line.toPlaceId, line.toLabel)
-      : null;
+  const naverLabel =
+    line.toLabel && opensNaver(rule, line.toPlaceId) ? line.toLabel : null;
   return (
     <li
       aria-hidden={concealed || undefined}
@@ -389,17 +388,14 @@ function TravelLine({
         >
           길찾기 ↗
         </a>
-        {naverUrl && (
+        {naverLabel && (
           <>
             <span className="text-sub"> · </span>
-            <a
-              href={naverUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="whitespace-nowrap text-sub hover:underline"
-            >
-              네이버 지도 ↗
-            </a>
+            <NaverLink
+              rule={rule}
+              placeId={line.toPlaceId}
+              label={naverLabel}
+            />
           </>
         )}
       </span>
