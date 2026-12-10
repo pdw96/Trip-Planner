@@ -337,7 +337,8 @@ function chosenPlaceCtes(
   const ids = region.checked
     ? region.ids
     : { countryPlaceId: null, regionPlaceId: null, cityPlaceId: null };
-  const source = region.checked ? "google" : null;
+  // 출처 규칙은 places.ts regionColumns 와 같다(#247 byUser → 'user').
+  const source = region.checked ? (region.byUser ? "user" : "google") : null;
   return sql`t AS (${tripRows}),
     new_place AS (
       INSERT INTO places (trip_id, google_place_id, label, category, memo, lat, lng, coords_fetched_at,

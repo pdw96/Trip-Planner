@@ -37,6 +37,7 @@ import {
   defaultCurrency,
   MoneyField,
 } from "./money-fields";
+import { NewPlaceRegion } from "./new-place-region";
 
 // dayNumber: 여행 기간 안 날이면 N일차 번호, 기간 밖 날짜면 null.
 export type DateOption = {
@@ -63,6 +64,8 @@ type ScheduleItemFormProps = {
   places: PlaceOption[];
   // 장소 칸에 Google 검색을 보일지(브라우저 키가 있고 APIProvider 안일 때, #35).
   searchEnabled: boolean;
+  // 있으면 '가 볼 곳'에 새로 넣는 장소의 지역을 넣기 전에 보인다(#247). 모두의 일정을 넣을 수 있는 양식에만 준다.
+  tripId?: string;
   mode: "add" | "edit";
   onClose: () => void;
   // 고치기에서만 "삭제" 버튼.
@@ -163,6 +166,7 @@ function ScheduleItemFields({
   dateOptions,
   places,
   searchEnabled,
+  tripId,
   mode,
   onClose,
   onDelete,
@@ -379,6 +383,7 @@ function ScheduleItemFields({
         idPrefix={idPrefix}
         places={places}
         searchEnabled={searchEnabled}
+        tripId={tripId}
         values={values}
         error={errors.place}
         bone={isBone}
@@ -857,6 +862,7 @@ function PlaceField({
   idPrefix,
   places,
   searchEnabled,
+  tripId,
   values,
   error,
   bone,
@@ -864,6 +870,7 @@ function PlaceField({
   idPrefix: string;
   places: PlaceOption[];
   searchEnabled: boolean;
+  tripId: string | undefined;
   values: ScheduleFields;
   error: string | undefined;
   // 잔뼈(#104 §5.7): 고른 장소는 '가 볼 곳'에 넣지 않고 이 일정에만 적는다.
@@ -1012,6 +1019,13 @@ function PlaceField({
             />
           )}
         </>
+      )}
+      {picked && !bone && !existingId && tripId && (
+        <NewPlaceRegion
+          key={picked.googlePlaceId}
+          tripId={tripId}
+          googlePlaceId={picked.googlePlaceId}
+        />
       )}
       {shownError && (
         <p id={errorId} role="alert" className={errorTextClass}>

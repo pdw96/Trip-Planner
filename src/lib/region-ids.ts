@@ -14,7 +14,30 @@ export const EMPTY_REGION_IDS: RegionIds = {
 };
 
 // Geocoding 한 번의 결과. checked=false 는 일시적 실패(키·한도·네트워크 등): 지역을 비우고 나중에 다시 묻는다.
-export type FetchedRegion = { ids: RegionIds; checked: boolean };
+// byUser=true 는 장소를 넣는 양식에서 사람이 지역을 보고 넣은 경우(#247): 출처를 'user' 로 저장한다.
+export type FetchedRegion = {
+  ids: RegionIds;
+  checked: boolean;
+  byUser?: boolean;
+};
+
+// 양식의 지역 칸(region-field.tsx)이 보낸 값(#133). 칸이 값을 보낼 때만 regionPlaceId 가 온다(아니면 undefined).
+// 빈 칸은 null. 표에 있는지·위 지역이 맞는지는 부르는 쪽이 지역 표로 본다. get 은 FormData.get 과 같은 모양.
+export function regionPickFrom(
+  get: (name: string) => unknown,
+): RegionIds | undefined {
+  const regionValue = get("regionPlaceId");
+  if (regionValue === null || regionValue === undefined) return undefined;
+  const field = (name: string) => {
+    const value = get(name);
+    return typeof value === "string" && value !== "" ? value : null;
+  };
+  return {
+    countryPlaceId: field("countryPlaceId"),
+    regionPlaceId: field("regionPlaceId"),
+    cityPlaceId: field("cityPlaceId"),
+  };
+}
 
 export const REGION_RETRY_MS = 24 * 60 * 60 * 1000;
 

@@ -25,13 +25,14 @@ import { accessibleTrips, editableTrips } from "./trips";
 type Coords = { lat: number; lng: number };
 
 // 새 장소에 넣는 지역 칸(#133). checked=false(일시적 실패)면 비워 두고 지도 칸 로더가 나중에 다시 묻는다.
+// byUser 면 넣는 양식에서 사람이 본 지역이라 출처가 'user'(#247, 자동 채우기가 덮어쓰지 않고 네이버 검색어에 쓴다).
 export function regionColumns(region: FetchedRegion) {
   return region.checked
     ? {
         countryPlaceId: region.ids.countryPlaceId,
         regionPlaceId: region.ids.regionPlaceId,
         cityPlaceId: region.ids.cityPlaceId,
-        regionSource: "google" as const,
+        regionSource: region.byUser ? ("user" as const) : ("google" as const),
         regionCheckedAt: new Date(),
       }
     : {

@@ -46,6 +46,7 @@ import type { Side } from "@/lib/budget-wallets";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import type { FetchedRegion } from "@/lib/region-ids";
+import { newPlaceRegionPick } from "@/lib/region-pick";
 import {
   EMPTY_SCHEDULE_FIELDS,
   type GooglePlacePick,
@@ -70,6 +71,7 @@ import {
   PEOPLE_SAVE_FAILED,
   PLACE_LIMIT,
   PLACE_NOT_FOUND,
+  REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
 
@@ -371,12 +373,14 @@ type GoogleResolution =
 
 // 같은 Google 장소가 이 여행에 이미 있으면 그 장소로(Google 을 부르지 않음).
 // 없으면 장소 수 상한을 먼저 확인하고(호출 비용 상한, place-actions 와 같은 이유) 서버 키로 좌표와 지역 Place ID(#133)를 받는다.
-// 지역은 못 받아도 계속한다(지도 칸 로더가 나중에 다시 묻는다).
+// 지역은 못 받아도 계속한다(지도 칸 로더가 나중에 다시 묻는다). 양식이 보여 준 지역을 사람이 보고 넣었으면(pickedRegion, #247)
+// Google 에 지역을 묻지 않고 그것을 쓴다.
 // 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
 async function resolveGooglePlace(
   userId: string,
   tripId: string,
   googlePlaceId: string,
+  pickedRegion: FetchedRegion | null,
 ): Promise<GoogleResolution> {
   try {
     const existing = await findPlaceIdByGoogleId(userId, tripId, googlePlaceId);
@@ -395,7 +399,11 @@ async function resolveGooglePlace(
     };
   }
   const point = { lat: coords.lat, lng: coords.lng };
-  return { kind: "new", coords: point, region: await fetchRegionIds(point) };
+  return {
+    kind: "new",
+    coords: point,
+    region: pickedRegion ?? (await fetchRegionIds(point)),
+  };
 }
 
 type BonePlaceResolution =
@@ -488,13 +496,19 @@ async function writeWithPlace(
     coords: { lat: number; lng: number },
     region: FetchedRegion,
   ) => Promise<boolean>,
+  pickedRegion: FetchedRegion | null,
 ): Promise<WriteOutcome> {
   const { google } = input;
   // 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. Google 을 부르기 전에 막고 "장소를 다시 골라 주세요"로 돌려준다.
   if (google && isRecord) return { kind: "missed", placeLinked: true };
   let resolution: GoogleResolution | null = null;
   if (google) {
-    resolution = await resolveGooglePlace(userId, tripId, google.googlePlaceId);
+    resolution = await resolveGooglePlace(
+      userId,
+      tripId,
+      google.googlePlaceId,
+      pickedRegion,
+    );
     if (resolution.kind === "error") return resolution;
   }
   let written: boolean;
@@ -608,6 +622,8 @@ export async function createScheduleItemAction(
   if (!user) redirect("/");
 
   const values = readScheduleFields(formData, date);
+  // 새 장소의 지역(#247). 다른 칸과 함께 쿼리 전에 읽고 검사한다.
+  const regionPick = newPlaceRegionPick(formData);
   const trip = await getTrip(user.id, tripId);
   if (!trip) notFound();
   const parsed = parseScheduleInput(values, trip);
@@ -624,10 +640,11 @@ export async function createScheduleItemAction(
     },
   );
   const people = bone ? readPeople(formData) : undefined;
-  if (!parsed.ok || !money.ok || people === null) {
+  if (!parsed.ok || !money.ok || people === null || !regionPick.ok) {
     return {
       values,
       errors: {
+        ...(regionPick.ok ? {} : { place: REGION_INVALID }),
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
       },
@@ -673,6 +690,7 @@ export async function createScheduleItemAction(
       );
       return created.id !== null;
     },
+    regionPick.region,
   );
   if (outcome.kind === "error") {
     return {
@@ -817,6 +835,8 @@ export async function updateScheduleItemAction(
     ...readScheduleFields(formData, null),
     who: "",
   };
+  // 새 장소의 지역(#247). 다른 칸과 함께 쿼리 전에 읽고 검사한다.
+  const regionPick = newPlaceRegionPick(formData);
   const [trip, item, budgetRows] = await Promise.all([
     getTrip(user.id, tripId),
     getScheduleItem(user.id, tripId, itemId),
@@ -852,10 +872,11 @@ export async function updateScheduleItemAction(
     },
   );
   const people = bone ? readPeople(formData) : undefined;
-  if (!parsed.ok || !money.ok || people === null) {
+  if (!parsed.ok || !money.ok || people === null || !regionPick.ok) {
     return {
       values,
       errors: {
+        ...(regionPick.ok ? {} : { place: REGION_INVALID }),
         ...(parsed.ok ? {} : parsed.errors),
         ...(money.ok ? {} : money.errors),
       },
@@ -894,6 +915,7 @@ export async function updateScheduleItemAction(
         coords,
         region,
       ),
+    regionPick.region,
   );
   if (outcome.kind === "error") {
     return {
