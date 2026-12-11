@@ -4,12 +4,20 @@
 // Vercel 밖(로컬·CI)에서는 metric 이 아무것도 하지 않는다.
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === "nodejs") {
-    const [{ installLogScrub }, { metric }] = await Promise.all([
-      import("@/lib/log-scrub"),
-      import("@vercel/functions"),
-    ]);
+    const { installLogScrub } = await import("@/lib/log-scrub");
+    // 거르개는 지표 모듈을 불러오지 못해도 설치되어야 한다. metric 은 처음 쓸 때 불러오고, 실패하면 세지 않는다.
+    let metric: ((name: string, value: number) => void) | null | undefined;
+    const loading = import("@vercel/functions").then(
+      (m) => {
+        metric = m.metric;
+      },
+      () => {
+        metric = null;
+      },
+    );
     installLogScrub(console, {
-      onError: () => metric("app.server_error", 1),
+      onError: () => metric?.("app.server_error", 1),
     });
+    await loading;
   }
 }
