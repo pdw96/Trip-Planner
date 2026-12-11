@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  isScheduledPlace,
-  scheduleDaysByPlace,
-  splitByScheduled,
-} from "./place-groups.ts";
+import { scheduleDaysByPlace, splitByScheduled } from "./place-groups.ts";
 
 const scheduledRow = (row) => row.days.length > 0;
 
@@ -53,12 +49,4 @@ test("scheduleDaysByPlace: 모두의 일정은 place_id, 나만 일정은 같은
     Object.fromEntries(scheduleDaysByPlace(items, places, dayNumberOf)),
     { p1: [1, 2], p2: [1, 2] },
   );
-});
-
-test("isScheduledPlace: 보이는 일차가 있거나 남의 나만 일정의 Google 장소면 지정", () => {
-  const hidden = new Set(["g9"]);
-  assert.equal(isScheduledPlace({ googlePlaceId: "g1" }, [2], hidden), true);
-  assert.equal(isScheduledPlace({ googlePlaceId: "g9" }, [], hidden), true);
-  assert.equal(isScheduledPlace({ googlePlaceId: "g1" }, [], hidden), false);
-  assert.equal(isScheduledPlace({ googlePlaceId: "g1" }, [], new Set()), false);
 });

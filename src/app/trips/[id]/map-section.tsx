@@ -5,7 +5,7 @@ import {
   setPlaceRegion,
 } from "@/db/queries/places";
 import {
-  listHiddenBonePlaceGoogleIds,
+  listPlaceIdsInHiddenBones,
   listScheduleItems,
   setBoneCoords,
 } from "@/db/queries/schedule-items";
@@ -24,7 +24,7 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
-import { isScheduledPlace, scheduleDaysByPlace } from "@/lib/place-groups";
+import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
   type SeenRegion,
@@ -50,12 +50,12 @@ export async function MapSection({
   trip: Trip;
 }) {
   const tripRange = { startDate: trip.startDate, endDate: trip.endDate };
-  const [placeRows, baseRows, listedItems, hiddenBoneGoogleIds] =
+  const [placeRows, baseRows, listedItems, hiddenBonePlaceIds] =
     await Promise.all([
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
       listScheduleItems(userId, trip.id),
-      listHiddenBonePlaceGoogleIds(userId, trip.id, tripRange),
+      listPlaceIdsInHiddenBones(userId, trip.id, tripRange),
     ]);
   // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7).
   const [placesNow, itemRows] = await Promise.all([
@@ -74,8 +74,8 @@ export async function MapSection({
 
   // 장소별 "N일차 일정"(나만 일정은 같은 Google 장소로 센다). 여행 기간 밖 일정은 셈하지 않는다.
   const scheduleDays = scheduleDaysByPlace(itemRows, placesNow, dayNumberOf);
-  // 남의 나만 일정에 쓴 Google 장소(일차 없이 일정 지정 판정에만, #210).
-  const hiddenScheduled = new Set(hiddenBoneGoogleIds);
+  // 남의 나만 일정이 쓴 장소(일차 없이 일정 지정 판정에만, #210).
+  const hiddenScheduled = new Set(hiddenBonePlaceIds);
 
   const places: PanelPlace[] = placesNow.map((p) => ({
     id: p.id,
@@ -86,11 +86,7 @@ export async function MapSection({
     lat: p.lat,
     lng: p.lng,
     scheduleDays: scheduleDays.get(p.id) ?? [],
-    scheduled: isScheduledPlace(
-      p,
-      scheduleDays.get(p.id) ?? [],
-      hiddenScheduled,
-    ),
+    scheduled: scheduleDays.has(p.id) || hiddenScheduled.has(p.id),
     ...placeRegion(p),
   }));
 
