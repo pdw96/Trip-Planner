@@ -58,6 +58,7 @@ function dayTravel(
       toItemId: leg.toItemId,
       fromLabel: leg.from.label,
       toLabel: leg.to.label,
+      fromPlaceId: leg.from.id,
       toPlaceId: leg.to.id,
       distanceText: formatDistance(leg.straightMeters),
       directionsUrl: directionsUrl(leg.from, leg.to),

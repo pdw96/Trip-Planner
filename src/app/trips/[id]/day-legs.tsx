@@ -2,7 +2,12 @@
 
 import { useId, useState } from "react";
 import { lineClass } from "@/lib/day-line";
-import { type NaverRule, NOTICES, type Notice } from "@/lib/leg-display";
+import {
+  type NaverOrigin,
+  type NaverRule,
+  NOTICES,
+  type Notice,
+} from "@/lib/leg-display";
 import { NaverLink } from "./naver-link";
 
 // N일차 구간 목록(지도 아래). 표시만 한다. 무엇을 보일지는 trip-map-panel 이 정한다.
@@ -20,7 +25,12 @@ export type LegRow = {
   distanceText: string;
   directionsUrl: string;
   // 네이버로 여는 도착지(#36, #134): 장소 id(잔뼈는 "item:…")와 이름표. 아니면 null.
-  naver: { placeId: string; label: string } | null;
+  // 출발지(앞 장소)도 네이버로 열 수 있으면 네이버 길찾기의 출발지로 쓴다(#109 뒤). 아니면 null(현재 위치에서 출발).
+  naver: {
+    placeId: string;
+    label: string;
+    from: NaverOrigin | null;
+  } | null;
 };
 
 export function DayLegs({
@@ -88,6 +98,7 @@ export function DayLegs({
                   rule={naverMap}
                   placeId={row.naver.placeId}
                   label={row.naver.label}
+                  from={row.naver.from}
                 />
               )}
             </span>

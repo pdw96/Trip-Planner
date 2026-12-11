@@ -6,6 +6,7 @@ import {
   fallbackRule,
   legText,
   NOTICES,
+  naverOrigin,
   naverPlaceUrl,
   naverRule,
   naverSearchQuery,
@@ -319,4 +320,22 @@ test("naverPlaceUrl: 규칙의 지역 이름은 목록 장소에만", () => {
   assert.equal(q(naverPlaceUrl(rule, "a", "청춘회집")), "부산 청춘회집");
   assert.equal(q(naverPlaceUrl(rule, "b", "청춘회집")), "청춘회집");
   assert.equal(q(naverPlaceUrl(rule, null, "청춘회집")), "청춘회집");
+});
+
+test("naverOrigin: 앞 장소도 네이버로 열리고 이름표가 있을 때만 출발지로 쓴다", () => {
+  const rule = naverRule(
+    [
+      { id: "a", countryCode: "KR" },
+      { id: "b", countryCode: "JP" },
+    ],
+    "KR",
+  );
+  assert.deepEqual(naverOrigin(rule, "a", "숙소"), {
+    placeId: "a",
+    label: "숙소",
+  });
+  assert.equal(naverOrigin(rule, "b", "도쿄역"), null);
+  assert.equal(naverOrigin(rule, "a", null), null);
+  assert.equal(naverOrigin(rule, "a", ""), null);
+  assert.equal(naverOrigin(rule, null, "숙소"), null);
 });

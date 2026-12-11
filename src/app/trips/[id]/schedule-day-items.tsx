@@ -29,7 +29,7 @@ import {
   useTransition,
 } from "react";
 import { errorTextClass } from "@/app/ui/styles";
-import { legText, NOTICES, opensNaver } from "@/lib/leg-display";
+import { legText, NOTICES, naverOrigin, opensNaver } from "@/lib/leg-display";
 import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
 import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
@@ -241,6 +241,7 @@ export function ScheduleDayItems({
       toItemId: leg.toItemId,
       fromLabel: travel.labels[leg.fromId] ?? null,
       toLabel: travel.labels[leg.toId] ?? null,
+      fromPlaceId: leg.fromId,
       toPlaceId: leg.toId,
       text: leg.text !== "" ? leg.text : `직선 ${leg.distanceText}`,
       directionsUrl: leg.directionsUrl,
@@ -395,6 +396,7 @@ function TravelLine({
               rule={rule}
               placeId={line.toPlaceId}
               label={naverLabel}
+              from={naverOrigin(rule, line.fromPlaceId, line.fromLabel)}
             />
           </>
         )}
