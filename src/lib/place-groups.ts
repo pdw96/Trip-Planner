@@ -1,13 +1,13 @@
-// "가 볼 곳" 을 일정 미지정·지정으로 나눈다(#210). 일정 일차가 하나라도 있으면 지정. 각 묶음은 입력 순서를 지킨다
+// "가 볼 곳" 을 일정 미지정·지정으로 나눈다(#210). 각 묶음은 입력 순서를 지킨다
 // (기준점 가까운 순 정렬을 그대로 쓴다). 순수 함수 — npm test 가 직접 읽으므로 다른 모듈을 import 하지 않는다.
 export function splitByScheduled<T>(
   rows: readonly T[],
-  daysOf: (row: T) => readonly number[],
+  isScheduled: (row: T) => boolean,
 ): { unscheduled: T[]; scheduled: T[] } {
   const unscheduled: T[] = [];
   const scheduled: T[] = [];
   for (const row of rows) {
-    (daysOf(row).length > 0 ? scheduled : unscheduled).push(row);
+    (isScheduled(row) ? scheduled : unscheduled).push(row);
   }
   return { unscheduled, scheduled };
 }
@@ -53,4 +53,14 @@ export function scheduleDaysByPlace(
   return new Map(
     [...days].map(([id, set]) => [id, [...set].sort((a, b) => a - b)]),
   );
+}
+
+// 일정 지정인가: 내게 보이는 일정의 일차가 있거나, 남의 나만 일정(내게 보이지 않음)이 같은 Google 장소를 썼다.
+// 남의 나만 일정은 일차를 알리지 않고 이 판정에만 쓴다(#210 사용자 결정 2026-12-11).
+export function isScheduledPlace(
+  place: { googlePlaceId: string },
+  visibleDays: readonly number[],
+  hiddenGoogleIds: ReadonlySet<string>,
+): boolean {
+  return visibleDays.length > 0 || hiddenGoogleIds.has(place.googlePlaceId);
 }

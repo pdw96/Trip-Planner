@@ -262,7 +262,7 @@ function PanelBody({
   // 가 볼 곳은 일정 미지정 · 접힌 일정 지정으로 나눈다(#210). [전체]에서 지도 핀으로 접힌 장소를 고르면 펼친다.
   // 나누기는 일차가 있는지만 본다. 고치는 중인 장소는 고치기를 연 때의 묶음을 따른다.
   const { unscheduled, scheduled } = splitByScheduled(listed, ({ place }) =>
-    place.id !== editingId ? place.scheduleDays : editingScheduled ? [0] : [],
+    place.id !== editingId ? place.scheduled : editingScheduled,
   );
 
   function onPinClick(placeId: string) {
@@ -286,7 +286,7 @@ function PanelBody({
             editing={editingId === place.id}
             onEdit={() => {
               setEditingId(place.id);
-              setEditingScheduled(place.scheduleDays.length > 0);
+              setEditingScheduled(place.scheduled);
             }}
             onCloseEdit={() =>
               setEditingId((current) => (current === place.id ? null : current))

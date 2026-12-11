@@ -4,7 +4,11 @@ import {
   setPlaceCoords,
   setPlaceRegion,
 } from "@/db/queries/places";
-import { listScheduleItems, setBoneCoords } from "@/db/queries/schedule-items";
+import {
+  listHiddenBonePlaceGoogleIds,
+  listScheduleItems,
+  setBoneCoords,
+} from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import type { Place, ScheduleItem } from "@/db/schema";
@@ -20,7 +24,7 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
-import { scheduleDaysByPlace } from "@/lib/place-groups";
+import { isScheduledPlace, scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
   type SeenRegion,
@@ -45,11 +49,14 @@ export async function MapSection({
   userId: string;
   trip: Trip;
 }) {
-  const [placeRows, baseRows, listedItems] = await Promise.all([
-    listPlaces(userId, trip.id),
-    listTripBases(userId, trip.id),
-    listScheduleItems(userId, trip.id),
-  ]);
+  const tripRange = { startDate: trip.startDate, endDate: trip.endDate };
+  const [placeRows, baseRows, listedItems, hiddenBoneGoogleIds] =
+    await Promise.all([
+      listPlaces(userId, trip.id),
+      listTripBases(userId, trip.id),
+      listScheduleItems(userId, trip.id),
+      listHiddenBonePlaceGoogleIds(userId, trip.id, tripRange),
+    ]);
   // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7).
   const [placesNow, itemRows] = await Promise.all([
     refreshStaleCoords(userId, placeRows),
@@ -67,6 +74,8 @@ export async function MapSection({
 
   // 장소별 "N일차 일정"(나만 일정은 같은 Google 장소로 센다). 여행 기간 밖 일정은 셈하지 않는다.
   const scheduleDays = scheduleDaysByPlace(itemRows, placesNow, dayNumberOf);
+  // 남의 나만 일정에 쓴 Google 장소(일차 없이 일정 지정 판정에만, #210).
+  const hiddenScheduled = new Set(hiddenBoneGoogleIds);
 
   const places: PanelPlace[] = placesNow.map((p) => ({
     id: p.id,
@@ -77,6 +86,11 @@ export async function MapSection({
     lat: p.lat,
     lng: p.lng,
     scheduleDays: scheduleDays.get(p.id) ?? [],
+    scheduled: isScheduledPlace(
+      p,
+      scheduleDays.get(p.id) ?? [],
+      hiddenScheduled,
+    ),
     ...placeRegion(p),
   }));
 
@@ -96,7 +110,6 @@ export async function MapSection({
   // 잔뼈의 장소는 item:<id> 열쇠의 정류장으로 더한다. "가 볼 곳"·[전체] 핀(places)에는 넣지 않는다(§5.7).
   const { rows: routeRows, places: bonePlaces } = withBonePlaces(itemRows);
   for (const place of bonePlaces) routePlaces.set(place.id, place);
-  const tripRange = { startDate: trip.startDate, endDate: trip.endDate };
   // 동선 순서는 척추 순서 + 잔뼈는 시각으로 건 순서(hangBones). day-route-loader·일정 칸과 같은 함수다.
   const routes = routesByDate(
     days.map((d) => d.date),
@@ -246,6 +259,7 @@ function bonePanelPlaces(stops: RoutePlace[], dayNumber: number): PanelPlace[] {
       lat: p.lat,
       lng: p.lng,
       scheduleDays: [dayNumber],
+      scheduled: true,
       regionLabel: "",
       region: EMPTY_REGION_IDS,
     }));
