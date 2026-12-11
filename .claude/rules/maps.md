@@ -53,6 +53,10 @@ paths:
 - 지도는 서버가 그린 SVG(`src/lib/geo-svg.ts`, 순수). 경계 표·지역 표는 브라우저로 보내지 않는다. 경계가 없으면 그 부분만 빠지고 Vercel 로그 `[region-geo] 경계 없음: <ID>`.
 - 세는 장소는 여행 한 줄(#134)과 같은 `resolveCountedStops`(`src/lib/regions.ts`). `loadTripLists(..., { visited: true })` 일 때만 집계한다.
 
+## 가 볼 곳(#210)
+
+- 장소가 일정에 쓰였는지는 `src/lib/place-groups.ts` 의 `scheduleDaysByPlace` 하나로 센다. 모두의 일정(척추)은 `place_id`, 나만 일정(잔뼈)은 `place_id` 가 늘 비어 있어 같은 `place_google_id` 의 장소로 센다. 일정과 장소를 잇는 새 기능도 두 경로를 다 본다(#251 이 잔뼈를 빠뜨려 #252 로 고침).
+
 ## 공휴일
 
 - Vercel 환경 변수 `DATA_GO_KR_SERVICE_KEY`(Production·Preview). 세션에서는 `apis.data.go.kr` 이 막혀 있다. 실패하면 Vercel 로그에 `[holidays]` 한 줄(키는 가림).
