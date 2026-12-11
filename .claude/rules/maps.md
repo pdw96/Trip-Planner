@@ -55,7 +55,7 @@ paths:
 
 ## 가 볼 곳(#210)
 
-- 장소가 일정에 쓰였는지는 `src/lib/place-groups.ts` 의 `scheduleDaysByPlace` 하나로 센다. 모두의 일정(척추)은 `place_id`, 나만 일정(잔뼈)은 `place_id` 가 늘 비어 있어 같은 `place_google_id` 의 장소로 센다. 일정과 장소를 잇는 새 기능도 두 경로를 다 본다(#251 이 잔뼈를 빠뜨려 #252 로 고침).
+- 장소가 일정에 쓰였는지는 `src/lib/place-groups.ts` 의 `scheduleDaysByPlace` 하나로 센다. 모두의 일정(척추)은 `place_id`, 나만 일정(잔뼈)은 `place_id` 가 늘 비어 있어 같은 `place_google_id` 의 장소로 센다. 일정과 장소를 잇는 새 기능도 두 경로를 다 본다(잔뼈를 세지 않던 빠짐이 #251 배포 뒤 드러나 #252 로 고침).
 
 ## 공휴일
 
