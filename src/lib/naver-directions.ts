@@ -102,15 +102,24 @@ export function mobilePlatform(userAgent: string): MobilePlatform | null {
   return null;
 }
 
-// 공식 가이드(URL Scheme, route/public): 출발지 slat/slng 를 비우면 휴대폰 현재 위치에서 출발한다.
+// 공식 가이드(URL Scheme, route/public): 출발지 slat/slng/sname 을 주면 그곳에서, 비우면 휴대폰 현재 위치에서 출발한다.
+// 출발지는 일정의 앞 장소를 네이버에서 고른 후보다(#109 뒤 사용자 결정 2026-12-11). 앞 장소가 없으면 null.
 // appname 은 모바일 웹이면 웹 페이지 URL. 안드로이드는 intent:// 로 열어 앱이 없으면 Play 스토어로 간다(가이드).
 export function naverRouteUrl(
   platform: MobilePlatform,
   dest: { lat: number; lng: number; name: string },
   appname: string,
+  origin: { lat: number; lng: number; name: string } | null = null,
 ): string {
   // URLSearchParams 는 빈칸을 "+" 로 쓰는데, 앱이 "+" 를 글자로 보일 수 있어 %20 으로 쓴다.
   const query = [
+    ...(origin
+      ? [
+          ["slat", String(origin.lat)],
+          ["slng", String(origin.lng)],
+          ["sname", origin.name],
+        ]
+      : []),
     ["dlat", String(dest.lat)],
     ["dlng", String(dest.lng)],
     ["dname", dest.name],

@@ -8,7 +8,8 @@ export type LineLeg = {
   // 출발·도착 장소 이름표(모르면 null).
   fromLabel: string | null;
   toLabel: string | null;
-  // 도착 장소 id(네이버 지도로 열지 정할 때 쓴다, #134). 잔뼈 정류장은 item:<id>.
+  // 출발·도착 장소 id(네이버 지도로 열지·네이버 길찾기 출발지로 쓸지 정할 때 쓴다, #134·#109). 잔뼈 정류장은 item:<id>.
+  fromPlaceId: string | null;
   toPlaceId: string | null;
 };
 

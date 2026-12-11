@@ -241,6 +241,19 @@ export function opensNaver(rule: NaverRule, placeId: string | null): boolean {
   return rule.fallback;
 }
 
+// 네이버 길찾기의 출발지(#109 뒤 사용자 결정 2026-12-11: 앞 장소 → 다음 장소). 앞 장소도 네이버로 열리는 곳이고
+// 이름표가 있을 때만 준다. 아니면 null 이고 네이버 앱은 현재 위치에서 출발한다. 잔뼈(item:…)는 받는 쪽이 uuid 로 거른다.
+export type NaverOrigin = { placeId: string; label: string };
+
+export function naverOrigin(
+  rule: NaverRule,
+  placeId: string | null,
+  label: string | null,
+): NaverOrigin | null {
+  if (placeId === null || !label || !opensNaver(rule, placeId)) return null;
+  return { placeId, label };
+}
+
 // 네이버 지도 이름 검색. 이름표와 사람이 고른 지역의 이름(#109, 우리 표)만 넘긴다: Google 좌표·장소 id 는 Google 이 아닌 지도와 함께 쓰지 못한다(Google 약관).
 // 네이버는 휴대폰 현재 위치 근처부터 찾으므로 지역 이름을 앞에 붙인다("부산 청춘회집"). 이름표가 이미 지역 이름으로 시작하면("부산 청춘회집") 붙이지 않는다.
 // 이름표 속 낱말과 비교하지 않는다: "대구뽈찜"·"고성 막국수"(강원/경남)처럼 지역이 빠지면 안 되는 이름이 있다.

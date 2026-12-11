@@ -112,3 +112,29 @@ test("naverRouteUrl: 출발지 없이 도착지만, 안드로이드는 intent", 
     ios.slice("nmap://".length),
   );
 });
+
+test("naverRouteUrl: 출발지를 주면 slat/slng/sname 을 도착지 앞에 넣는다", () => {
+  const dest = { lat: 35.1346862, lng: 129.0947494, name: "청춘회집" };
+  const origin = { lat: 35.1631, lng: 129.1639, name: "해운대 숙소" };
+  const app = "https://trip-planner-beta-pink.vercel.app";
+  const ios = naverRouteUrl("ios", dest, app, origin);
+  const q = new URLSearchParams(ios.slice(ios.indexOf("?") + 1));
+  assert.equal(q.get("slat"), "35.1631");
+  assert.equal(q.get("slng"), "129.1639");
+  assert.equal(q.get("sname"), "해운대 숙소");
+  assert.equal(q.get("dlat"), "35.1346862");
+  assert.equal(q.get("appname"), app);
+  assert.ok(ios.indexOf("slat=") < ios.indexOf("dlat="));
+  assert.ok(!ios.includes("+"));
+
+  const android = naverRouteUrl("android", dest, app, origin);
+  assert.equal(
+    android.slice("intent://".length, android.indexOf("#")),
+    ios.slice("nmap://".length),
+  );
+  // null 이면 지금처럼 현재 위치에서 출발.
+  assert.equal(
+    naverRouteUrl("ios", dest, app, null),
+    naverRouteUrl("ios", dest, app),
+  );
+});
