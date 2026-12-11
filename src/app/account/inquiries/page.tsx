@@ -10,7 +10,7 @@ import { inquiryDate } from "./format";
 import { DeleteInquiryButton, InquiryForm } from "./inquiry-form";
 
 // 앱 안 문의(#144). 보내기와 내 문의·답 보기. 보내기는 처리방침에 문의 항목이 적힌 판(appInquiry)이 시행되는 동안만.
-// 뒤 판이 표지를 빼도 이미 보낸 문의는 보고 지울 수 있다(처리방침 12번).
+// 뒤 판이 표지를 빼도 이미 보낸 문의는 보고 지울 수 있다(처리방침 2026-12-13 판 9번).
 export default function InquiriesPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6">
