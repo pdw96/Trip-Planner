@@ -48,7 +48,8 @@
 | 서버 오류(5xx) | `vercel.request.count` | count, `httpStatus >= 500`, 화면에서 고를 수 있으면 Production 만 | 0 초과 | 5분 |
 | 앱 오류 | `app.server_error` | sum | 0 초과 | 5분 |
 
-- 알림 수단: Vercel Notifications(이메일·푸시).
+- 알림 수단: Vercel Notifications(이메일·푸시). 모니터에 받는 주소를 적는 칸은 없고(보낼 곳은 Vercel Notifications·Slack·계정 웹훅뿐 — `vercel monitors notifications` 문서), 메일은 운영자의 Vercel 계정(개인) 메일로 간다고 본다(Claude 해석, 원문 페이지는 세션 네트워크가 막아 직접 읽지 못함).
+- 받는 곳(사용자 결정 2026-12-11): 운영자 전용 Google 계정(`OPERATOR_EMAIL`, #258·#259). 개인 Gmail 에 "Vercel 알림 메일을 운영자 Gmail 로 전달" 필터를 만든다 — 전달 주소 추가·승인 → 시험 알림에 보이는 보낸 사람 주소로 필터. 운영자 Gmail 을 Vercel 팀원으로 더하지 않는다(좌석 요금, 프로덕션 배포·환경 변수에 닿는 권한이 늘어 권한 기록 대상).
 - 실제 화면 이름이 다르면 화면을 따르고 세션에 알려 준다. 화면 대신 `vercel monitors add --project trip-planner --body <파일>` 로 넣을 수 있게 세션이 JSON 두 개를 PR 본문에 준비한다.
 - 순서: 5xx 모니터와 알림 시험은 머지 전에 해도 된다. 앱 오류 모니터는 머지 배포 뒤 건다. 지표가 한 번도 오지 않으면 화면 목록에 이름이 없을 수 있다 — 그러면 CLI JSON 으로 넣거나, 아래 '지표 등록'으로 먼저 지표를 띄운다.
 
