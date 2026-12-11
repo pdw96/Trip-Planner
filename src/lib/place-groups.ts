@@ -15,7 +15,8 @@ export function splitByScheduled<T>(
 // 장소마다 그 장소를 쓴 일정의 일차("N일차 일정", 일정 미지정·지정 나누기). 여행 기간 밖 날짜는 셈하지 않는다.
 // 모두의 일정은 place_id 로 잇는다. 나만 일정(잔뼈, for_user_id 있음)은 place_id 가 늘 비고 Google 장소를
 // 자기 칸(place_google_id)에 두므로, 같은 Google 장소인 "가 볼 곳" 장소에 센다(#210 배포 뒤 사용자 확인).
-// items 는 이 사용자가 볼 수 있는 일정뿐이어야 한다(listScheduleItems).
+// items 는 이 사용자가 볼 수 있는 일정뿐이어야 한다(listScheduleItems). 그래서 나만 일정은 내 것과, 남이 나를 함께 가는
+// 사람으로 넣은 것(내 동선에도 들어간다)을 센다.
 export function scheduleDaysByPlace(
   items: readonly {
     date: string;

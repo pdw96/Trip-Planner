@@ -36,6 +36,8 @@ test("scheduleDaysByPlace: 모두의 일정은 place_id, 나만 일정은 같은
     { date: "2027-01-01", placeId: "p1", forUserId: null, placeGoogleId: null },
     { date: "2026-12-31", placeId: "p1", forUserId: null, placeGoogleId: null },
     { date: "2026-12-31", placeId: null, forUserId: "u1", placeGoogleId: "g2" },
+    // 남이 나를 함께 가는 사람으로 넣은 나만 일정(보이는 것만 들어온다)
+    { date: "2027-01-01", placeId: null, forUserId: "u2", placeGoogleId: "g2" },
     // 여행 기간 밖
     { date: "2027-01-05", placeId: "p3", forUserId: null, placeGoogleId: null },
     // 가 볼 곳에 없는 Google 장소의 나만 일정
@@ -45,6 +47,6 @@ test("scheduleDaysByPlace: 모두의 일정은 place_id, 나만 일정은 같은
   ];
   assert.deepEqual(
     Object.fromEntries(scheduleDaysByPlace(items, places, dayNumberOf)),
-    { p1: [1, 2], p2: [1] },
+    { p1: [1, 2], p2: [1, 2] },
   );
 });
