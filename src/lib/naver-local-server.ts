@@ -1,3 +1,4 @@
+import { logServerError } from "@/lib/server-error";
 import "server-only";
 import {
   NAVER_LOCAL_MAX,
@@ -33,7 +34,7 @@ export async function searchNaverLocal(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      console.error(`[naver] 지역 검색 실패 ${res.status}`);
+      logServerError(`[naver] 지역 검색 실패 ${res.status}`);
       return { ok: false, reason: "failed" };
     }
     const body: unknown = await res.json();
@@ -41,12 +42,12 @@ export async function searchNaverLocal(
     const items = naverLocalItemCount(body);
     if (items > 0 && places.length === 0) {
       // 결과는 있는데 모두 버렸다(좌표가 한국 밖이거나 형식이 다름). 엉뚱한 곳을 열지 않게 실패로 보인다.
-      console.error(`[naver] 지역 검색 결과를 읽지 못함 ${items}건`);
+      logServerError(`[naver] 지역 검색 결과를 읽지 못함 ${items}건`);
       return { ok: false, reason: "failed" };
     }
     return { ok: true, places };
   } catch (error) {
-    console.error(
+    logServerError(
       "[naver] 지역 검색 실패",
       error instanceof Error ? error.name : "unknown",
     );

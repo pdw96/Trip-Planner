@@ -2,6 +2,7 @@ import { cacheLife } from "next/cache";
 import { loadPurgeSummary } from "@/db/queries/purge";
 import { loadStatsRaw } from "@/db/queries/stats";
 import { placeRegionLabel } from "@/lib/region-lookup";
+import { logServerError } from "@/lib/server-error";
 import { keyMatches, kstDate } from "@/lib/stats-guard";
 import {
   type PurgeSummary,
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
   const [stats, purge] = await Promise.all([
     getDailyStats(kstDate(new Date())),
     loadPurgeSummary().catch((error: unknown) => {
-      console.error("stats: 정리 기록을 읽지 못함", error);
+      logServerError("stats: 정리 기록을 읽지 못함", error);
       return null;
     }),
   ]);

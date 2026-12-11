@@ -36,12 +36,16 @@
 
 ### 코드
 
-- `src/lib/log-scrub.ts` 의 `installLogScrub(target, options?)` 에 선택 인자 `onError?: () => void` 를 더한다. `error` 메서드가 불릴 때 거른 출력 뒤 `onError` 를 부른다. `onError` 가 던져도 로그는 그대로 나가고 예외는 삼킨다(로그가 지표 때문에 깨지면 안 된다). 다른 메서드(`warn` 등)는 부르지 않는다. 이 모듈은 단위 시험 대상인 순수 모듈이라 `@vercel/functions` 를 import 하지 않는다(콜백으로 받는다).
-- `src/instrumentation.ts` 가 `@vercel/functions` 의 `metric` 을 불러 `onError: () => metric("app.server_error", 1)` 로 넘긴다. 속성(attributes)은 붙이지 않는다 — 오류 글자에서 뽑은 값이 회원 데이터일 수 있다. `metric` 은 Vercel 밖(로컬·CI)에서는 아무것도 하지 않는다(설치된 3.12.0 소스: IPC 도 `VERCEL_CUSTOM_METRICS_PATH` 도 없으면 바로 돌아간다).
-- Next 가 잡지 못한 렌더·Server Action 오류를 `console.error` 로 찍는지 로컬에서 확인한다(그러면 그것도 이 지표에 잡힌다). 찍지 않더라도 5xx 모니터가 받친다.
-- 단위 시험(`src/lib/log-scrub.test.mjs`): `error` 한 번에 `onError` 한 번, `warn`·`log` 에는 0번, `onError` 가 던져도 원래 출력이 나가는지.
+> **2026-12-12 고침(#266 배포 뒤).** 처음 설계(로그 거르개가 `console.error` 마다 센다)는 Vercel 런타임 안에서 라이브러리 경고(`console.warn`, Google 인증 라이브러리의 `fromJSON` 안내)도 오류로 세었다. 안쪽 호출을 빼는 고침(#266)도 새 배포에서 경고마다 숫자가 올라 듣지 않았다. Vercel 이 console 을 어떻게 감싸는지는 볼 수 없으므로 console 을 가로채 세는 방식을 버리고, 오류를 직접 센다(사용자 선택).
 
-### 운영자 설정 (Vercel 팀 Settings → Alerts → Add Monitor → Custom, 프로젝트 `trip-planner`)
+- `src/lib/server-error.ts`: `logServerError(...args)` 는 `console.error` 로 남기고(거르개가 회원 데이터를 지운다, #149) `app.server_error` 에 1을 남긴다. 서버 코드가 잡은 오류는 모두 이것으로 남긴다(`console.error` 를 직접 쓰지 않는다). 지표 모듈을 못 불러오거나 `metric` 이 던져도 로그와 요청은 그대로다.
+- `src/instrumentation.ts`: `register()` 가 거르개를 설치하고 지표 모듈을 미리 불러 둔다. Next 공식 `onRequestError` 가 처리되지 않은 요청 오류(렌더·Route Handler·Server Action)마다 한 번 센다. 오류 내용은 Next 가 따로 로그에 남긴다.
+- 지표에 속성(attributes)은 붙이지 않는다 — 오류 글자에서 뽑은 값이 회원 데이터일 수 있다. `metric` 은 Vercel 밖(로컬·CI)에서는 아무것도 하지 않는다.
+- 알림 메일의 숫자는 건수 추정이다: 잡아서 `logServerError` 로 남긴 뒤 다시 던진 오류는 `onRequestError` 가 또 세어 2가 된다. 실제 건수는 운영자가 Logs 에서 본다.
+- 세지 않는 것: 라이브러리가 직접 찍는 `console.error`·`console.warn`, 요청 밖에서 처리되지 않은 예외(프로세스가 죽으면 5xx 로 잡힌다).
+- 단위 시험(`src/lib/server-error.test.mjs`): 한 번에 1·속성 없음, 지표 모듈 실패·`metric` 이 던질 때 던지지 않음, `logServerError` 가 그대로 찍고 한 번 셈, `console.warn`·`console.error` 직접 호출은 세지 않음. `onRequestError` 는 로컬 개발 서버에서 페이지 오류 한 번에 한 번, 같은 요청의 `console.warn` 은 0번인 것을 확인했다.
+
+### 운영자 설정 (Vercel → Observability → Alerts → Blank Monitor, Custom, 프로젝트 `trip-planner`)
 
 | 모니터 | 지표 | 집계 · 필터 | 조건 | 창 |
 |---|---|---|---|---|
