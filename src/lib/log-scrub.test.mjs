@@ -337,3 +337,42 @@ test("install once counts once: 두 번 설치해도 한 번", () => {
   target.error("x");
   assert.equal(counter.n, 1);
 });
+
+test("nested error not counted: 다른 console 메서드 안에서 불린 error 는 세지 않는다", () => {
+  // Vercel 런타임처럼 warn 이 안에서 console.error 를 다시 부르는 경우(#263 배포 뒤 확인).
+  const calls = [];
+  const counter = { n: 0 };
+  const target = {
+    error: (...a) => calls.push(["error", ...a]),
+    warn: (...a) => target.error(...a),
+    log: (...a) => calls.push(["log", ...a]),
+    info: (...a) => calls.push(["info", ...a]),
+    debug: (...a) => calls.push(["debug", ...a]),
+  };
+  installLogScrub(target, { onError: () => counter.n++ });
+  target.warn("w");
+  assert.equal(counter.n, 0);
+  assert.equal(calls.length, 1);
+  target.error("e");
+  assert.equal(counter.n, 1);
+});
+
+test("nested error inside error: error 안에서 다시 불린 error 는 한 번만 센다", () => {
+  const counter = { n: 0 };
+  let inner = false;
+  const target = {
+    error: () => {
+      if (!inner) {
+        inner = true;
+        target.error("again");
+      }
+    },
+    warn: () => {},
+    log: () => {},
+    info: () => {},
+    debug: () => {},
+  };
+  installLogScrub(target, { onError: () => counter.n++ });
+  target.error("x");
+  assert.equal(counter.n, 1);
+});

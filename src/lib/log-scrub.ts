@@ -210,6 +210,8 @@ function scrubArgs(args: unknown[], skip: number): unknown[] {
 // options.onError: console.error 가 한 번 불릴 때마다(거르기가 실패해도) 한 번 부른다. 배포 뒤 오류 알림 지표용(#263,
 // docs/superpowers/specs/2026-12-11-deploy-error-alerts-design.md). 콜백에는 아무것도 넘기지 않는다 — 오류 글자의 값은
 // 회원 데이터일 수 있어 지표 속성으로 내보내지 않는다. 콜백이 던져도 로그는 이미 찍혔고 예외는 삼킨다.
+// 다른 console 호출이 찍히는 도중에 안에서 불린 error 는 세지 않는다: Vercel 런타임은 warn 을 안에서 console.error 로
+// 넘기는 것으로 보여(#263 배포 뒤, 경고 한 줄마다 지표가 1 올랐다) 그대로 두면 경고가 오류로 세진다.
 export function installLogScrub(
   target: Pick<Console, "error" | "warn" | "log" | "info" | "debug" | "assert">,
   options: { onError?: () => void } = {},
@@ -217,6 +219,7 @@ export function installLogScrub(
   const marked = target as unknown as Record<symbol, unknown>;
   if (marked[INSTALLED]) return;
   marked[INSTALLED] = true;
+  let depth = 0;
   for (const method of METHODS) {
     const original = target[method] as (...args: unknown[]) => void;
     if (typeof original !== "function") continue;
@@ -228,8 +231,14 @@ export function installLogScrub(
       } catch {
         safe = skip ? [args[0], SCRUB_FAILED] : [SCRUB_FAILED];
       }
-      original.apply(target, safe);
-      if (method === "error") {
+      const outermost = depth === 0;
+      depth++;
+      try {
+        original.apply(target, safe);
+      } finally {
+        depth--;
+      }
+      if (method === "error" && outermost) {
         try {
           options.onError?.();
         } catch {
