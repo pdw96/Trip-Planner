@@ -6,6 +6,7 @@ import { naverSearchQuery, opensNaver } from "@/lib/leg-display";
 import type { NaverPlace } from "@/lib/naver-directions";
 import { searchNaverLocal } from "@/lib/naver-local-server";
 import { placeNaverHint } from "@/lib/region-lookup";
+import { logServerError } from "@/lib/server-error";
 import { getCurrentUser } from "@/lib/session";
 import { loadNaverRule } from "../../trip-regions";
 
@@ -65,7 +66,7 @@ export async function GET(
     if (!result.ok) return json(FAILED, result.reason === "no-key" ? 503 : 502);
     return json({ ok: true, places: result.places }, 200);
   } catch (error) {
-    console.error(
+    logServerError(
       "[naver] 후보 요청 실패:",
       error instanceof Error ? error.name : "unknown",
     );

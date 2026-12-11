@@ -1,3 +1,4 @@
+import { logServerError } from "@/lib/server-error";
 import "server-only";
 import type { LatLng } from "@/lib/geo";
 import {
@@ -82,7 +83,7 @@ async function call(
     }
     if (!res.ok) {
       const gs = errorStatus(body);
-      console.error(
+      logServerError(
         `[${tag}] ${operation}: HTTP ${res.status}${gs ? ` ${gs}` : ""}`,
       );
       return { ok: false, status: res.status, googleStatus: gs };
@@ -90,7 +91,7 @@ async function call(
     return { ok: true, body };
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";
-    console.error(`[${tag}] ${operation}: 요청 실패 ${name}`);
+    logServerError(`[${tag}] ${operation}: 요청 실패 ${name}`);
     return null;
   }
 }
@@ -135,7 +136,7 @@ export async function fetchPlaceCoords(
   ) {
     return { ok: true, lat: loc.latitude, lng: loc.longitude };
   }
-  console.error("[places] coords: 응답 형식 오류");
+  logServerError("[places] coords: 응답 형식 오류");
   return { ok: false, notFound: false };
 }
 
@@ -221,7 +222,7 @@ async function askRegion(
   if (!res?.ok) return null;
   const picked = pickRegionIds(res.body, regionIsMetroCounty);
   if (!picked.ok) {
-    console.error("[geocoding] region: 응답 형식 오류");
+    logServerError("[geocoding] region: 응답 형식 오류");
     return null;
   }
   return picked.ids;

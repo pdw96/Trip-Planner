@@ -42,6 +42,7 @@
 - Server Action 순서: `getCurrentUser()` → 필드별 입력 검증(`FormData` 를 통째로 넘기지 않음) → `userId` 로 범위를 좁힌 쿼리 → 무효화.
 - 로그인 화면은 홈(`/`)이다. 비로그인 사용자는 `redirect("/")`.
 - 사용자에게 보이는 오류 문구는 한국어.
+- 서버 코드의 오류 로그는 `console.error` 대신 `logServerError`(`src/lib/server-error.ts`)로 남긴다. 그래야 오류 알림 지표에 잡힌다(#263).
 
 ## 프로덕션 접근 (#139)
 세션에는 프로덕션 원본으로 가는 상시 접근이 없고, 평소에는 통계 주소의 집계만 본다. 막는 장치와 남는 것(처리방침 #142 에 옮길 내용)은 `docs/production-access.md`.

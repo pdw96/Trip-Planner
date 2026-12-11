@@ -1,3 +1,4 @@
+import { logServerError } from "@/lib/server-error";
 import "server-only";
 import {
   actualOf,
@@ -46,7 +47,7 @@ export async function loadBudget(
   // 남의 행은 줄을 만들기 전에 버린다. 쿼리가 이미 거르므로 여기 오면 이상 상황이다(id·금액은 남기지 않는다).
   const split = splitByOwner(allRows, userId);
   if (split.dropped > 0) {
-    console.error("[budget-visibility]", {
+    logServerError("[budget-visibility]", {
       tripId: trip.id,
       dropped: split.dropped,
     });

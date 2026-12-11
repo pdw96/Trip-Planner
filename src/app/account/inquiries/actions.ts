@@ -17,6 +17,7 @@ import {
 } from "@/lib/inquiry-input";
 import { getOperator } from "@/lib/operator";
 import { appInquiryActive } from "@/lib/privacy-versions";
+import { logServerError } from "@/lib/server-error";
 import { getCurrentUser } from "@/lib/session";
 import {
   INQUIRY_ALREADY_ANSWERED,
@@ -65,7 +66,7 @@ export async function sendInquiryAction(
       return fail(INQUIRY_TRIP_NOT_FOUND);
     }
   } catch {
-    console.error("inquiry: 문의를 저장하지 못함");
+    logServerError("inquiry: 문의를 저장하지 못함");
     return fail(INQUIRY_SEND_FAILED);
   }
   refresh();
@@ -86,7 +87,7 @@ export async function deleteInquiryAction(
   try {
     await deleteMyInquiry(user.id, id);
   } catch {
-    console.error("inquiry: 문의를 지우지 못함");
+    logServerError("inquiry: 문의를 지우지 못함");
     return { error: INQUIRY_DELETE_FAILED };
   }
   refresh();
@@ -119,7 +120,7 @@ export async function answerInquiryAction(
       return { error: INQUIRY_ALREADY_ANSWERED, answer: typed };
     }
   } catch {
-    console.error("inquiry: 답을 저장하지 못함");
+    logServerError("inquiry: 답을 저장하지 못함");
     return { error: INQUIRY_ANSWER_FAILED, answer: typed };
   }
   refresh();

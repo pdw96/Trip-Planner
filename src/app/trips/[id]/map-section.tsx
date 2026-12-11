@@ -33,6 +33,7 @@ import {
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
 import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
+import { logServerError } from "@/lib/server-error";
 import { loadNaverRule } from "../trip-regions";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { RegionConfirmBar } from "./region-confirm-bar";
@@ -286,7 +287,7 @@ async function refreshStaleCoords(
         await setPlaceCoords(userId, place.tripId, place.id, coords, fetchedAt);
       } catch {
         // 저장에 실패해도 화면은 그린다. 오래된 좌표는 보이지 않고, 받은 시각이 그대로라 다음 방문에 다시 시도한다.
-        console.error("[places] coords: 좌표 저장 실패");
+        logServerError("[places] coords: 좌표 저장 실패");
         return { ...place, lat: null, lng: null };
       }
       return {
@@ -332,7 +333,7 @@ async function refreshStaleBoneCoords(
         fetchedAt,
       );
     } catch {
-      console.error("[schedule-items] coords: 좌표 저장 실패");
+      logServerError("[schedule-items] coords: 좌표 저장 실패");
       return { ...item, placeLat: null, placeLng: null };
     }
     return {
@@ -374,7 +375,7 @@ async function fillMissingRegions(
       try {
         await setPlaceRegion(userId, place.tripId, place.id, region, now);
       } catch {
-        console.error("[places] region: 지역 저장 실패");
+        logServerError("[places] region: 지역 저장 실패");
       }
     },
   );

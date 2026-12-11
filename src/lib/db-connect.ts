@@ -8,6 +8,7 @@ import { getVercelOidcToken } from "@vercel/oidc";
 import type { AuthClient } from "google-auth-library";
 import pg from "pg";
 import { gcpAuthClient } from "./gcp-auth.ts";
+import { logServerError } from "./server-error.ts";
 
 export type DbConnection =
   | { kind: "url"; url: string }
@@ -213,7 +214,7 @@ export type PoolOptions = {
 // 쉬는 연결이 서버 쪽에서 끊기면 pg 는 pool 에 'error' 를 낸다. 받는 곳이 없으면 프로세스가 죽는다.
 // 앱에서는 console 거르개(src/lib/log-scrub.ts)를 거쳐 정한 칸만 남는다. 스크립트는 자기 리스너를 더 단다.
 function onIdleError(error: unknown): void {
-  console.error("[db] 쉬는 연결 오류", error);
+  logServerError("[db] 쉬는 연결 오류", error);
 }
 
 export function createPool(

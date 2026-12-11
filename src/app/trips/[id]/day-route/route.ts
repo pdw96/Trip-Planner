@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { logServerError } from "@/lib/server-error";
 import { getCurrentUser } from "@/lib/session";
 import { type DayRouteResult, loadDayRoute } from "../../day-route-loader";
 
@@ -37,7 +38,7 @@ export async function GET(
     return json(result, result.ok ? 200 : 500);
   } catch (error) {
     // 오류 내용(쿼리·주소 등)은 응답에도 로그에도 남기지 않는다.
-    console.error(
+    logServerError(
       "[routes] 하루 동선 요청 실패:",
       error instanceof Error ? error.name : "unknown",
     );

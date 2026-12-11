@@ -2,6 +2,7 @@
 // 전에 탈퇴 파일을 버킷에 쓴다. 시행일 전(memberAccessLogActive)이거나 프로덕션이 아니면 아무것도 하지 않는다(설계 §5.2·§5.4).
 // 탈퇴 기록만은 표지 판이 끝난 뒤에도 93일 더 쓴다(memberWithdrawalRecordActive, 남은 접속 파일의 주인을 알 수 있게).
 // 회원 번호·IP·이메일·파일 이름을 로그에 남기지 않는다. 실패는 고정 문구 LoggableError 로만.
+import { logServerError } from "@/lib/server-error";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { after } from "next/server";
@@ -27,7 +28,7 @@ import {
 const dedupe = new AccessDedupe();
 
 function accessFailed(): void {
-  console.error(new LoggableError("[member-access] 접속 기록 실패"));
+  logServerError(new LoggableError("[member-access] 접속 기록 실패"));
 }
 
 // 접속 기록을 응답 뒤로 미룬다. 화면에는 영향을 주지 않는다(실패해도 던지지 않음).
@@ -45,7 +46,7 @@ export function scheduleAccessRecord(
     // 시행 중 프로덕션인데 요청 머리글에서 IP 를 못 얻음: 기록을 못 남기고 있음을 알린다. IP 자리에 빈 문자열
     // (IP 와 겹치지 않음)로 묶어 회원당 10분에 한 번만 찍고, 설정 빠짐처럼 claim 을 풀지 않는다.
     if (dedupe.claim(userId, "", now.getTime())) {
-      console.error(new LoggableError("[member-access] 접속 기록 IP 없음"));
+      logServerError(new LoggableError("[member-access] 접속 기록 IP 없음"));
     }
     return;
   }
@@ -53,7 +54,7 @@ export function scheduleAccessRecord(
   if (config === "misconfigured") {
     // 시행 중 프로덕션에 설정이 빠짐: 기록을 못 남기고 있음을 알린다(묶음 덕에 (회원, IP)당 10분에 한 번).
     // claim 을 일부러 풀지 않는다: 풀면 요청마다 이 로그가 찍힌다(설정이 고쳐질 때까지 되풀이).
-    console.error(new LoggableError("[member-access] 접속 기록 설정 없음"));
+    logServerError(new LoggableError("[member-access] 접속 기록 설정 없음"));
     return;
   }
   try {
@@ -91,7 +92,7 @@ export async function recordWithdrawal(
   // 설정 빠짐(운영자가 고칠 것)과 쓰기 실패(GCS·토큰 교환 쪽)를 다른 문구로 남긴다.
   if (plan === "fail" || config === null || config === "misconfigured") {
     const error = new LoggableError("[member-access] 탈퇴 기록 설정 없음");
-    console.error(error);
+    logServerError(error);
     throw error;
   }
   try {
@@ -101,7 +102,7 @@ export async function recordWithdrawal(
       withdrawnRecordBody(userId, email, now),
     );
   } catch (error) {
-    console.error(new LoggableError("[member-access] 탈퇴 기록 실패"));
+    logServerError(new LoggableError("[member-access] 탈퇴 기록 실패"));
     throw error;
   }
 }
