@@ -18,7 +18,7 @@
 - **처리방침**: 12/12 판이 시행된다. 처리방침과 실제를 어긋나게 하는 변경은 `.claude/rules/privacy-policy.md`. 변호사 질문은 #186 — 위탁·국외 이전(Q2·Q3) 답이 바꾸는 것은 새 판으로 고친다.
 - **#164 회원 접속기록**: PR 1(#201)로 기록 코드·버킷 정의·운영 문서가 들어갔고 수집은 꺼져 있다. 남은 것: ① 운영자가 `infra/README.md` '회원 접속기록 버킷 (운영자, #164)' 대로 apply 하고 `MEMBER_ACCESS_BUCKET` 을 Vercel Production 에 Sensitive 로 넣기(넣으면 `docs/access-rights.md` 에 한 줄) ② 접속기록 문구가 든 처리방침 새 판(시행일 = 배포일 + 7일 이상)이 시행된 뒤 PR 2(계획 `docs/superpowers/plans/2026-12-04-member-access-log.md` Task 9) — 켜는 것은 그 판의 플래그다. 열람 요청 대응은 `docs/runbooks/member-access-requests.md`.
 - Terraform 자동화(제안, 사용자가 고른다): #204 좁은 읽기 역할로 CI plan(Dependabot `terraform` 생태계도 함께 볼지, #120) → #203 `human-approved` 라벨을 Environment 승인으로 옮길지 → #205 CD 는 보안 점검(#186) 뒤.
-- Projects 도입(#230): 스레드에서 deny 를 무엇으로 대신할지 사용자가 정한다.
+- Projects 도입(#230): 스레드에서 deny 를 대신할 장치는 #186 변호사 답(Q2·Q3 위탁·국외 이전)까지 두지 않고 `CLAUDE.md` 글 지시만 둔다(사용자 결정 2026-12-11). 답이 "처리방침에 적으면 된다"면 런타임 로그를 열고 새 판에 적을지, 아니면 claude.ai 커넥터에서 Vercel 로그 도구를 끌지 그때 정한다.
 - 운영자: 접속기록 월간 점검은 `docs/access-log-review.md`(매월 첫 평일). Vercel 의 Neon 통합은 다른 프로젝트 DB 2개가 쓰므로 Uninstall 하지 않는다.
 - 개선: #120 남은 지적 모음
 - 사용자 결정 대기: 통계가 배포마다 다시 계산되는 것(#120)
