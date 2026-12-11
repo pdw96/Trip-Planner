@@ -20,6 +20,7 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
+import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
   type SeenRegion,
@@ -64,15 +65,8 @@ export async function MapSection({
   const days = tripDays(trip.startDate, trip.endDate);
   const dayNumberOf = new Map(days.map((d) => [d.date, d.dayNumber]));
 
-  // 장소별 "N일차 일정". 여행 기간 밖 일정은 셈하지 않는다.
-  const scheduleDays = new Map<string, Set<number>>();
-  for (const item of itemRows) {
-    const dayNumber = dayNumberOf.get(item.date);
-    if (item.placeId === null || dayNumber === undefined) continue;
-    const set = scheduleDays.get(item.placeId) ?? new Set<number>();
-    set.add(dayNumber);
-    scheduleDays.set(item.placeId, set);
-  }
+  // 장소별 "N일차 일정"(나만 일정은 같은 Google 장소로 센다). 여행 기간 밖 일정은 셈하지 않는다.
+  const scheduleDays = scheduleDaysByPlace(itemRows, placesNow, dayNumberOf);
 
   const places: PanelPlace[] = placesNow.map((p) => ({
     id: p.id,
@@ -82,7 +76,7 @@ export async function MapSection({
     googlePlaceId: p.googlePlaceId,
     lat: p.lat,
     lng: p.lng,
-    scheduleDays: [...(scheduleDays.get(p.id) ?? [])].sort((a, b) => a - b),
+    scheduleDays: scheduleDays.get(p.id) ?? [],
     ...placeRegion(p),
   }));
 
