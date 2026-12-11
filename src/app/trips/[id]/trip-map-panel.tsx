@@ -23,6 +23,7 @@ import {
   opensNaver,
 } from "@/lib/leg-display";
 import { lodgingStartDays } from "@/lib/lodging-days";
+import { splitByScheduled } from "@/lib/place-groups";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -94,6 +95,7 @@ function PanelBody({
     null,
   );
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
   const mapRef = useRef<HTMLDivElement>(null);
   // 날짜별로 고른 기준점. 고르기 칸은 탭마다 새로 그려지므로(key) 고른 값은 여기 둔다(#39).
   const [baseChoices, setBaseChoices] = useState<Record<string, BaseChoice>>(
@@ -253,6 +255,47 @@ function PanelBody({
         }))
       : places.map((place) => ({ place, distance: null }));
 
+  // 가 볼 곳은 일정 미지정 · 접힌 일정 지정으로 나눈다(#210). 지도 핀으로 접힌 장소를 고르면 펼치고,
+  // 접힌 장소를 고치는 중에는 열린 고치기 칸이 숨지 않게 펼쳐 둔다.
+  const { unscheduled, scheduled } = splitByScheduled(
+    listed,
+    (row) => row.place.scheduleDays,
+  );
+  const scheduledShown =
+    scheduledOpen || scheduled.some(({ place }) => place.id === editingId);
+
+  function onPinClick(placeId: string) {
+    setHighlightedId(placeId);
+    if (scheduled.some(({ place }) => place.id === placeId)) {
+      setScheduledOpen(true);
+    }
+  }
+
+  function renderRows(rows: typeof listed) {
+    return (
+      <ul className="flex flex-col divide-y divide-rule">
+        {rows.map(({ place, distance }) => (
+          <PlaceRow
+            key={place.id}
+            tripId={tripId}
+            place={place}
+            lodgingDays={lodgingStartDays(shownNights, place.id)}
+            highlighted={place.id === highlightedId}
+            distance={distance}
+            editing={editingId === place.id}
+            onEdit={() => setEditingId(place.id)}
+            onCloseEdit={() =>
+              setEditingId((current) => (current === place.id ? null : current))
+            }
+            onShowOnMap={maps ? () => showOnMap(place.id) : null}
+            naverMap={naverMap}
+            readOnly={readOnly}
+          />
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <>
       <section aria-labelledby="map-heading" className="flex flex-col gap-4">
@@ -271,7 +314,7 @@ function PanelBody({
               fitKey={fitKey}
               highlightedId={highlightedId}
               focus={focus}
-              onPinClick={setHighlightedId}
+              onPinClick={onPinClick}
             />
             <GoogleTermsLine />
           </div>
@@ -351,33 +394,40 @@ function PanelBody({
           가 볼 곳
         </h2>
         {maps && !readOnly && <PlaceAddForm tripId={tripId} />}
-        {listed.length > 0 ? (
-          <ul className="flex flex-col divide-y divide-rule">
-            {listed.map(({ place, distance }) => (
-              <PlaceRow
-                key={place.id}
-                tripId={tripId}
-                place={place}
-                lodgingDays={lodgingStartDays(shownNights, place.id)}
-                highlighted={place.id === highlightedId}
-                distance={distance}
-                editing={editingId === place.id}
-                onEdit={() => setEditingId(place.id)}
-                onCloseEdit={() =>
-                  setEditingId((current) =>
-                    current === place.id ? null : current,
-                  )
-                }
-                onShowOnMap={maps ? () => showOnMap(place.id) : null}
-                naverMap={naverMap}
-                readOnly={readOnly}
-              />
-            ))}
-          </ul>
-        ) : (
+        {listed.length === 0 ? (
           <div className={emptyStateClass}>
             <p className="text-sm text-sub">아직 넣은 장소가 없어요</p>
           </div>
+        ) : scheduled.length === 0 ? (
+          renderRows(unscheduled)
+        ) : (
+          <>
+            <div className="flex flex-col gap-1">
+              <h3 className="text-sm font-medium text-sub">일정 미지정</h3>
+              {unscheduled.length > 0 ? (
+                renderRows(unscheduled)
+              ) : (
+                <p className="py-2 text-sm text-sub">
+                  일정 미지정 장소가 없어요
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                aria-expanded={scheduledShown}
+                aria-controls="scheduled-places"
+                onClick={() => setScheduledOpen(!scheduledShown)}
+                className="flex items-center gap-1 self-start rounded-[8px] py-1 pr-2 text-sm font-medium text-sub hover:text-foreground"
+              >
+                <span aria-hidden="true">{scheduledShown ? "▾" : "▸"}</span>
+                일정 지정 {scheduled.length}곳
+              </button>
+              <div id="scheduled-places" hidden={!scheduledShown}>
+                {renderRows(scheduled)}
+              </div>
+            </div>
+          </>
         )}
       </section>
     </>
