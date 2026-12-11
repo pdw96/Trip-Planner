@@ -30,6 +30,7 @@
 - 데이터 변경은 Server Action, DB 접근은 `src/db/` 를 통해서만. 예외: 마이그레이션 도구(`scripts/migrate.mjs`·`scripts/db-reset-dev.mjs`)와 개발 DB 시험 데이터 스크립트는 `src/lib/db-connect.ts`(`pg`)로 직접 붙되, 붙기 전에 `resolveMigrationTarget`(`src/lib/db-target.ts`)으로 대상을 판정한다.
 - 서버에서 현재 사용자는 `src/lib/session.ts` 의 `getCurrentUser()` 로만 읽는다. Server Action 과 Route Handler 는 DB 를 건드리기 전에 이를 확인하고, 사용자 소유 데이터 쿼리는 항상 `userId` 로 범위를 좁힌다.
   - 예외: 기계가 부르는 Route Handler(`src/app/api/internal/**`, 지금은 통계 주소와 만료 세션 정리 주소)는 `getCurrentUser()` 대신 열쇠 머리글(통계 `x-stats-key`, 정리는 Vercel Cron 의 `Authorization: Bearer <CRON_SECRET>`)을 상수 시간으로 비교하고, 틀리거나 열쇠가 설정되지 않았으면 404. 통계는 집계만 돌려주고, 정리는 지운 개수만 돌려준다. 쿼리(`src/db/queries/stats.ts`·`purge.ts`)는 `userId` 를 받지 않는다. 열쇠 비교는 `src/lib/stats-guard.ts`. 모두 위험 경로다.
+  - 예외: 운영자 화면(`/operator`, #144)은 `getCurrentUser()` 뒤 `src/lib/operator.ts` 의 `getOperator()`(로그인한 이메일 = `OPERATOR_EMAIL`)로 확인하고, 아니면 404. 운영자 쿼리(`src/db/queries/inquiries.ts` 의 `…ForOperator`·`…AsOperator`)는 `userId` 를 받지 않고 문의·보낸 사람 이름·여행 이름만 다룬다. 위험 경로다.
 - Better Auth 테이블(`user` · `session` · `account` · `verification`)은 이름과 타입을 바꾸지 않는다.
 - 스키마는 `src/db/schema.ts` 만 고치고, `drizzle/` 아래 생성된 마이그레이션은 손으로 고치지 않는다 (권한 규칙이 막음).
 - 시크릿은 `.env.local` 에만. `.env.example` 에 키 이름만 적는다. 셸(`cat` 등)로도 시크릿 파일을 읽지 않는다.

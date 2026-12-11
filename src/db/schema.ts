@@ -539,3 +539,38 @@ export const purgeRuns = pgTable(
   },
   (t) => [index("purge_runs_ran_at_idx").on(t.ranAt)],
 );
+
+// --- 앱 안 문의 (#144) ---
+// 회원이 앱에서 보낸 문의와 운영자의 답. 탈퇴하면 함께 지워진다(cascade). 고른 여행이 지워지면 여행 없이 남는다.
+// 답을 기다리는지는 answered_at 이 비었는지로 본다. 보유 기간(답을 마친 날부터 1년)은 처리방침에 적혀 있다.
+export const inquiries = pgTable(
+  "inquiries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tripId: uuid("trip_id").references(() => trips.id, {
+      onDelete: "set null",
+    }),
+    body: text("body").notNull(),
+    answer: text("answer"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("inquiries_user_id_created_at_idx").on(t.userId, t.createdAt),
+    check(
+      "inquiries_body_check",
+      sql`char_length(${t.body}) between 1 and 2000`,
+    ),
+    check(
+      "inquiries_answer_check",
+      sql`(${t.answer} is null and ${t.answeredAt} is null) or (char_length(${t.answer}) between 1 and 4000 and ${t.answeredAt} is not null)`,
+    ),
+  ],
+);
+
+export type Inquiry = typeof inquiries.$inferSelect;
