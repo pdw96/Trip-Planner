@@ -38,6 +38,7 @@ import {
   MoneyField,
 } from "./money-fields";
 import { NewPlaceRegion } from "./new-place-region";
+import type { RegionFieldDraft } from "./region-field";
 
 // dayNumber: 여행 기간 안 날이면 N일차 번호, 기간 밖 날짜면 null.
 export type DateOption = {
@@ -204,10 +205,15 @@ function ScheduleItemFields({
   }, []);
 
   // 저장에 성공하면 savedAt 이 새 값으로 바뀐다.
+  // 새 장소 지역 칸에서 [바꾸기]로 고르던 값(#247). 장소 칸이 결과마다 다시 마운트돼도 이 양식 안에서만 되살린다.
+  const regionDrafts = useRef(new Map<string, RegionFieldDraft>());
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   useEffect(() => {
-    if (state.savedAt !== null) onSavedRef.current(state.notice ?? null);
+    if (state.savedAt !== null) {
+      regionDrafts.current.clear();
+      onSavedRef.current(state.notice ?? null);
+    }
   }, [state.savedAt, state.notice]);
 
   const busy = pending || deleting;
@@ -384,6 +390,7 @@ function ScheduleItemFields({
         places={places}
         searchEnabled={searchEnabled}
         tripId={tripId}
+        regionDrafts={regionDrafts.current}
         values={values}
         error={errors.place}
         bone={isBone}
@@ -863,6 +870,7 @@ function PlaceField({
   places,
   searchEnabled,
   tripId,
+  regionDrafts,
   values,
   error,
   bone,
@@ -871,6 +879,7 @@ function PlaceField({
   places: PlaceOption[];
   searchEnabled: boolean;
   tripId: string | undefined;
+  regionDrafts: Map<string, RegionFieldDraft>;
   values: ScheduleFields;
   error: string | undefined;
   // 잔뼈(#104 §5.7): 고른 장소는 '가 볼 곳'에 넣지 않고 이 일정에만 적는다.
@@ -934,6 +943,8 @@ function PlaceField({
           <button
             type="button"
             onClick={() => {
+              // 지운 장소를 다시 고르면 처음 지역부터 보인다.
+              regionDrafts.delete(picked.googlePlaceId);
               setPicked(null);
               setSearchError(null);
             }}
@@ -1025,6 +1036,7 @@ function PlaceField({
           key={picked.googlePlaceId}
           tripId={tripId}
           googlePlaceId={picked.googlePlaceId}
+          drafts={regionDrafts}
         />
       )}
       {shownError && (

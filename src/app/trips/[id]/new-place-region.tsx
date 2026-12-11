@@ -20,17 +20,20 @@ type Loaded = Exclude<Preview, { state: "loading" }>;
 // 같은 화면에서 같은 장소를 다시 그릴 때(일정 양식의 "누구"를 바꿨다 돌아옴, 검증 오류로 돌아옴) Google 을 다시 부르지 않는다.
 // 실패(null)는 담지 않아 다음에 다시 묻는다.
 const cache = new Map<string, Loaded>();
-// [바꾸기]로 고르던 값. 검증 오류로 다시 그려져도 고친 지역이 처음 값으로 돌아가 그대로 저장되지 않게 되살린다.
-const drafts = new Map<string, RegionFieldDraft>();
 
+// drafts: [바꾸기]로 고르던 값을 담는 곳. 이 칸이 다시 마운트돼도(일정 양식이 검증 오류로 돌아옴, "누구"를 바꿨다 돌아옴)
+// 고친 지역이 처음 값으로 돌아가 그대로 저장되지 않게 되살린다. 양식 하나가 가지고(useRef) 저장하면 비운다 —
+// 모듈 전체에 두면 다른 양식에서 같은 장소를 고를 때 지난 값이 펼쳐져 나왔다(#247 배포 뒤 버그).
 export function NewPlaceRegion({
   tripId,
   googlePlaceId,
   error,
+  drafts,
 }: {
   tripId: string;
   googlePlaceId: string;
   error?: string;
+  drafts?: Map<string, RegionFieldDraft>;
 }) {
   const cacheKey = `${tripId}|${googlePlaceId}`;
   const [preview, setPreview] = useState<Preview>(
@@ -69,11 +72,15 @@ export function NewPlaceRegion({
         region={preview.region}
         error={error}
         alwaysSend
-        draft={drafts.get(cacheKey)}
-        onDraftChange={(draft) => {
-          if (draft) drafts.set(cacheKey, draft);
-          else drafts.delete(cacheKey);
-        }}
+        draft={drafts?.get(googlePlaceId)}
+        onDraftChange={
+          drafts
+            ? (draft) => {
+                if (draft) drafts.set(googlePlaceId, draft);
+                else drafts.delete(googlePlaceId);
+              }
+            : undefined
+        }
       />
       <p className="text-[12px] text-sub">
         이 지역으로 넣고, 네이버 지도에서도 이 지역으로 찾아요. 다르면 바꿔
