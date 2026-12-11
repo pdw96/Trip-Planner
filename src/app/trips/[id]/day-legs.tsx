@@ -1,8 +1,12 @@
+"use client";
+
+import { useId, useState } from "react";
 import { lineClass } from "@/lib/day-line";
 import { type NaverRule, NOTICES, type Notice } from "@/lib/leg-display";
 import { NaverLink } from "./naver-link";
 
 // N일차 구간 목록(지도 아래). 표시만 한다. 무엇을 보일지는 trip-map-panel 이 정한다.
+// 아래 일정표 이동 줄과 내용이 겹쳐 "▸ 이동 N구간" 으로 접어 둔다(#254, 사용자 결정 2026-12-11). 알림(ⓘ)은 접지 않는다.
 // 글자 모양은 일정표 이동 줄과 같다(이동 글자는 본문 색, 그날 색은 줄 앞 작은 막대, #53 §5.4 4).
 
 export type LegRow = {
@@ -30,9 +34,27 @@ export function DayLegs({
   notices: Notice[];
   naverMap: NaverRule;
 }) {
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   return (
     <div className="flex flex-col gap-2">
-      <ul className="flex flex-col divide-y divide-rule">
+      {rows.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-1 self-start rounded-[8px] py-1 pr-2 text-sm font-medium text-sub hover:text-foreground"
+        >
+          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+          이동 {rows.length}구간
+        </button>
+      )}
+      <ul
+        id={listId}
+        hidden={!open}
+        className="flex flex-col divide-y divide-rule"
+      >
         {rows.map((row) => (
           <li
             key={row.key}
