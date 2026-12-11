@@ -21,7 +21,7 @@
 - Terraform 자동화(제안, 사용자가 고른다): #204 좁은 읽기 역할로 CI plan(Dependabot `terraform` 생태계도 함께 볼지, #120) → #203 `human-approved` 라벨을 Environment 승인으로 옮길지 → #205 CD 는 보안 점검(#186) 뒤.
 - Projects(#230): 쓰지 않는다. 공식 출시(공개 베타 끝) 뒤 다시 본다(사용자 결정 2026-12-11). 그때 스레드가 `.claude/settings.json` deny 를 읽는지부터 보고, 읽지 않으면 스레드를 막을 장치(claude.ai 커넥터에서 Vercel 런타임 로그·관측 도구 끄기 등)를 먼저 정한다.
 - 운영자: 접속기록 월간 점검은 `docs/access-log-review.md`(매월 첫 평일). Vercel 의 Neon 통합은 다른 프로젝트 DB 2개가 쓰므로 Uninstall 하지 않는다.
-- 운영자(#263, 머지 뒤): Vercel Alerts 에 임시 모니터로 알림 시험 → 개인 Gmail 에 운영자 Gmail 전달 필터 → 모니터 '서버 오류(5xx)'·'앱 오류' 걸기(순서와 JSON 은 #263 PR 본문). 걸었다고 알려 주면 #263 을 닫는다. 그 전 배포는 Logs 로 본다.
+- 운영자(#263): '서버 오류(5xx)' 모니터와 운영자 Gmail 전달 필터는 2026-12-12 걸었다. '앱 오류' 모니터는 이 경고 중복 세기 수정(#263 후속 PR)이 배포된 뒤, Custom Metrics 에서 `app.server_error` 가 매시 17분 만료 세션 정리 때 더는 오르지 않는 것을 보고 건다(설정은 #265 본문 JSON, 화면은 Observability → Alerts → Blank Monitor, 알림 화면에서 Web·Email 체크). 걸면 #263 후속 PR 에 적는다.
 - 개선: #120 남은 지적 모음
 - 사용자 결정 대기: 통계가 배포마다 다시 계산되는 것(#120)
 - 사용자 확인: #117 실제로 써 볼 것
@@ -53,7 +53,7 @@
 - **배포**:
   - Vercel 은 Pro 요금제다(하루 배포 6000회, `docs/limits`). Hobby 때 하루 100회 한도 때문에 만든 설정이 남아 있고, 빌드 시간·비용을 아끼려고 그대로 둔다: `vercel.json` 이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 그래서 PR 에는 미리보기가 없고 `next build` 는 CI `check` 가 확인한다.
   - 프리뷰는 DB 접속 정보를 받지 않는다. 모듈 최상위에서 환경 변수를 요구하면 프리뷰 빌드가 멈추니, `src/db/index.ts` 처럼 첫 사용 때 확인한다(`src/lib/lazy-proxy.ts`). 로컬 재현: `env -u DATABASE_URL VERCEL_ENV=preview npx next build`. Vercel 의 `ignoreCommand` 환경에는 `origin` 리모트가 없다(#153).
-  - 세션 네트워크는 `*.vercel.app` 을 막고 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 만 열려 있다. 배포 확인은 Vercel MCP 의 READY, 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 런타임 로그·오류 도구는 deny(#142). 오류는 Vercel 오류 알림(#263)으로 안다: 서버 `console.error` 마다 사용자 지정 지표 `app.server_error` 에 1이 남고(`src/instrumentation.ts`, 속성 없음), 운영자가 건 모니터 '서버 오류(5xx)'·'앱 오류'(5분 창, 0 초과)가 운영자 Gmail 로 알린다(개인 Gmail 전달 필터). 모니터를 건 뒤부터(아래 '다음 할 일'의 운영자 일이 끝난 뒤) 배포 뒤 1시간 안에 알림이 없으면 0건, 오면 운영자가 Logs(Pro + Observability Plus 라 30일 보관, 한 번에 연속 14일까지 봄)에서 건수·종류만 알려 준다. 경고(`console.warn`)는 세지 않는다. Observability Plus 를 끄거나 모니터를 지우면 '알림 없음 = 0건'이 성립하지 않으니 이 기준을 다시 본다.
+  - 세션 네트워크는 `*.vercel.app` 을 막고 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 만 열려 있다. 배포 확인은 Vercel MCP 의 READY, 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 런타임 로그·오류 도구는 deny(#142). 오류는 Vercel 오류 알림(#263)으로 안다: 서버 `console.error` 마다 사용자 지정 지표 `app.server_error` 에 1이 남고(`src/instrumentation.ts`, 속성 없음), 운영자가 건 모니터 '서버 오류(5xx)'·'앱 오류'(5분 창, 0 초과, Vercel → Observability → Alerts)가 운영자 Gmail 로 알린다(개인 Gmail 에서 `from:notifications@vercel.com subject:"Alert on trip-planner"` 전달 필터). 한 번 울린 알림은 끝날 때까지 다시 보내지 않는다(2026-12-12 시험). 지금은 '서버 오류(5xx)' 만 걸려 있어, 잡아서 처리한 오류(`console.error`)는 '앱 오류' 모니터를 걸 때까지 운영자가 Logs 로 본다. Vercel 런타임은 `console.warn` 을 안에서 `console.error` 로 넘기는 것으로 보여 거르개가 바깥 호출만 센다(`src/lib/log-scrub.ts`). 모니터를 건 뒤부터(아래 '다음 할 일'의 운영자 일이 끝난 뒤) 배포 뒤 1시간 안에 알림이 없으면 0건, 오면 운영자가 Logs(Pro + Observability Plus 라 30일 보관, 한 번에 연속 14일까지 봄)에서 건수·종류만 알려 준다. 경고(`console.warn`)는 세지 않는다. Observability Plus 를 끄거나 모니터를 지우면 '알림 없음 = 0건'이 성립하지 않으니 이 기준을 다시 본다.
 - **커넥터**: 막힌 것(Neon, Vercel 쓰기, `GCP SQL` 쓰기)과 이유는 `docs/production-access.md`. `GCP SQL`·`GCP Logging` 은 읽기 전용이고 도구 인자에 DB 프로젝트 ID 가 필요하다(저장소에 적지 않음 — 운영자에게 묻는다). 로그는 `_Required` 만 읽힌다. OAuth 앱이 테스트 상태라 7일마다 다시 연결해야 한다(끊기면 사용자에게 알린다).
 - **도구**:
   - 법령은 법제처 MCP(`klaw_mcp`)의 `get_article` 로 받아 그 본문만 인용한다. 고시(행정규칙)는 조회되지 않으니 공식 안내서·law.go.kr 링크로 적고 사람 확인으로 넘긴다.
