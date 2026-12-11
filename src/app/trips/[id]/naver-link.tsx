@@ -131,8 +131,9 @@ function useNaverPlaces(
   return load;
 }
 
-// 출발지 단계에서 고른 것: 네이버 후보, 또는 "지금 있는 곳"(null).
-type Start = { picked: NaverPlace | null } | null;
+// 출발지 단계에서 고른 것: 네이버 후보, 또는 "지금 있는 곳"(null). 어느 앞 장소에서 고른 것인지 함께 둔다:
+// 시트가 열린 채 동선이 바뀌어 앞 장소가 달라지면 고른 것을 버리고 다시 고르게 한다.
+type Start = { originId: string; picked: NaverPlace | null } | null;
 
 const rowClass =
   "flex w-full flex-col gap-0.5 rounded-[10px] px-2 py-2.5 text-left hover:bg-surface";
@@ -206,8 +207,26 @@ function NaverDirectionsSheet({
   const fromLoad = useNaverPlaces(open, tripId, origin?.placeId ?? null);
   const toLoad = useNaverPlaces(open, tripId, placeId);
   // 앞 장소가 있으면 출발지부터 고른다. null 이면 아직 고르지 않았다.
-  const [start, setStart] = useState<Start>(null);
-  const choosingStart = origin !== null && start === null;
+  const [chosen, setChosen] = useState<Start>(null);
+  const start = chosen && chosen.originId === origin?.placeId ? chosen : null;
+  const setStart = (picked: NaverPlace | null) =>
+    setChosen(origin ? { originId: origin.placeId, picked } : null);
+  // 앞 장소를 네이버에서 찾지 못했거나 가져오지 못하면 고를 것이 없으니 바로 도착지로 간다(지금 있는 곳에서 출발).
+  const nothingToPick =
+    fromLoad.kind === "failed" ||
+    (fromLoad.kind === "done" && fromLoad.places.length === 0);
+  const choosingStart = origin !== null && start === null && !nothingToPick;
+  // 단계가 바뀌면 누른 단추가 사라져 초점이 길을 잃는다. 제목으로 옮겨 새 단계를 읽게 한다.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const firstStep = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 단계가 바뀔 때만 옮긴다
+  useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    if (open) headingRef.current?.focus();
+  }, [choosingStart]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -229,7 +248,7 @@ function NaverDirectionsSheet({
       unlock();
       if (dialog.open) dialog.close();
       // 다시 열면 출발지부터 다시 고른다.
-      setStart(null);
+      setChosen(null);
     };
   }, [open]);
 
@@ -248,7 +267,12 @@ function NaverDirectionsSheet({
       className="m-0 mt-auto max-h-[85dvh] w-full max-w-none flex-col rounded-t-3xl bg-background p-0 text-foreground backdrop:bg-foreground/30 open:flex sm:m-auto sm:max-w-md sm:rounded-3xl"
     >
       <div className="flex items-center justify-between gap-3 border-b border-rule px-5 pt-5 pb-3">
-        <h2 id={titleId} className="min-w-0 text-lg font-bold break-words">
+        <h2
+          ref={headingRef}
+          id={titleId}
+          tabIndex={-1}
+          className="min-w-0 text-lg font-bold break-words outline-none"
+        >
           {choosingStart && origin
             ? `${origin.label} 어디서 출발할까요?`
             : `${label} 어디로 갈까요?`}
@@ -270,7 +294,7 @@ function NaverDirectionsSheet({
             render={(p) => (
               <button
                 type="button"
-                onClick={() => setStart({ picked: p })}
+                onClick={() => setStart(p)}
                 className={rowClass}
               >
                 <PlaceText place={p} />
@@ -279,7 +303,7 @@ function NaverDirectionsSheet({
           />
           <button
             type="button"
-            onClick={() => setStart({ picked: null })}
+            onClick={() => setStart(null)}
             className="px-2 py-3 text-left text-sm text-sub underline"
           >
             목록에 없어요 · 지금 있는 곳에서 출발
@@ -290,17 +314,25 @@ function NaverDirectionsSheet({
         <div className="flex flex-col gap-1 overflow-y-auto px-3 py-3">
           {origin && (
             <p className="flex flex-wrap items-baseline gap-x-2 px-2 pb-1 text-sm">
-              <span className="text-xs text-sub">2/2 · 도착지 고르기</span>
-              <span className="min-w-0 break-words">
-                출발: {startPlace ? startPlace.name : "지금 있는 곳"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setStart(null)}
-                className="text-sub underline"
-              >
-                바꾸기
-              </button>
+              {nothingToPick ? (
+                <span className="min-w-0 break-words text-sub">
+                  앞 장소를 네이버에서 찾지 못해 지금 있는 곳에서 출발해요.
+                </span>
+              ) : (
+                <>
+                  <span className="text-xs text-sub">2/2 · 도착지 고르기</span>
+                  <span className="min-w-0 break-words">
+                    출발: {startPlace ? startPlace.name : "지금 있는 곳"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChosen(null)}
+                    className="text-sub underline"
+                  >
+                    바꾸기
+                  </button>
+                </>
+              )}
             </p>
           )}
           <Candidates
