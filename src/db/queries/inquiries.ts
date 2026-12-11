@@ -19,24 +19,26 @@ export type MyInquiry = {
 };
 
 export async function listMyInquiries(userId: string): Promise<MyInquiry[]> {
-  return db
-    .select({
-      id: inquiries.id,
-      body: inquiries.body,
-      answer: inquiries.answer,
-      answeredAt: inquiries.answeredAt,
-      createdAt: inquiries.createdAt,
-      tripTitle: trips.title,
-    })
-    .from(inquiries)
-    .leftJoin(
-      trips,
-      and(eq(trips.id, inquiries.tripId), accessibleTrips(userId)),
-    )
-    .where(eq(inquiries.userId, userId))
-    // 상한을 두지 않는다: 화면에 페이지 이동이 없어 잘리면 오래된 문의를 보거나 지울 수 없다. 답을 기다리는 문의는
-    // 5개까지라 한 사람의 문의가 화면을 무겁게 할 만큼 쌓일 일은 드물다(Codex, PR #257).
-    .orderBy(desc(inquiries.createdAt));
+  return (
+    db
+      .select({
+        id: inquiries.id,
+        body: inquiries.body,
+        answer: inquiries.answer,
+        answeredAt: inquiries.answeredAt,
+        createdAt: inquiries.createdAt,
+        tripTitle: trips.title,
+      })
+      .from(inquiries)
+      .leftJoin(
+        trips,
+        and(eq(trips.id, inquiries.tripId), accessibleTrips(userId)),
+      )
+      .where(eq(inquiries.userId, userId))
+      // 상한을 두지 않는다: 화면에 페이지 이동이 없어 잘리면 오래된 문의를 보거나 지울 수 없다. 답을 기다리는 문의는
+      // 5개까지라 한 사람의 문의가 화면을 무겁게 할 만큼 쌓일 일은 드물다(Codex, PR #257).
+      .orderBy(desc(inquiries.createdAt))
+  );
 }
 
 export async function countMyInquiries(userId: string): Promise<number> {
