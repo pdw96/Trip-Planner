@@ -38,6 +38,14 @@ export async function listMyInquiries(userId: string): Promise<MyInquiry[]> {
     .limit(100);
 }
 
+export async function countMyInquiries(userId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(inquiries)
+    .where(eq(inquiries.userId, userId));
+  return row?.n ?? 0;
+}
+
 export async function countMyOpenInquiries(userId: string): Promise<number> {
   const [row] = await db
     .select({ n: count() })
@@ -108,7 +116,14 @@ export async function listInquiriesForOperator(): Promise<{
       .select(columns)
       .from(inquiries)
       .innerJoin(user, eq(user.id, inquiries.userId))
-      .leftJoin(trips, eq(trips.id, inquiries.tripId));
+      // 회원 화면(listMyInquiries)과 같게, 보낸 사람이 지금도 볼 수 있는 여행일 때만 이름을 보인다.
+      .leftJoin(
+        trips,
+        and(
+          eq(trips.id, inquiries.tripId),
+          sql`(${trips.userId} = ${inquiries.userId} OR EXISTS (SELECT 1 FROM trip_members m WHERE m.trip_id = ${trips.id} AND m.user_id = ${inquiries.userId}))`,
+        ),
+      );
   const [open, answered] = await Promise.all([
     base()
       .where(isNull(inquiries.answeredAt))

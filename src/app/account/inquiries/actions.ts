@@ -29,7 +29,11 @@ import {
   INQUIRY_TRIP_NOT_FOUND,
 } from "./messages";
 
-export type InquiryFormState = { error: string } | { sent: true } | null;
+// 실패하면 적은 값을 돌려줘 화면이 다시 채운다(React 가 액션 뒤 양식을 비우기 때문).
+export type InquiryFormState =
+  | { error: string; values: { body: string; tripId: string } }
+  | { sent: true }
+  | null;
 
 // 문의 보내기(#144). 순서: 현재 사용자 → 기능이 켜졌는지(처리방침 판) → 필드별 검증 → 답을 기다리는 수 → 저장.
 // 문의 내용·이름은 로그에 남기지 않는다(#149).
@@ -40,21 +44,29 @@ export async function sendInquiryAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
   if (!appInquiryActive(new Date())) notFound();
-  const body = parseText(formData.get("body"), INQUIRY_BODY_MAX);
-  if (body === null) return { error: INQUIRY_BODY_INVALID };
-  const tripId = parseTripChoice(formData.get("tripId"));
-  if (tripId === false) return { error: INQUIRY_TRIP_NOT_FOUND };
+  const rawBody = formData.get("body");
+  const rawTrip = formData.get("tripId");
+  const values = {
+    body: typeof rawBody === "string" ? rawBody.slice(0, INQUIRY_BODY_MAX) : "",
+    tripId: typeof rawTrip === "string" ? rawTrip : "",
+  };
+  const fail = (error: string): InquiryFormState => ({ error, values });
+  const body = parseText(rawBody, INQUIRY_BODY_MAX);
+  if (body === null) return fail(INQUIRY_BODY_INVALID);
+  const tripId = parseTripChoice(rawTrip);
+  // 고른 여행이 틀리면 여행은 비워 돌려준다(목록에 없는 값).
+  if (tripId === false) return fail(INQUIRY_TRIP_NOT_FOUND);
   try {
     // 넣기 전에 센다. 동시에 보내면 한두 개 넘을 수 있지만 막으려는 것은 실수로 쌓이는 것이라 괜찮다.
     if ((await countMyOpenInquiries(user.id)) >= INQUIRY_OPEN_LIMIT) {
-      return { error: INQUIRY_OPEN_LIMIT_REACHED };
+      return fail(INQUIRY_OPEN_LIMIT_REACHED);
     }
     if (!(await createInquiry(user.id, { tripId, body }))) {
-      return { error: INQUIRY_TRIP_NOT_FOUND };
+      return fail(INQUIRY_TRIP_NOT_FOUND);
     }
   } catch {
     console.error("inquiry: 문의를 저장하지 못함");
-    return { error: INQUIRY_SEND_FAILED };
+    return fail(INQUIRY_SEND_FAILED);
   }
   refresh();
   return { sent: true };
@@ -81,7 +93,10 @@ export async function deleteInquiryAction(
   return null;
 }
 
-export type InquiryAnswerState = { error: string } | { done: true } | null;
+export type InquiryAnswerState =
+  | { error: string; answer: string }
+  | { done: true }
+  | null;
 
 // 운영자의 답(#144). 운영자가 아니면 없는 주소처럼 notFound. 답은 한 번만 쓴다.
 export async function answerInquiryAction(
@@ -90,18 +105,22 @@ export async function answerInquiryAction(
 ): Promise<InquiryAnswerState> {
   const operator = await getOperator();
   if (!operator) notFound();
+  const raw = formData.get("answer");
+  const typed = typeof raw === "string" ? raw.slice(0, INQUIRY_ANSWER_MAX) : "";
   const id = formData.get("id");
-  if (typeof id !== "string") return { error: INQUIRY_ANSWER_FAILED };
-  const answer = parseText(formData.get("answer"), INQUIRY_ANSWER_MAX);
-  if (answer === null) return { error: INQUIRY_ANSWER_INVALID };
+  if (typeof id !== "string") {
+    return { error: INQUIRY_ANSWER_FAILED, answer: typed };
+  }
+  const answer = parseText(raw, INQUIRY_ANSWER_MAX);
+  if (answer === null) return { error: INQUIRY_ANSWER_INVALID, answer: typed };
   try {
     if (!(await answerInquiryAsOperator(id, answer))) {
       refresh();
-      return { error: INQUIRY_ALREADY_ANSWERED };
+      return { error: INQUIRY_ALREADY_ANSWERED, answer: typed };
     }
   } catch {
     console.error("inquiry: 답을 저장하지 못함");
-    return { error: INQUIRY_ANSWER_FAILED };
+    return { error: INQUIRY_ANSWER_FAILED, answer: typed };
   }
   refresh();
   return { done: true };

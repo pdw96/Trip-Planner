@@ -9,7 +9,8 @@ import { getCurrentUser } from "@/lib/session";
 import { inquiryDate } from "./format";
 import { DeleteInquiryButton, InquiryForm } from "./inquiry-form";
 
-// 앱 안 문의(#144). 보내기와 내 문의·답 보기. 처리방침에 문의 항목이 적힌 판(appInquiry)이 시행된 뒤에만 열린다.
+// 앱 안 문의(#144). 보내기와 내 문의·답 보기. 보내기는 처리방침에 문의 항목이 적힌 판(appInquiry)이 시행되는 동안만.
+// 뒤 판이 표지를 빼도 이미 보낸 문의는 보고 지울 수 있다(처리방침 12번).
 export default function InquiriesPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-10 sm:px-6">
@@ -29,25 +30,28 @@ export default function InquiriesPage() {
 async function InquiriesContent() {
   const user = await getCurrentUser();
   if (!user) redirect("/");
-  if (!appInquiryActive(new Date())) notFound();
+  const sendOn = appInquiryActive(new Date());
   const [trips, mine] = await Promise.all([
-    listTrips(user.id),
+    sendOn ? listTrips(user.id) : [],
     listMyInquiries(user.id),
   ]);
+  if (!sendOn && mine.length === 0) notFound();
   const tripChoices = trips
     .toSorted((a, b) => b.startDate.localeCompare(a.startDate))
     .map((t) => ({ id: t.id, title: t.title }));
 
   return (
     <div className="flex flex-col gap-8">
+      {sendOn && (
+        <section className="flex flex-col gap-3 border-b border-rule pb-6">
+          <h2 className={subTitleClass}>문의 보내기</h2>
+          <p className="text-[13px] text-sub">
+            보내면 운영자가 확인하고 이 화면에 답을 남겨요.
+          </p>
+          <InquiryForm trips={tripChoices} />
+        </section>
+      )}
       <section className="flex flex-col gap-3">
-        <h2 className={subTitleClass}>문의 보내기</h2>
-        <p className="text-[13px] text-sub">
-          보내면 운영자가 확인하고 이 화면에 답을 남겨요.
-        </p>
-        <InquiryForm trips={tripChoices} />
-      </section>
-      <section className="flex flex-col gap-3 border-t border-rule pt-6">
         <h2 className={subTitleClass}>내 문의</h2>
         {mine.length === 0 ? (
           <p className={`${emptyStateClass} text-sub`}>

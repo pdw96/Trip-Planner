@@ -61,6 +61,9 @@ export const RISKY_FILES = Object.freeze([
   // #144: 운영자 판정. OPERATOR_EMAIL 과 같은 계정에게 모든 회원의 앱 안 문의를 보이고 답하게 한다.
   "src/lib/operator.ts",
   "src/lib/inquiry-input.ts",
+  "src/db/queries/inquiries.ts",
+  "src/app/account/inquiries/actions.ts",
+  "src/app/operator/page.tsx",
 ]);
 
 export const RISKY_PREFIXES = Object.freeze([
