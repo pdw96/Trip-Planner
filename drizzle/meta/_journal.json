@@ -162,6 +162,13 @@
       "when": 1796847441266,
       "tag": "0022_nervous_captain_flint",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796995675110,
+      "tag": "0023_petite_blacklash",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,9 @@ import { InAppBrowserNotice } from "@/app/in-app-browser-notice";
 import { AppName } from "@/app/ui/app-name";
 import { PrivacyLink } from "@/app/ui/privacy-link";
 import { cardClass, subTitleClass } from "@/app/ui/styles";
+import { countOpenInquiriesForOperator } from "@/db/queries/inquiries";
+import { isOperatorEmail } from "@/lib/inquiry-input";
+import { appInquiryActive } from "@/lib/privacy-versions";
 import { getCurrentAccount, getCurrentUser } from "@/lib/session";
 
 // 내 정보(#141). 회원 탈퇴로 가는 곳이고, Google Play 의 "웹 주소 탈퇴"로도 이 주소를 적는다.
@@ -43,6 +46,11 @@ async function AccountContent() {
     );
   }
 
+  // 앱 안 문의(#144): 처리방침에 문의 항목이 적힌 판이 시행된 뒤에만 보인다. 운영자에게는 답할 곳도 보인다.
+  const inquiryOn = appInquiryActive(new Date());
+  const isOperator = isOperatorEmail(account.email, process.env.OPERATOR_EMAIL);
+  const openCount = isOperator ? await countOpenInquiriesForOperator() : 0;
+
   return (
     <div className="flex flex-col gap-8">
       <section className={`${cardClass} flex flex-col gap-1`}>
@@ -57,6 +65,22 @@ async function AccountContent() {
       </div>
       <section className="flex flex-col gap-2 border-t border-rule pt-6">
         <h2 className={subTitleClass}>계정</h2>
+        {inquiryOn && (
+          <Link
+            href="/account/inquiries"
+            className="w-fit text-sm text-sub underline underline-offset-4"
+          >
+            문의하기
+          </Link>
+        )}
+        {isOperator && (
+          <Link
+            href="/operator"
+            className="w-fit text-sm font-semibold underline underline-offset-4"
+          >
+            문의 답하기 ({openCount}건 기다림)
+          </Link>
+        )}
         <div className="w-fit">
           <PrivacyLink />
         </div>

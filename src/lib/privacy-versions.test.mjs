@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  appInquiryActiveIn,
   findPrivacyVersion,
   isPastVersion,
   isUpcomingVersionIn,
@@ -19,9 +20,13 @@ import {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-test("첫 판은 2026-12-12 이고 지금 판이다", () => {
+test("12/12 에는 첫 판(2026-12-12), 12/13 부터 문의 판(2026-12-13)", () => {
   assert.deepEqual(privacyVersionAt(new Date("2026-12-12T00:00:00+09:00")), {
     effective: "2026-12-12",
+    until: "2026-12-13",
+  });
+  assert.deepEqual(privacyVersionAt(new Date("2026-12-13T00:00:00+09:00")), {
+    effective: "2026-12-13",
     until: null,
   });
 });
@@ -35,7 +40,7 @@ test("목록에 없는 날짜·형식이 틀린 값은 null", () => {
 test("목록에 있는 시행일은 그 판을 돌려준다", () => {
   assert.deepEqual(findPrivacyVersion("2026-12-12"), {
     effective: "2026-12-12",
-    until: null,
+    until: "2026-12-13",
   });
 });
 
@@ -105,10 +110,13 @@ test("지금 목록에는 표지 판이 없어 수집하지 않는다", () => {
   assert.equal(memberAccessLogActive(new Date("2030-01-01T00:00:00Z")), false);
 });
 
-test("첫 판의 시행일 전에는 첫 판이 시행 중이고 예정 판은 없다", () => {
+test("첫 판의 시행일 전에는 첫 판이 시행 중이고, 첫 판은 예정 판으로 세지 않는다", () => {
   const now = new Date("2026-12-04T00:00:00Z");
   assert.equal(privacyVersionAt(now).effective, "2026-12-12");
-  assert.equal(upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now), null);
+  assert.equal(
+    upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now)?.effective,
+    "2026-12-13",
+  );
   assert.equal(memberAccessLogActiveIn(PRIVACY_VERSIONS, now), false);
 });
 
@@ -257,6 +265,29 @@ test("naverLocalSearchActiveIn: 표지 판의 시행일(한국 날짜)부터", (
   ];
   assert.equal(
     naverLocalSearchActiveIn(later, new Date("2027-01-10T00:00:00Z")),
+    false,
+  );
+});
+
+test("appInquiryActiveIn: 표지 판의 시행일(한국 날짜)부터, 뒤 판이 빼면 꺼짐", () => {
+  const list = [
+    { effective: "2026-12-13", until: null, appInquiry: true },
+    { effective: "2026-12-12", until: "2026-12-13" },
+  ];
+  assert.equal(
+    appInquiryActiveIn(list, new Date("2026-12-12T14:59:59Z")),
+    false,
+  );
+  assert.equal(
+    appInquiryActiveIn(list, new Date("2026-12-12T15:00:00Z")),
+    true,
+  );
+  const later = [
+    { effective: "2027-01-10", until: null },
+    { effective: "2026-12-13", until: "2027-01-10", appInquiry: true },
+  ];
+  assert.equal(
+    appInquiryActiveIn(later, new Date("2027-01-10T00:00:00Z")),
     false,
   );
 });
