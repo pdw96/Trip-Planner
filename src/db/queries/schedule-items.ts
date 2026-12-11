@@ -3,9 +3,12 @@ import {
   and,
   asc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
+  lte,
+  not,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -110,6 +113,42 @@ export const listScheduleItems = cache(
       .orderBy(...itemOrder);
   },
 );
+
+// 남의 나만 일정(내게 보이지 않는 잔뼈)과 같은 Google 장소인 "가 볼 곳" 장소 id 들. 일정 지정 나누기에만 쓴다(#210, 사용자 결정
+// 2026-12-11: 누가 넣었든 이 여행 일정에 쓴 장소는 일정 지정으로, 남의 나만 일정의 일차는 숨긴다).
+// visibleItem 을 걸지 않는 유일한 일정 읽기다 — 대신 이 여행의 장소 id 만 돌려주고 일정의 제목·날짜·시각·메모·주인·함께하는
+// 사람은 돌려주지 않는다. 여행 기간 밖 날짜는 세지 않는다.
+// 떠보기 막기(보안 점검): 그 나만 일정보다 먼저 넣은 장소만 센다. 장소를 새로 넣어 보며 남의 나만 일정이 이미 그곳을 쓰는지
+// 알아낼 수 없게 한다(나만 일정을 고쳐도 created_at 은 그대로라, 고친 뒤 넣은 장소도 세지 않는다).
+export async function listPlaceIdsInHiddenBones(
+  userId: string,
+  tripId: string,
+  range: { startDate: string; endDate: string },
+): Promise<string[]> {
+  if (!validIds(tripId)) return [];
+  if (!validDate(range.startDate) || !validDate(range.endDate)) return [];
+  const rows = await db
+    .selectDistinct({ placeId: places.id })
+    .from(scheduleItems)
+    .innerJoin(
+      places,
+      and(
+        eq(places.tripId, scheduleItems.tripId),
+        eq(places.googlePlaceId, scheduleItems.placeGoogleId),
+        lte(places.createdAt, scheduleItems.createdAt),
+      ),
+    )
+    .where(
+      and(
+        inAccessibleTrip(userId, tripId),
+        isNotNull(scheduleItems.forUserId),
+        gte(scheduleItems.date, range.startDate),
+        lte(scheduleItems.date, range.endDate),
+        not(visibleItem(userId)),
+      ),
+    );
+  return rows.map((row) => row.placeId);
+}
 
 // 잔뼈 장소 좌표 갱신(§5.7, 시스템 동작 — setPlaceCoords 와 같은 모양). 이 사용자가 볼 수 있는 잔뼈의 장소 칸에만 쓴다
 // (visibleItem + 여행 접근을 같은 문에서). 척추·장소 없는 잔뼈·볼 수 없는 잔뼈는 바뀌지 않는다. 일정 내용 변경이 아니므로 updated_at 은 두고 SQL 로 쓴다.
