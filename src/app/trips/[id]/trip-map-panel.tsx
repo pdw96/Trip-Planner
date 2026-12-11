@@ -96,6 +96,10 @@ function PanelBody({
   );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [scheduledOpen, setScheduledOpen] = useState(false);
+  // 고치는 중인 장소가 고치기를 연 때의 묶음. 그사이 일정이 바뀌어도 줄이 다른 목록으로 옮겨 가 다시 마운트되면
+  // 쓰던 내용이 사라지므로, 고치기가 끝날 때까지 그 묶음에 둔다.
+  const [editingScheduled, setEditingScheduled] = useState(false);
+  const scheduledListId = useId();
   const mapRef = useRef<HTMLDivElement>(null);
   // 날짜별로 고른 기준점. 고르기 칸은 탭마다 새로 그려지므로(key) 고른 값은 여기 둔다(#39).
   const [baseChoices, setBaseChoices] = useState<Record<string, BaseChoice>>(
@@ -255,18 +259,15 @@ function PanelBody({
         }))
       : places.map((place) => ({ place, distance: null }));
 
-  // 가 볼 곳은 일정 미지정 · 접힌 일정 지정으로 나눈다(#210). 지도 핀으로 접힌 장소를 고르면 펼치고,
-  // 접힌 장소를 고치는 중에는 열린 고치기 칸이 숨지 않게 펼쳐 둔다.
-  const { unscheduled, scheduled } = splitByScheduled(
-    listed,
-    (row) => row.place.scheduleDays,
+  // 가 볼 곳은 일정 미지정 · 접힌 일정 지정으로 나눈다(#210). [전체]에서 지도 핀으로 접힌 장소를 고르면 펼친다.
+  // 나누기는 일차가 있는지만 본다. 고치는 중인 장소는 고치기를 연 때의 묶음을 따른다.
+  const { unscheduled, scheduled } = splitByScheduled(listed, ({ place }) =>
+    place.id !== editingId ? place.scheduleDays : editingScheduled ? [0] : [],
   );
-  const scheduledShown =
-    scheduledOpen || scheduled.some(({ place }) => place.id === editingId);
 
   function onPinClick(placeId: string) {
     setHighlightedId(placeId);
-    if (scheduled.some(({ place }) => place.id === placeId)) {
+    if (day === null && scheduled.some(({ place }) => place.id === placeId)) {
       setScheduledOpen(true);
     }
   }
@@ -283,7 +284,10 @@ function PanelBody({
             highlighted={place.id === highlightedId}
             distance={distance}
             editing={editingId === place.id}
-            onEdit={() => setEditingId(place.id)}
+            onEdit={() => {
+              setEditingId(place.id);
+              setEditingScheduled(place.scheduleDays.length > 0);
+            }}
             onCloseEdit={() =>
               setEditingId((current) => (current === place.id ? null : current))
             }
@@ -398,12 +402,13 @@ function PanelBody({
           <div className={emptyStateClass}>
             <p className="text-sm text-sub">아직 넣은 장소가 없어요</p>
           </div>
-        ) : scheduled.length === 0 ? (
-          renderRows(unscheduled)
         ) : (
+          // 일정 지정 장소가 생기거나 없어져도 미지정 목록의 자리(부모)는 그대로 둔다. 바뀌면 줄이 다시 마운트돼 열린 고치기 칸이 비워진다.
           <>
             <div className="flex flex-col gap-1">
-              <h3 className="text-sm font-medium text-sub">일정 미지정</h3>
+              {scheduled.length > 0 && (
+                <h3 className="text-sm font-medium text-sub">일정 미지정</h3>
+              )}
               {unscheduled.length > 0 ? (
                 renderRows(unscheduled)
               ) : (
@@ -412,21 +417,23 @@ function PanelBody({
                 </p>
               )}
             </div>
-            <div className="flex flex-col gap-1">
-              <button
-                type="button"
-                aria-expanded={scheduledShown}
-                aria-controls="scheduled-places"
-                onClick={() => setScheduledOpen(!scheduledShown)}
-                className="flex items-center gap-1 self-start rounded-[8px] py-1 pr-2 text-sm font-medium text-sub hover:text-foreground"
-              >
-                <span aria-hidden="true">{scheduledShown ? "▾" : "▸"}</span>
-                일정 지정 {scheduled.length}곳
-              </button>
-              <div id="scheduled-places" hidden={!scheduledShown}>
-                {renderRows(scheduled)}
+            {scheduled.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  aria-expanded={scheduledOpen}
+                  aria-controls={scheduledListId}
+                  onClick={() => setScheduledOpen((open) => !open)}
+                  className="flex items-center gap-1 self-start rounded-[8px] py-1 pr-2 text-sm font-medium text-sub hover:text-foreground"
+                >
+                  <span aria-hidden="true">{scheduledOpen ? "▾" : "▸"}</span>
+                  일정 지정 {scheduled.length}곳
+                </button>
+                <div id={scheduledListId} hidden={!scheduledOpen}>
+                  {renderRows(scheduled)}
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </section>
