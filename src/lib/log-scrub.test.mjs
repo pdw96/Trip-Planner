@@ -276,3 +276,64 @@ test("Better Auth 줄의 뒷 인자 글자는 지운다", () => {
   );
   assert.ok(!inspect(calls).includes("SECRET"));
 });
+
+// #263: console.error 마다 오류 지표 콜백(onError)을 한 번 부른다.
+function countingTarget() {
+  const calls = [];
+  const target = { ...fakeTarget(calls), assert: (...a) => calls.push(a) };
+  const counter = { n: 0 };
+  return { calls, target, counter, onError: () => counter.n++ };
+}
+
+test("onError: error 한 번에 한 번", () => {
+  const { calls, target, counter, onError } = countingTarget();
+  installLogScrub(target, { onError });
+  target.error("x");
+  assert.equal(counter.n, 1);
+  assert.equal(calls.length, 1);
+});
+
+test("warn not counted: warn·log·info·debug·assert 는 세지 않는다", () => {
+  const { calls, target, counter, onError } = countingTarget();
+  installLogScrub(target, { onError });
+  target.warn("w");
+  target.log("l");
+  target.info("i");
+  target.debug("d");
+  target.assert(false, "a");
+  assert.equal(counter.n, 0);
+  assert.equal(calls.length, 5);
+});
+
+test("onError throws: 던져도 로그는 찍히고 예외는 새지 않는다", () => {
+  const calls = [];
+  const target = fakeTarget(calls);
+  installLogScrub(target, {
+    onError: () => {
+      throw new RangeError("x");
+    },
+  });
+  assert.doesNotThrow(() => target.error("y"));
+  assert.equal(calls.length, 1);
+});
+
+test("scrub failure counts: 거르기 실패도 한 번 센다", () => {
+  const { calls, target, counter, onError } = countingTarget();
+  installLogScrub(target, { onError });
+  const bad = Object.defineProperty(new Error(), "stack", {
+    get() {
+      throw new Error("SECRET");
+    },
+  });
+  target.error(bad);
+  assert.equal(counter.n, 1);
+  assert.deepEqual(calls[0], ["[log-scrub] 거르기 실패"]);
+});
+
+test("install once counts once: 두 번 설치해도 한 번", () => {
+  const { target, counter, onError } = countingTarget();
+  installLogScrub(target, { onError });
+  installLogScrub(target, { onError });
+  target.error("x");
+  assert.equal(counter.n, 1);
+});
