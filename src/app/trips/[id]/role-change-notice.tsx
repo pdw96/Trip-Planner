@@ -14,40 +14,42 @@ export function RoleChangeNotice({ canEdit }: { canEdit: boolean }) {
   const next = nextRoleNotice(state, canEdit);
   if (next !== state) setState(next);
   const ref = useRef<HTMLDivElement>(null);
+  const shown = state.shown;
 
+  // 알림이 보이는 동안만 맨 위 층에 올린다. popover 를 모르는 브라우저(iOS 16 이하 등)는 fixed 그대로 보인다.
+  // 화면을 떠나면(Activity 가 숨김) 내린다.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    if (state.shown && !el.matches(":popover-open")) el.showPopover();
-    if (!state.shown && el.matches(":popover-open")) el.hidePopover();
-  }, [state.shown]);
+    if (!shown || !el || typeof el.showPopover !== "function") return;
+    el.showPopover();
+    return () => {
+      if (el.isConnected && el.matches(":popover-open")) el.hidePopover();
+    };
+  }, [shown]);
 
+  if (!shown) return null;
   return (
     <div
       ref={ref}
       popover="manual"
-      className="inset-x-4 top-auto bottom-[calc(6rem+env(safe-area-inset-bottom))] mx-auto my-0 h-auto w-auto max-w-[40rem] rounded-[14px] border border-rule bg-background p-0 text-foreground shadow-lg"
+      className="fixed inset-x-4 top-auto bottom-[calc(6rem+env(safe-area-inset-bottom))] z-30 mx-auto my-0 h-auto w-auto max-w-[40rem] rounded-[14px] border border-rule bg-background p-0 text-foreground shadow-lg"
     >
-      {state.shown && (
-        <div
-          role="alert"
-          className="flex items-start gap-3 rounded-[14px] bg-warn-surface px-4 py-3"
+      <div
+        role="alert"
+        className="flex items-start gap-3 rounded-[14px] bg-warn-surface px-4 py-3"
+      >
+        <p className="min-w-0 flex-1 text-sm break-words">
+          권한이 &lsquo;보기만&rsquo;으로 바뀌었어요. 방금 모두의
+          일정·장소·예산을 고쳤다면 저장되지 않았어요.
+        </p>
+        <button
+          type="button"
+          onClick={() => setState((current) => ({ ...current, shown: false }))}
+          className={buttonClass("quiet", "small")}
         >
-          <p className="min-w-0 flex-1 text-sm break-words">
-            권한이 &lsquo;보기만&rsquo;으로 바뀌었어요. 방금 모두의
-            일정·장소·예산을 고쳤다면 저장되지 않았어요.
-          </p>
-          <button
-            type="button"
-            onClick={() =>
-              setState((current) => ({ ...current, shown: false }))
-            }
-            className={buttonClass("quiet", "small")}
-          >
-            닫기
-          </button>
-        </div>
-      )}
+          닫기
+        </button>
+      </div>
     </div>
   );
 }
