@@ -20,13 +20,17 @@ import {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-test("12/12 에는 첫 판(2026-12-12), 12/13 부터 문의 판(2026-12-13)", () => {
+test("12/12 첫 판, 12/13 문의 판, 12/23 부터 접속기록 판(2026-12-23)", () => {
   assert.deepEqual(privacyVersionAt(new Date("2026-12-12T00:00:00+09:00")), {
     effective: "2026-12-12",
     until: "2026-12-13",
   });
-  assert.deepEqual(privacyVersionAt(new Date("2026-12-13T00:00:00+09:00")), {
+  assert.deepEqual(privacyVersionAt(new Date("2026-12-22T23:59:59+09:00")), {
     effective: "2026-12-13",
+    until: "2026-12-23",
+  });
+  assert.deepEqual(privacyVersionAt(new Date("2026-12-23T00:00:00+09:00")), {
+    effective: "2026-12-23",
     until: null,
   });
 });
@@ -106,8 +110,19 @@ test("접속기록 수집은 표지 판 시행일부터", () => {
   );
 });
 
-test("지금 목록에는 표지 판이 없어 수집하지 않는다", () => {
-  assert.equal(memberAccessLogActive(new Date("2030-01-01T00:00:00Z")), false);
+test("지금 목록: 접속 기록은 2026-12-23 판의 시행일(한국 날짜)부터 수집한다", () => {
+  // 12/22 23:59:59 KST = 12/22 14:59:59Z, 12/23 0시 KST = 12/22 15:00Z
+  assert.equal(memberAccessLogActive(new Date("2026-12-22T14:59:59Z")), false);
+  assert.equal(memberAccessLogActive(new Date("2026-12-22T15:00:00Z")), true);
+});
+
+test("지금 목록: 2026-12-23 판 공지 기간에는 예정 판으로 안내한다", () => {
+  const now = new Date("2026-12-16T00:00:00Z");
+  assert.equal(privacyVersionAt(now).effective, "2026-12-13");
+  assert.equal(
+    upcomingPrivacyVersionIn(PRIVACY_VERSIONS, now)?.effective,
+    "2026-12-23",
+  );
 });
 
 test("첫 판의 시행일 전에는 첫 판이 시행 중이고, 첫 판은 예정 판으로 세지 않는다", () => {
@@ -236,14 +251,14 @@ test("탈퇴 기록: 표지 판이 시행 중(until 이 null)이면 남긴다", 
   );
 });
 
-test("탈퇴 기록: 지금 목록에는 표지 판이 없어 남기지 않는다", () => {
+test("탈퇴 기록: 지금 목록에서는 2026-12-23 판의 시행일(한국 날짜)부터 남긴다", () => {
   assert.equal(
-    memberWithdrawalRecordActive(new Date("2026-12-04T00:00:00Z")),
+    memberWithdrawalRecordActive(new Date("2026-12-22T14:59:59Z")),
     false,
   );
   assert.equal(
-    memberWithdrawalRecordActive(new Date("2030-01-01T00:00:00Z")),
-    false,
+    memberWithdrawalRecordActive(new Date("2026-12-22T15:00:00Z")),
+    true,
   );
 });
 
