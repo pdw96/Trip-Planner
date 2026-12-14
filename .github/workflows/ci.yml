@@ -32,7 +32,7 @@ jobs:
       # -lockfile=readonly: 커밋된 .terraform.lock.hcl 과 다른 provider 를 받아야 하면 실패한다.
       - run: terraform -chdir=infra init -backend=false -lockfile=readonly -input=false
       - run: terraform -chdir=infra validate
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Vercel 프로젝트(nodeVersion 26.x)와 맞춘다.
           node-version: 26
