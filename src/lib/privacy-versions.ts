@@ -3,8 +3,15 @@
 // effective 는 URL(/privacy/<effective>, 판마다 정적 폴더)에도 쓰이므로 리터럴 타입으로 남긴다.
 export const PRIVACY_VERSIONS = [
   {
-    effective: "2026-12-13",
+    effective: "2026-12-23",
     until: null,
+    memberAccessLog: true,
+    naverLocalSearch: true,
+    appInquiry: true,
+  },
+  {
+    effective: "2026-12-13",
+    until: "2026-12-23",
     naverLocalSearch: true,
     appInquiry: true,
   },
