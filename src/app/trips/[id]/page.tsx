@@ -15,6 +15,7 @@ import { DayRouteProvider } from "./day-route-store";
 import { MapSection } from "./map-section";
 import { MembersSection } from "./members-section";
 import { RegionLine } from "./region-line";
+import { RoleChangeNotice } from "./role-change-notice";
 import { ScheduleSection } from "./schedule-section";
 import { SelectedDayProvider } from "./selected-day";
 import { TripDayBar } from "./trip-day-bar";
@@ -86,6 +87,10 @@ async function TripDetail({
             }
             names={companions.map((person) => person.name)}
           />
+        )}
+        {/* 화면을 연 사이 고치기 → 보기만으로 바뀌면 알린다(#279). 주인·기록은 권한이 바뀌지 않는다. */}
+        {!trip.isOwner && !record && (
+          <RoleChangeNotice key={trip.id} canEdit={trip.canEdit} />
         )}
         {viewerOnly && (
           <p className="rounded-[14px] bg-warn-surface px-4 py-3 text-sm break-words">
