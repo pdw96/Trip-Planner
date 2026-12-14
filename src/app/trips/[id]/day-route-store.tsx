@@ -62,6 +62,12 @@ class DayRouteStore {
     return this.entries.get(key)?.result ?? null;
   }
 
+  // 묻고 아직 답을 기다리는 중인가(묻기 전이면 false).
+  pending(key: string): boolean {
+    const entry = this.entries.get(key);
+    return entry !== undefined && entry.result === null;
+  }
+
   has(key: string): boolean {
     return this.entries.has(key);
   }
@@ -120,13 +126,13 @@ const noop = () => {};
 
 // date·서명의 구간 결과. hasLegs 가 false 면 묻지 않고 빈 결과다.
 // wanted 가 true 이고 아직 그 키를 묻지 않았으면 묻는다. 결과는 wanted 와 상관없이 있으면 돌려준다.
-// result 가 null 이면 기다리는 중(또는 아직 묻지 않음).
+// result 가 null 이면 기다리는 중(pending true) 또는 아직 묻지 않음(pending false).
 export function useDayRoute(
   date: string | null,
   signature: string,
   hasLegs: boolean,
   wanted: boolean,
-): { result: DayRouteResult | null; reload: () => void } {
+): { result: DayRouteResult | null; pending: boolean; reload: () => void } {
   const store = use(StoreContext);
   if (!store) throw new Error("DayRouteProvider 안에서만 쓸 수 있어요.");
   const key = date === null ? null : `${date}|${signature}`;
@@ -135,16 +141,22 @@ export function useDayRoute(
     () => (key === null ? null : store.get(key)),
     () => null,
   );
+  const pending = useSyncExternalStore(
+    store.subscribe,
+    () => (key === null ? false : store.pending(key)),
+    () => false,
+  );
 
   useEffect(() => {
     if (date === null || key === null || !hasLegs || !wanted) return;
     if (!store.has(key)) store.load(key, date);
   }, [store, key, date, hasLegs, wanted]);
 
-  if (date === null) return { result: null, reload: noop };
-  if (!hasLegs) return { result: EMPTY_ROUTE, reload: noop };
+  if (date === null) return { result: null, pending: false, reload: noop };
+  if (!hasLegs) return { result: EMPTY_ROUTE, pending: false, reload: noop };
   return {
     result,
+    pending,
     reload: () => {
       if (key !== null) store.load(key, date);
     },

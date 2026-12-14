@@ -350,7 +350,10 @@ export async function deleteExtraItemAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
-  if (!(await deleteExtraItem(user.id, tripId, itemId))) notFound();
+  // 다른 사람이 먼저 지운 항목이면 "ok" 라 목록만 새로 고친다(#277).
+  if ((await deleteExtraItem(user.id, tripId, itemId)) === "missing") {
+    notFound();
+  }
 
   revalidatePath(tripPath(tripId));
 }
