@@ -2,14 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   calendarRange,
+  focusDateFor,
   formatSelection,
+  initialMonth,
   initialSelection,
   monthCells,
+  monthGrid,
+  monthInRange,
   monthsInRange,
   monthTitle,
+  moveFocus,
   nextSelection,
+  selectedMonths,
+  shiftMonth,
   stayLength,
   weekdayName,
+  yearMonthOf,
   yearsInRange,
 } from "./calendar.ts";
 
@@ -132,4 +140,78 @@ test("formatSelection", () => {
 test("weekdayName", () => {
   assert.equal(weekdayName("2027-01-01"), "금");
   assert.equal(weekdayName("2026-12-20"), "일");
+});
+
+const R = calendarRange(TODAY, "", "");
+
+test("monthGrid pads to 6 weeks", () => {
+  const g = monthGrid({ year: 2026, month: 12 });
+  assert.equal(g.length, 42);
+  assert.deepEqual(g[2], { date: "2026-12-01", day: 1, weekday: 2 });
+  assert.equal(g[32]?.date, "2026-12-31");
+  assert.equal(g[33], null);
+});
+
+test("shiftMonth / monthInRange / yearMonthOf", () => {
+  assert.deepEqual(shiftMonth({ year: 2026, month: 12 }, 1), {
+    year: 2027,
+    month: 1,
+  });
+  assert.deepEqual(shiftMonth({ year: 2027, month: 1 }, -13), {
+    year: 2025,
+    month: 12,
+  });
+  assert.equal(monthInRange({ year: 2025, month: 11 }, R), true);
+  assert.equal(monthInRange({ year: 2025, month: 10 }, R), false);
+  assert.equal(monthInRange({ year: 2028, month: 12 }, R), false);
+  assert.deepEqual(yearMonthOf("2027-08-03"), { year: 2027, month: 8 });
+});
+
+test("moveFocus", () => {
+  const m = (d, k, s = false) => moveFocus(d, k, s, R);
+  assert.equal(m("2026-12-31", "ArrowRight"), "2027-01-01");
+  assert.equal(m("2026-12-03", "ArrowUp"), "2026-11-26");
+  assert.equal(m("2026-12-03", "ArrowDown"), "2026-12-10");
+  assert.equal(m("2026-12-01", "ArrowLeft"), "2026-11-30");
+  assert.equal(m("2026-12-03", "Home"), "2026-12-01");
+  assert.equal(m("2026-12-03", "End"), "2026-12-05");
+  assert.equal(m("2026-12-29", "End"), "2026-12-31");
+  assert.equal(m("2026-12-16", "Home"), "2026-12-13");
+  assert.equal(m("2027-03-31", "PageUp"), "2027-02-28");
+  assert.equal(m("2028-01-31", "PageDown"), "2028-02-29");
+  assert.equal(m("2028-02-29", "PageUp", true), "2027-02-28");
+  assert.equal(m("2025-11-01", "ArrowLeft"), "2025-11-01");
+  assert.equal(m("2028-11-30", "ArrowDown"), "2028-11-30");
+  assert.equal(m("2028-10-15", "PageDown", true), "2028-11-30");
+  assert.equal(m("2026-12-03", "Enter"), null);
+});
+
+test("focusDateFor / initialMonth / selectedMonths", () => {
+  const sel = { start: "2026-12-31", end: "2027-01-02" };
+  const none = { start: null, end: null };
+  assert.equal(
+    focusDateFor({ year: 2026, month: 12 }, sel, "2026-12-14"),
+    "2026-12-31",
+  );
+  assert.equal(
+    focusDateFor({ year: 2027, month: 1 }, sel, "2026-12-14"),
+    "2027-01-01",
+  );
+  assert.equal(
+    focusDateFor({ year: 2026, month: 12 }, none, "2026-12-14"),
+    "2026-12-14",
+  );
+  assert.deepEqual(
+    initialMonth({ start: "2027-08-03", end: null }, "2026-12-14"),
+    { year: 2027, month: 8 },
+  );
+  assert.deepEqual(initialMonth(none, "2026-12-14"), {
+    year: 2026,
+    month: 12,
+  });
+  assert.deepEqual(selectedMonths(sel), ["2026-12", "2027-01"]);
+  assert.deepEqual(selectedMonths({ start: "2026-12-31", end: null }), [
+    "2026-12",
+  ]);
+  assert.deepEqual(selectedMonths(none), []);
 });
