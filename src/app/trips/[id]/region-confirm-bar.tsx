@@ -50,8 +50,8 @@ export function RegionConfirmBar({
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  // 저장소에 쓰지 못해도 이번에는 닫히게.
-  const [closedNow, setClosedNow] = useState(false);
+  // 저장소에 쓰지 못해도 이번에는 닫히게. 닫을 때 보이던 장소만 덮는다(새로 생긴 장소가 있으면 다시 보인다).
+  const [closedNow, setClosedNow] = useState<string | null>(null);
   const placeIds = seen.map((s) => s.placeId);
   // 서버와 첫 그림에서는 감춘다(닫아 둔 사람에게 잠깐 보였다 사라지지 않게).
   const closed = useSyncExternalStore(
@@ -59,7 +59,7 @@ export function RegionConfirmBar({
     () => readClosed(tripId, placeIds),
     () => true,
   );
-  if (closed || closedNow) return null;
+  if (closed || closedCovers(closedNow, placeIds)) return null;
 
   function onConfirm() {
     startTransition(async () => {
@@ -69,9 +69,10 @@ export function RegionConfirmBar({
   }
 
   function onClose() {
-    setClosedNow(true);
+    const value = closedValue(placeIds);
+    setClosedNow(value);
     try {
-      localStorage.setItem(closedKey(tripId), closedValue(placeIds));
+      localStorage.setItem(closedKey(tripId), value);
       window.dispatchEvent(new Event(CLOSED_EVENT));
     } catch {
       // 저장하지 못하면 다음에 다시 보인다.
