@@ -470,7 +470,7 @@ function PickerSheet({
             ref={ghostRef}
             inert
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3.5 top-0"
+            className="pointer-events-none absolute inset-x-3.5 inset-y-0"
           />
         </div>
       </div>
@@ -720,7 +720,7 @@ function DayButton({
 
   const look = selected
     ? "bg-foreground text-on-ink"
-    : `${inside ? "bg-surface" : "hover:bg-surface"} ${red ? "text-danger" : ""}`;
+    : `${inside ? "bg-surface" : disabled ? "cursor-default" : "hover:bg-surface"} ${red ? "text-danger" : ""}`;
   const todayLook =
     date === today
       ? `font-semibold ${selected ? "" : "shadow-[inset_0_0_0_1.5px_var(--field-line)]"}`
