@@ -93,9 +93,13 @@
   }
 }
 
+/* 한국어를 글자가 아니라 낱말(띄어쓰기)에서 줄바꿈한다("있/어요." 방지, #277). 한 낱말이 줄보다 길면
+   그때만 낱말 안에서 끊는다(긴 장소 이름·주소가 넘치지 않게). */
 body {
   background: var(--background);
   color: var(--foreground);
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 :focus-visible {

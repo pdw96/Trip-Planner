@@ -601,13 +601,16 @@ export async function updateExtraItem(
 }
 
 // 일정 밖 항목 지우기. 모임 행이거나 내 행일 때만.
-// 기록 여행(#103)과 보기만(#104)은 모임 행을 지우지 않는다(false). 내 돈 행은 지운다.
+// 기록 여행(#103)과 보기만(#104)은 모임 행을 지우지 않는다("missing"). 내 돈 행은 지운다.
+// 지울 행이 없었어도 접근할 수 있는 여행이고 그 항목이 이 사람에게 보이지 않으면 "ok"(#277): 다른 사람이 먼저
+// 지운 항목을 낡은 화면에서 지우는 경우다. 남의 내 돈 행은 원래 보이지 않으므로 없는 것과 같게 "ok" 가 된다.
+// 보이는데 지울 수 없으면(보기만의 모임 행 등) "missing".
 export async function deleteExtraItem(
   userId: string,
   tripId: string,
   itemId: string,
-): Promise<boolean> {
-  if (!validIds(tripId, itemId)) return false;
+): Promise<"ok" | "missing"> {
+  if (!validIds(tripId, itemId)) return "missing";
   const rows = await db
     .delete(budgetItems)
     .where(
@@ -620,5 +623,24 @@ export async function deleteExtraItem(
       ),
     )
     .returning({ id: budgetItems.id });
-  return rows.length > 0;
+  if (rows.length > 0) return "ok";
+
+  const [trip] = await db
+    .select({ id: trips.id })
+    .from(trips)
+    .where(and(eq(trips.id, tripId), accessibleTrips(userId)))
+    .limit(1);
+  if (!trip) return "missing";
+  const [kept] = await db
+    .select({ id: budgetItems.id })
+    .from(budgetItems)
+    .where(
+      and(
+        eq(budgetItems.id, itemId),
+        itemInAccessibleTrip(userId, tripId),
+        visibleToUser(userId),
+      ),
+    )
+    .limit(1);
+  return kept ? "missing" : "ok";
 }

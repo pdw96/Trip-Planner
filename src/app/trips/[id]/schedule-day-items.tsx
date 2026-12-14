@@ -226,7 +226,7 @@ export function ScheduleDayItems({
 
   const dayRef = useRef<HTMLDivElement>(null);
   const wanted = useDwellVisible(dayRef);
-  const { result, reload } = useDayRoute(
+  const { result, pending, reload } = useDayRoute(
     travel?.date ?? null,
     travel?.signature ?? "",
     travel !== null,
@@ -248,9 +248,15 @@ export function ScheduleDayItems({
       failed: leg.result.kind === "failed",
     }));
   } else if (travel) {
+    // 묻기 전(그날이 아직 화면에 오지 않음)에는 문구 없이 길찾기 링크만 보인다(#277).
     lines = travel.legs.map((leg) => ({
       ...leg,
-      text: result === null ? LOADING_TEXT : legText({ kind: "failed" }),
+      text:
+        result !== null
+          ? legText({ kind: "failed" })
+          : pending
+            ? LOADING_TEXT
+            : "",
       failed: result !== null,
     }));
   }
@@ -370,17 +376,21 @@ function TravelLine({
       </span>
       <span className="min-w-0 py-1.5 text-sm break-words">
         {caption && <span className="text-sub">{caption} · </span>}
-        <span className="font-medium">{line.text}</span>
-        {line.failed && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="ml-2 text-sub underline"
-          >
-            다시
-          </button>
+        {line.text !== "" && (
+          <>
+            <span className="font-medium">{line.text}</span>
+            {line.failed && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="ml-2 text-sub underline"
+              >
+                다시
+              </button>
+            )}
+            <span className="text-sub"> · </span>
+          </>
         )}
-        <span className="text-sub"> · </span>
         <a
           href={line.directionsUrl}
           target="_blank"

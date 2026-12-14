@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  closedCovers,
+  closedValue,
   MAX_SEEN_REGIONS,
   parseSeenRegions,
-  summarizeHints,
+  regionLines,
 } from "./region-confirm.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -46,10 +48,38 @@ test("parseSeenRegions: 상한을 넘으면 null", () => {
   assert.equal(parseSeenRegions(many.slice(1))?.length, MAX_SEEN_REGIONS);
 });
 
-test("summarizeHints: 많은 지역부터", () => {
-  assert.equal(
-    summarizeHints(["부산 기장", "부산", "부산", "경남 김해", "부산"]),
-    "부산 3곳 · 부산 기장 1곳 · 경남 김해 1곳",
+test("regionLines: 장소가 많은 지역부터, 지역마다 이름표", () => {
+  const e = (hint, label) => ({ hint, label });
+  assert.deepEqual(
+    regionLines([
+      e("부산 기장", "아난티 코브"),
+      e("부산", "해운대"),
+      e("부산", "광안리"),
+      e("경남 김해", "김해공항"),
+    ]),
+    [
+      "부산 (해운대, 광안리)",
+      "부산 기장 (아난티 코브)",
+      "경남 김해 (김해공항)",
+    ],
   );
-  assert.equal(summarizeHints([]), "");
+  assert.deepEqual(regionLines([]), []);
+});
+
+test("regionLines: 이름표가 넷 이상이면 외 N곳", () => {
+  const labels = ["가", "나", "다", "라", "마"];
+  assert.deepEqual(
+    regionLines(labels.map((label) => ({ hint: "부산", label }))),
+    ["부산 (가, 나, 다 외 2곳)"],
+  );
+});
+
+test("closedCovers: 접을 때 보이던 장소를 모두 덮을 때만", () => {
+  const stored = closedValue([A, B]);
+  assert.equal(closedCovers(stored, [A, B]), true);
+  assert.equal(closedCovers(stored, [A]), true);
+  assert.equal(closedCovers(closedValue([A]), [A, B]), false);
+  assert.equal(closedCovers(null, [A]), false);
+  assert.equal(closedCovers("{깨짐", [A]), false);
+  assert.equal(closedCovers('{"a":1}', [A]), false);
 });

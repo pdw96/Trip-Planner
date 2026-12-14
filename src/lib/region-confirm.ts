@@ -50,12 +50,46 @@ export function parseSeenRegions(value: unknown): SeenRegion[] | null {
   return out;
 }
 
-// "부산 5곳 · 부산 기장 1곳": 많은 지역부터, 같으면 먼저 나온 순서.
-export function summarizeHints(hints: readonly string[]): string {
-  const counts = new Map<string, number>();
-  for (const hint of hints) counts.set(hint, (counts.get(hint) ?? 0) + 1);
-  return [...counts]
-    .sort((a, b) => b[1] - a[1])
-    .map(([hint, n]) => `${hint} ${n}곳`)
-    .join(" · ");
+// 지역마다 그 지역으로 정해진 장소 이름표: "부산 기장 (아난티 코브)"(#277, 사용자 결정 2026-12-14).
+// 장소가 많은 지역부터, 같으면 먼저 나온 순서. 이름표는 지역마다 처음 MAX_LABELS_SHOWN 개만 쓰고 나머지는 "외 N곳".
+export const MAX_LABELS_SHOWN = 3;
+
+export function regionLines(
+  entries: readonly { hint: string; label: string }[],
+): string[] {
+  const groups = new Map<string, string[]>();
+  for (const { hint, label } of entries) {
+    const labels = groups.get(hint);
+    if (labels) labels.push(label);
+    else groups.set(hint, [label]);
+  }
+  return [...groups]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([hint, labels]) => {
+      const shown = labels.slice(0, MAX_LABELS_SHOWN).join(", ");
+      const rest = labels.length - MAX_LABELS_SHOWN;
+      return `${hint} (${rest > 0 ? `${shown} 외 ${rest}곳` : shown})`;
+    });
+}
+
+// [닫기]로 접은 장소 목록(이 브라우저의 localStorage, #277). 접을 때 보이던 장소를 모두 덮으면 접힌 채 둔다.
+// 확인할 장소가 새로 생기면 덮지 못하므로 다시 보인다. 저장 값이 깨졌으면 접지 않은 것으로 본다.
+export function closedValue(placeIds: readonly string[]): string {
+  return JSON.stringify([...placeIds]);
+}
+
+export function closedCovers(
+  stored: string | null,
+  placeIds: readonly string[],
+): boolean {
+  if (stored === null) return false;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(parsed)) return false;
+  const closed = new Set(parsed.filter((x) => typeof x === "string"));
+  return placeIds.every((id) => closed.has(id));
 }
