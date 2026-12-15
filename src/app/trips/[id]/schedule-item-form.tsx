@@ -324,7 +324,9 @@ function ScheduleItemFields({
       {dateOptions && (
         <Field idPrefix={idPrefix} label="날짜" name="date" error={errors.date}>
           {(props) => (
+            // 비제어 select 는 action 뒤 양식 reset 때 처음 그린 값으로 돌아가므로 돌려받은 날짜로 다시 만든다(place-fields.tsx 와 같음).
             <select
+              key={values.date}
               {...props}
               defaultValue={values.date}
               className={`w-full ${fieldClass}`}

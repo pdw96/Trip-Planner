@@ -675,10 +675,11 @@ export function ScheduleItemRow({
     <button
       type="button"
       onClick={() => setOpenKey(moneyKey)}
+      // sr-only 덧말은 Chrome 이 블록으로 보아 이름에 빈칸을 넣어 "… , 내 돈 적기"로 읽혔다(#120). 이름을 통째로 준다.
+      aria-label={`${name}, 내 돈 적기`}
       className={`${titleClass} hover:underline`}
     >
       {name}
-      <span className="sr-only">, 내 돈 적기</span>
     </button>
   ) : readOnly ? (
     <span className={titleClass}>{name}</span>

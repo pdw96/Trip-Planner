@@ -39,7 +39,10 @@ export function PlaceFieldInputs({
         error={errors.category}
       >
         {(props) => (
+          // React 는 action 뒤 양식을 reset 하는데, 비제어 select 는 처음 그릴 때의 값으로 돌아간다(defaultValue 가
+          // 바뀌어도 그 처음 값은 그대로다). 돌려받은 값으로 key 를 걸어 검증 오류 뒤에도 고른 종류를 지킨다(#120).
           <select
+            key={values.category}
             {...props}
             defaultValue={values.category}
             className={`w-full ${fieldClass}`}
