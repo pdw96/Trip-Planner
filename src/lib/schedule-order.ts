@@ -113,24 +113,41 @@ export function sortTimesInPlace<T extends OrderItem>(items: T[]): T[] {
   return items.map((item) => (item.time === null ? item : timed[next++]));
 }
 
+// 그 일정이 지금 자리에서 앞의 시각 있는 일정보다 이르지 않고 뒤의 것보다 늦지 않은가(시각 없으면 늘 맞음).
+function fitsInPlace(items: OrderItem[], id: string): boolean {
+  const index = items.findIndex((x) => x.id === id);
+  const time = minutes(items[index].time);
+  if (time === null) return true;
+  return items.every((other, i) => {
+    const t = minutes(other.time);
+    if (t === null || i === index) return true;
+    return i < index ? t <= time : t >= time;
+  });
+}
+
 // 넣기·고치기 뒤 그날 순서(#41, #120). 날짜별 잠금 안에서 쓰기 직전의 그날 순서(current, DB 의 시각)를 읽어 부른다.
-// before 는 쓰기 전에 읽은 그날 순서(읽지 못했으면 null), item 은 이번에 쓴 일정.
-// 이번 쓰기의 자리(orderWithItem)가 지금 그날 일정과 같은 묶음이면 그 순서에서, 아니면(그 사이 다른 창에서 넣거나
-// 지움, before 없음) 지금 순서에서 출발한다. 그 사이 남이 다른 일정의 시각을 고쳐 시각 순이 깨졌으면 시각 있는
+// before 는 쓰기 전에 읽은 그날 순서(읽지 못했으면 null)로, 그 일정이 원래 이 날에 있었는지만 본다. 자리는 before 가
+// 아니라 current 에서 정한다 — 그 사이 다른 사람이 끌어 옮긴 순서를 덮어쓰지 않게. 규칙은 orderWithItem 과 같다:
+// 이 날에 있던 일정은 새 시각이 그 자리에서도 시각 순이면(시각을 지웠으면) 그 자리, 아니면 빼서 시각대로 넣는다.
+// 새로 들어온 일정은 시각대로 넣는다. 끝으로, 그 사이 남이 다른 일정의 시각을 고쳐 시각 순이 깨졌으면 시각 있는
 // 일정끼리 바로잡는다 — 두 사람이 거의 같은 순간에 시각을 고치면 각자 옛 순서로 자리를 계산해 어긋났다.
 // 쓸 것이 없으면(지금 순서 그대로) null.
 export function settledDayOrder(
   before: OrderItem[] | null,
-  item: OrderItem,
+  itemId: string,
   current: OrderItem[],
 ): string[] | null {
   const currentIds = current.map((x) => x.id);
-  const wanted = before === null ? null : orderWithItem(before, item);
-  const byId = new Map(current.map((x) => [x.id, x]));
-  const base =
-    wanted !== null && isReorderOf(wanted, currentIds)
-      ? wanted.map((id) => byId.get(id) as OrderItem)
-      : current;
+  const item = current.find((x) => x.id === itemId);
+  let base = current;
+  if (item) {
+    const wasHere = before?.some((x) => x.id === itemId) ?? null;
+    const rest = current.filter((x) => x.id !== itemId);
+    // 이 날에 있던 일정(또는 모름)이고 지금 자리에서 앞뒤와 시각 순이면 그대로, 아니면 빼서 시각대로 넣는다.
+    if (wasHere === false || !fitsInPlace(current, itemId)) {
+      base = insertByTime(rest, item);
+    }
+  }
   const ids = sortTimesInPlace(base).map((x) => x.id);
   return ids.every((id, i) => id === currentIds[i]) ? null : ids;
 }

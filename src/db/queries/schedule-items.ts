@@ -268,6 +268,8 @@ export async function withDayOrderLock<T>(
     return fn({ current: [], write: async () => false });
   }
   return db.transaction(async (tx) => {
+    // 잠금이 오래 풀리지 않으면 함수 시간 끝까지 매달리지 않고 실패한다(부르는 쪽이 실패로 다룬다).
+    await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtextextended(${`schedule-order:${tripId}:${date}`}, 0))`,
     );

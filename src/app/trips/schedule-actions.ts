@@ -366,7 +366,7 @@ async function settleDayOrder(
       tripId,
       date,
       async ({ current, write }) => {
-        const ids = settledDayOrder(before, item, current);
+        const ids = settledDayOrder(before, item.id, current);
         return ids === null || (await write(ids));
       },
     );
