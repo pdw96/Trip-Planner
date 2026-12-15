@@ -24,6 +24,7 @@ import {
   EMPTY_AMOUNT_FIELDS,
   EMPTY_EXTRA_ITEM_FIELDS,
   type ExtraItemFields,
+  hasCurrencyError,
   parseAmountFields,
   parseBudgetSettings,
   parseExtraItem,
@@ -104,6 +105,15 @@ const EXTRA_FIELDS = [
   "actualPaidOn",
   "actualRate",
 ] as const;
+
+// 통화 칸이 이 여행의 통화가 아니면(다른 사람이 그 사이 통화를 바꿈) 화면을 새로 그려 바뀐 통화를 고를 수 있게 한다.
+// 그러지 않으면 양식을 닫았다 열어도 옛 통화만 있어 새로 고칠 때까지 같은 오류가 난다(#120).
+function staleCurrencyRefresh(
+  tripId: string,
+  errors: Partial<Record<string, string>>,
+) {
+  if (hasCurrencyError(errors)) revalidatePath(tripPath(tripId));
+}
 
 function allowedOf(settings: CurrencySettings) {
   return {
@@ -239,7 +249,10 @@ export async function createExtraItemAction(
     defaultPaidOn: todayInSeoul(),
     tripDates: allowedDates(trip, null),
   });
-  if (!parsed.ok) return fail(null, parsed.errors);
+  if (!parsed.ok) {
+    staleCurrencyRefresh(tripId, parsed.errors);
+    return fail(null, parsed.errors);
+  }
 
   let id: string | null;
   try {
@@ -312,7 +325,10 @@ export async function updateExtraItemAction(
       tripDates: allowedDates(trip, current.date),
     },
   );
-  if (!parsed.ok) return fail(null, parsed.errors);
+  if (!parsed.ok) {
+    staleCurrencyRefresh(tripId, parsed.errors);
+    return fail(null, parsed.errors);
+  }
 
   let updated: boolean;
   try {
@@ -398,6 +414,7 @@ export async function setScheduleItemActualAction(
       { actualShown: true, defaultPaidOn: item.date },
     );
     if (!parsed.ok) {
+      staleCurrencyRefresh(tripId, parsed.errors);
       const error =
         parsed.errors.actualAmount ??
         parsed.errors.actualCurrency ??

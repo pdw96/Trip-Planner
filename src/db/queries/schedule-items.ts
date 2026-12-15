@@ -182,8 +182,20 @@ export async function listDayOrder(
   tripId: string,
   date: string,
 ): Promise<OrderItem[]> {
+  return readDayOrder(db, userId, tripId, date);
+}
+
+// 쿼리를 보낼 곳. 잠금 트랜잭션 안에서는 그 트랜잭션(tx)으로만 보낸다(풀 연결이 둘뿐이라 db 로 보내면 기다릴 수 있다).
+type DayOrderExecutor = Pick<typeof db, "select" | "execute">;
+
+async function readDayOrder(
+  exec: DayOrderExecutor,
+  userId: string,
+  tripId: string,
+  date: string,
+): Promise<OrderItem[]> {
   if (!validIds(tripId) || !validDate(date)) return [];
-  return db
+  return exec
     .select({ id: scheduleItems.id, time: scheduleItems.time })
     .from(scheduleItems)
     .where(
@@ -200,7 +212,9 @@ export async function listDayOrder(
 // 기록 여행(#103)과 보기만(#104)은 척추를 쓸 수 없으므로 false(spineWritableSql). 목록의 모든 일정이 이 사용자가 접근할 수 있는 여행 tripId 의
 // 그날 일정일 때만 true(바뀐 행 수가 목록 길이와 같음). 순서는 일정 내용 변경이 아니므로 updated_at 은 두고,
 // 그래서 $onUpdate 가 붙는 query builder 대신 SQL 로 쓴다.
-export async function writeDayOrder(
+// 그날 순서 쓰기는 withDayOrderLock 안에서만 한다(#120).
+async function writeDayOrder(
+  exec: DayOrderExecutor,
   userId: string,
   tripId: string,
   date: string,
@@ -218,7 +232,7 @@ export async function writeDayOrder(
     sql`, `,
   );
   // 대상 조건을 만족하는 행 수가 목록 길이와 같을 때만 쓴다(잔뼈·남의 일정이 섞이면 아무것도 쓰지 않는다).
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await exec.execute<{ id: string }>(sql`
     WITH v(id, pos) AS (VALUES ${values}),
     ok AS (
       SELECT ${scheduleItems.id} AS id FROM ${scheduleItems}
@@ -235,6 +249,37 @@ export async function writeDayOrder(
       AND (SELECT count(*) FROM ok) = ${orderedIds.length}
     RETURNING ${scheduleItems.id}`);
   return result.rows.length === orderedIds.length;
+}
+
+// 그날 순서를 읽고 쓰는 일을 여행·날짜마다 하나씩 차례로 한다(#120). 트랜잭션 잠금(pg_advisory_xact_lock)이라
+// 끝나면(커밋·롤백) 저절로 풀린다. 그 사이 다른 요청이 그날 순서를 끼어 쓰지 못한다. 일정 내용(시각 등) 쓰기는
+// 잠그지 않으므로, 시각을 바꾼 쓰기는 모두 쓴 뒤에 이 잠금 안에서 그날 순서를 다시 본다(settledDayOrder).
+// fn 은 잠금 안에서 읽은 그날 척추 순서와, 같은 트랜잭션으로 쓰는 write 를 받는다. fn 안에서는 db 로 쿼리하지 않는다.
+export async function withDayOrderLock<T>(
+  userId: string,
+  tripId: string,
+  date: string,
+  fn: (day: {
+    current: OrderItem[];
+    write: (orderedIds: string[]) => Promise<boolean>;
+  }) => Promise<T>,
+): Promise<T> {
+  if (!validIds(tripId) || !validDate(date)) {
+    return fn({ current: [], write: async () => false });
+  }
+  return db.transaction(async (tx) => {
+    // 잠금이 오래 풀리지 않으면 함수 시간 끝까지 매달리지 않고 실패한다(부르는 쪽이 실패로 다룬다).
+    await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`schedule-order:${tripId}:${date}`}, 0))`,
+    );
+    const current = await readDayOrder(tx, userId, tripId, date);
+    return fn({
+      current,
+      write: (orderedIds) =>
+        writeDayOrder(tx, userId, tripId, date, orderedIds),
+    });
+  });
 }
 
 // 없거나 남의 것이거나 id 형식이 틀리면 null.

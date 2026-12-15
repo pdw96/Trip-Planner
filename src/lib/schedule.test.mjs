@@ -7,6 +7,7 @@ import {
   existingPlaceIdFor,
   groupSchedule,
   mapsSearchUrl,
+  shortDateLabel,
   tripDays,
 } from "./schedule.ts";
 
@@ -29,6 +30,11 @@ test("tripDays across year end", () => {
     ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"],
   );
   assert.equal(days[3].label, "4일차 · 1월 2일 (토)");
+});
+
+test("shortDateLabel", () => {
+  assert.equal(shortDateLabel("2026-12-28"), "12.28 (월)");
+  assert.equal(shortDateLabel("2027-01-02"), "1.2 (토)");
 });
 
 test("dateLabel", () => {

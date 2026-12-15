@@ -201,27 +201,27 @@ export function BudgetSheet({
           event.stopPropagation();
         }}
         // 머리의 세로 끌기는 브라우저(시트 스크롤)가 아니라 아래 pointer 처리가 받는다. 칩 줄 안은 DayChips 의 panXOnly 가 맡는다.
-        className="sticky top-0 z-10 touch-pan-x border-b border-rule bg-background px-4 pt-2"
+        className="sticky top-0 z-10 touch-pan-x border-b border-rule bg-background px-3 pt-1"
       >
         <h2 id="budget-sheet-title" className="sr-only">
           예산
         </h2>
-        <div aria-hidden className="flex justify-center pb-1">
-          <span className="h-1.5 w-10 rounded-full bg-rule" />
-        </div>
-        <div className="flex items-center gap-2">
-          <div ref={chipsRef} className="min-w-0 flex-1">
-            <DayChips days={days} panXOnly />
-          </div>
+        {/* 닫기는 손잡이 줄 오른쪽에 둔다. 날짜 줄에 두면 폭 360px 휴대폰에서 1일차를 고를 때 날짜 글자를 보이려고
+            줄이 옮겨 가 [전체]·달력이 밖으로 밀린다(#120, 사용자 결정 2026-12-16 시안 A). */}
+        <div className="relative flex h-8 items-center justify-center">
+          <span aria-hidden className="h-1.5 w-10 rounded-full bg-rule" />
           <button
             type="button"
             ref={closeRef}
             aria-label="예산 닫기"
             onClick={() => dialogRef.current?.close()}
-            className={`shrink-0 ${buttonClass("quiet", "small")}`}
+            className={`absolute top-1/2 right-0 -translate-y-1/2 ${buttonClass("quiet", "small")}`}
           >
             ✕
           </button>
+        </div>
+        <div ref={chipsRef} className="min-w-0">
+          <DayChips days={days} panXOnly />
         </div>
       </div>
       <div className="px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">

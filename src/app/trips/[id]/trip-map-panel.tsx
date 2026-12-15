@@ -483,8 +483,19 @@ function dayView(
   result: DayRouteResult | null,
 ): { pins: MapPin[]; lines: MapLine[] } {
   const pins: MapPin[] = [];
-  // 시작 숙소(전날 밤)와 끝 숙소(그날 밤). 같으면 하나(#91).
+  // 같은 장소를 두 번 들르면 핀 하나에 번호를 함께("1·3").
+  const numbers = new Map<string, number[]>();
+  for (const stop of day.stops) {
+    numbers.set(stop.placeId, [
+      ...(numbers.get(stop.placeId) ?? []),
+      stop.number,
+    ]);
+  }
+  // 시작 숙소(전날 밤)와 끝 숙소(그날 밤). 같으면 하나(#91). 그날 중간에 숙소에 들르면 그 번호 핀이 숙소를
+  // 함께 보인다(🏨 2). 숙소 핀을 따로 그리면 같은 자리에 겹쳐 하나가 가려진다(#120).
+  const lodgings = new Set(day.routeBaseIds);
   for (const baseId of day.routeBaseIds) {
+    if (numbers.has(baseId)) continue;
     const base = placesById.get(baseId);
     const basePosition = positionOf(base);
     if (!base || !basePosition) continue;
@@ -498,25 +509,22 @@ function dayView(
       dayNumber: null,
     });
   }
-  // 같은 장소를 두 번 들르면 핀 하나에 번호를 함께("1·3").
-  const numbers = new Map<string, number[]>();
-  for (const stop of day.stops) {
-    numbers.set(stop.placeId, [
-      ...(numbers.get(stop.placeId) ?? []),
-      stop.number,
-    ]);
-  }
   for (const [placeId, nums] of numbers) {
     const place = placesById.get(placeId);
     const position = positionOf(place);
     if (!place || !position) continue;
+    const lodging = lodgings.has(placeId);
     pins.push({
       key: `stop:${placeId}`,
       placeId,
       position,
-      text: nums.join("·"),
+      text: lodging
+        ? `${CATEGORY_ICONS.lodging} ${nums.join("·")}`
+        : nums.join("·"),
       kind: "stop",
-      title: `${nums.join("·")}. ${place.label}`,
+      title: lodging
+        ? `${nums.join("·")}. 숙소: ${place.label}`
+        : `${nums.join("·")}. ${place.label}`,
       dayNumber: day.dayNumber,
     });
   }

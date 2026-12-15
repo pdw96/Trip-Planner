@@ -2,7 +2,7 @@
 
 import { Fragment, useLayoutEffect, useRef } from "react";
 import { lineClass } from "@/lib/day-line";
-import { dateLabel } from "@/lib/schedule";
+import { dateLabel, shortDateLabel } from "@/lib/schedule";
 import { CalendarIcon, NextIcon, PrevIcon } from "./day-nav-icons";
 import { useSelectedDay } from "./selected-day";
 
@@ -124,9 +124,9 @@ export function DayChips({
               {active && (
                 <span
                   data-selected-date
-                  className="shrink-0 pr-1 text-sm whitespace-nowrap text-sub"
+                  className="shrink-0 text-sm whitespace-nowrap text-sub"
                 >
-                  {dateLabel(d.date, false)}
+                  {shortDateLabel(d.date)}
                 </span>
               )}
             </Fragment>

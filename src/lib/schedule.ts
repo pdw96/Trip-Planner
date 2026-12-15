@@ -48,6 +48,13 @@ export function dateLabel(date: string, withYear: boolean): string {
   return `${withYear ? `${year}년 ` : ""}${month}월 ${day}일 (${weekday})`;
 }
 
+// 날짜 줄(칩 옆)에 쓰는 짧은 꼴 "12.28 (월)". 폭 360px 에서 긴 여행의 1일차를 고르면 "12월 28일 (월)" 이 들어가지 않아
+// 줄이 옮겨 가며 [전체]·달력이 밖으로 밀렸다(#120, 사용자 결정 2026-12-16). 다른 곳은 dateLabel 그대로.
+export function shortDateLabel(date: string): string {
+  const [, month, day] = parts(date);
+  return `${month}.${day} (${WEEKDAYS[toUtc(date).getUTCDay()]})`;
+}
+
 // 여행 기간의 모든 날. label 은 "1일차 · 12월 3일 (목)".
 // 날짜 문자열끼리 비교하며 하루씩 더하면 9999-12-31 다음 날("+010000-…")이 더 작게 비교되어 끝나지 않으므로 일수로 센다.
 export function tripDays(startDate: string, endDate: string): TripDay[] {
