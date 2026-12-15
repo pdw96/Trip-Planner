@@ -16,6 +16,17 @@ export type MoneyParsers = {
 };
 
 const CURRENCY_INVALID = "통화를 다시 골라 주세요.";
+// 금액 칸의 통화가 이 여행의 통화가 아님. 화면은 이 여행의 통화만 보이므로, 다른 사람이 그 사이 예산 통화를
+// 바꾼 뒤 낡은 화면에서 저장했을 때 생긴다(#120).
+const AMOUNT_CURRENCY_CHANGED =
+  "그 사이 예산 통화가 바뀌었어요. 통화를 확인하고 다시 저장해 주세요.";
+
+// 금액 칸이 낡은 통화로 막혔는가. 부르는 쪽은 이때 화면을 새로 그려 바뀐 통화로 다시 열리게 한다(#120).
+export function hasCurrencyError(
+  errors: Partial<Record<string, string>>,
+): boolean {
+  return Object.values(errors).includes(AMOUNT_CURRENCY_CHANGED);
+}
 export const EXTRA_TITLE_MAX = 100;
 
 // trip-input.ts 의 isValidIsoDate 와 같은 규칙(순수 모듈 규칙 때문에 다시 둔다).
@@ -216,7 +227,7 @@ export function parseAmountFields(
   if (f.estimateAmount.trim() !== "") {
     const currency = pickCurrency(f.estimateCurrency, allowed);
     if (currency === null) {
-      errors.estimateCurrency = CURRENCY_INVALID;
+      errors.estimateCurrency = AMOUNT_CURRENCY_CHANGED;
     } else {
       const parsed = p.parseAmount(f.estimateAmount, currency);
       if (!parsed.ok) errors.estimateAmount = parsed.error;
@@ -230,7 +241,7 @@ export function parseAmountFields(
   if (opts.actualShown && f.actualAmount.trim() !== "") {
     const currency = pickCurrency(f.actualCurrency, allowed);
     if (currency === null) {
-      errors.actualCurrency = CURRENCY_INVALID;
+      errors.actualCurrency = AMOUNT_CURRENCY_CHANGED;
     } else {
       const parsed = p.parseAmount(f.actualAmount, currency);
       if (!parsed.ok) errors.actualAmount = parsed.error;

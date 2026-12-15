@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { currencyInfo, parseAmount, parseRateInput } from "./budget.ts";
 import {
   EMPTY_AMOUNT_FIELDS,
+  hasCurrencyError,
   parseAmountFields,
   parseBudgetSettings,
   parseExtraItem,
@@ -204,7 +205,7 @@ test("예상·실제 칸 오류", () => {
       p,
       opts,
     ).errors.estimateCurrency,
-    "통화를 다시 골라 주세요.",
+    "그 사이 예산 통화가 바뀌었어요. 통화를 확인하고 다시 저장해 주세요.",
   );
   assert.equal(
     parseAmountFields(
@@ -423,4 +424,24 @@ test("writesPersonalBudget·내 예산은 그 칸을 고쳤을 때만 쓴다", (
   // myDirty 칸이 없는 낡은 양식은 예전처럼 myTotal 칸이 있으면 쓴다.
   assert.equal(writesPersonalBudget(null, true), true);
   assert.equal(writesPersonalBudget(null, false), false);
+});
+
+test("hasCurrencyError: 낡은 화면의 통화만 걸러 낸다", () => {
+  const stale = parseAmountFields(
+    amt({ estimateAmount: "1000", estimateCurrency: "USD" }),
+    allowed,
+    p,
+    opts,
+  );
+  assert.equal(stale.ok, false);
+  assert.equal(hasCurrencyError(stale.errors), true);
+  const badAmount = parseAmountFields(
+    amt({ estimateAmount: "1.5", estimateCurrency: "KRW" }),
+    allowed,
+    p,
+    opts,
+  );
+  assert.equal(badAmount.ok, false);
+  assert.equal(hasCurrencyError(badAmount.errors), false);
+  assert.equal(hasCurrencyError({}), false);
 });
