@@ -8,11 +8,15 @@ import { useSelectedDay } from "./selected-day";
 
 // 고른 칩이 줄 밖에 있으면 줄만 옮겨 가운데에 둔다. 숨은 줄(닫힌 시트)에서는 크기가 0 이라 아무 일 없다 —
 // 예산 시트는 연 직후 다시 부른다. 긴 여행의 ‹ › 는 양끝에 붙어 칩을 덮을 수 있으니 그 폭만큼 안쪽을 본다.
+// 칩 오른쪽의 날짜 글자까지 한 덩이로 본다 — 칩만 보면 날짜가 › 아래에 남는다(#281).
 export function centerSelectedChip(row: HTMLElement) {
   const button = row.querySelector<HTMLElement>('[aria-pressed="true"]');
   if (!button) return;
+  const date = row.querySelector<HTMLElement>("[data-selected-date]");
   const left = button.offsetLeft;
-  const right = left + button.offsetWidth;
+  const right = date
+    ? date.offsetLeft + date.offsetWidth
+    : left + button.offsetWidth;
   const inset =
     row.querySelector<HTMLElement>("[data-edge-nav]")?.offsetWidth ?? 0;
   if (
@@ -20,7 +24,7 @@ export function centerSelectedChip(row: HTMLElement) {
     right <= row.scrollLeft + row.clientWidth - inset
   )
     return;
-  row.scrollLeft = left - row.clientWidth / 2 + button.offsetWidth / 2;
+  row.scrollLeft = (left + right) / 2 - row.clientWidth / 2;
 }
 
 // 달력·‹·› 버튼: [전체]와 같은 높이의 둥근 테두리 버튼. 끝 묶음에서는 disabled 로 흐리게.
@@ -118,7 +122,10 @@ export function DayChips({
                 {d.dayNumber}
               </button>
               {active && (
-                <span className="shrink-0 pr-1 text-sm whitespace-nowrap text-sub">
+                <span
+                  data-selected-date
+                  className="shrink-0 pr-1 text-sm whitespace-nowrap text-sub"
+                >
                   {dateLabel(d.date, false)}
                 </span>
               )}
