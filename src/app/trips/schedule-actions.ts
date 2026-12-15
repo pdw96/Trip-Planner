@@ -31,13 +31,14 @@ import {
   updateBoneItem,
   updateScheduleItem,
   updateScheduleItemWithNewPlace,
-  writeDayOrder,
+  withDayOrderLock,
 } from "@/db/queries/schedule-items";
 import { getTrip } from "@/db/queries/trips";
 import type { BudgetItem, ScheduleItem } from "@/db/schema";
 import type { ActualMoney, Money } from "@/lib/budget";
 import {
   type AmountFields,
+  hasCurrencyError,
   type ParsedAmounts,
   parseAmountFields,
   parseSide,
@@ -61,6 +62,7 @@ import {
   keepsTimeOrder,
   type OrderItem,
   orderWithItem,
+  settledDayOrder,
 } from "@/lib/schedule-order";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
@@ -238,7 +240,11 @@ async function parseMoney(
       }
     }
   }
-  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  if (Object.keys(errors).length > 0) {
+    // 다른 사람이 그 사이 예산 통화를 바꿨으면 화면을 새로 그려 바뀐 통화를 고를 수 있게 한다(#120).
+    if (hasCurrencyError(errors)) revalidatePath(tripPath(tripId));
+    return { ok: false, errors };
+  }
   return { ok: true, plan: { settings, sides: parsedSides } };
 }
 
@@ -343,6 +349,8 @@ async function dayOrderBeforeWrite(
 
 // 넣기·고치기가 성공한 뒤 그날 순서를 규칙대로 다시 쓴다(설계 §5.2). 실패해도 일정은 저장됐으므로 오류로
 // 돌려주지 않는다. 그 줄은 맨 뒤나 옛 자리에 보일 수 있고, 끌어 옮기면 다시 맞춰진다.
+// 그날 잠금 안에서 쓰기 직전의 순서를 다시 읽어, 그 사이 다른 사람이 다른 일정의 시각을 고쳐 깨진 시각 순서도
+// 함께 바로잡는다(#120, settledDayOrder).
 async function settleDayOrder(
   userId: string,
   tripId: string,
@@ -350,13 +358,19 @@ async function settleDayOrder(
   before: OrderItem[] | null,
   item: OrderItem,
 ): Promise<void> {
-  if (before === null) return;
-  const ids = orderWithItem(before, item);
-  if (ids === null) return;
+  // 같은 날에서 시각이 그대로면 순서가 바뀔 일이 없다(잠그지 않는다).
+  if (before !== null && orderWithItem(before, item) === null) return;
   try {
-    if (!(await writeDayOrder(userId, tripId, date, ids))) {
-      console.warn("[schedule-order] 그날 순서를 모두 쓰지 못했어요.");
-    }
+    const ok = await withDayOrderLock(
+      userId,
+      tripId,
+      date,
+      async ({ current, write }) => {
+        const ids = settledDayOrder(before, item, current);
+        return ids === null || (await write(ids));
+      },
+    );
+    if (!ok) console.warn("[schedule-order] 그날 순서를 모두 쓰지 못했어요.");
   } catch {
     console.warn("[schedule-order] 그날 순서를 쓰지 못했어요.");
   }
@@ -1061,7 +1075,6 @@ export async function reorderScheduleItemsAction(
   }
 
   try {
-    const current = await listDayOrder(user.id, tripId, date);
     // 잔뼈는 순서를 저장하지 않는다(#104). 잔뼈가 보이는 화면이 그날 전체 id 를 보내도 되도록 내게 보이는
     // 그날 잔뼈 id 만 떼고 척추 순서만 저장한다. 그 밖에 모르는 id 는 그대로 남아 isReorderOf 가 거른다.
     const boneIds = new Set(
@@ -1071,20 +1084,27 @@ export async function reorderScheduleItemsAction(
     );
     const spineIds = orderedIds.filter((id) => !boneIds.has(id));
     if (spineIds.length === 0) return { ok: false };
-    const byId = new Map(current.map((item) => [item.id, item]));
-    if (
-      !isReorderOf(
-        spineIds,
-        current.map((item) => item.id),
-      )
-    ) {
-      return { ok: false };
-    }
-    const next = spineIds.map((id) => byId.get(id) as OrderItem);
-    if (!keepsTimeOrder(next)) return { ok: false };
-    if (!(await writeDayOrder(user.id, tripId, date, spineIds))) {
-      return { ok: false };
-    }
+    // 검사와 쓰기를 그날 잠금 안에서 한다(#120). 그 사이 다른 순서 쓰기가 끼지 않는다.
+    const saved = await withDayOrderLock(
+      user.id,
+      tripId,
+      date,
+      async ({ current, write }) => {
+        const byId = new Map(current.map((item) => [item.id, item]));
+        if (
+          !isReorderOf(
+            spineIds,
+            current.map((item) => item.id),
+          )
+        ) {
+          return false;
+        }
+        const next = spineIds.map((id) => byId.get(id) as OrderItem);
+        if (!keepsTimeOrder(next)) return false;
+        return write(spineIds);
+      },
+    );
+    if (!saved) return { ok: false };
   } catch {
     return { ok: false };
   }

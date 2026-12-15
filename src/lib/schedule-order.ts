@@ -96,3 +96,41 @@ export function hangBones<
     ...tail,
   ];
 }
+
+// 시각 있는 일정끼리만 시각 순으로 다시 늘어놓는다. 시각 없는 일정과, 시각 있는 일정들이 차지한 자리는 그대로다.
+// 같은 시각끼리는 지금 순서를 지킨다. 이미 시각 순이면 같은 순서다.
+export function sortTimesInPlace<T extends OrderItem>(items: T[]): T[] {
+  const timed = items
+    .filter((item) => item.time !== null)
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => {
+      const ta = minutes(a.item.time) as string;
+      const tb = minutes(b.item.time) as string;
+      return ta < tb ? -1 : ta > tb ? 1 : a.i - b.i;
+    })
+    .map(({ item }) => item);
+  let next = 0;
+  return items.map((item) => (item.time === null ? item : timed[next++]));
+}
+
+// 넣기·고치기 뒤 그날 순서(#41, #120). 날짜별 잠금 안에서 쓰기 직전의 그날 순서(current, DB 의 시각)를 읽어 부른다.
+// before 는 쓰기 전에 읽은 그날 순서(읽지 못했으면 null), item 은 이번에 쓴 일정.
+// 이번 쓰기의 자리(orderWithItem)가 지금 그날 일정과 같은 묶음이면 그 순서에서, 아니면(그 사이 다른 창에서 넣거나
+// 지움, before 없음) 지금 순서에서 출발한다. 그 사이 남이 다른 일정의 시각을 고쳐 시각 순이 깨졌으면 시각 있는
+// 일정끼리 바로잡는다 — 두 사람이 거의 같은 순간에 시각을 고치면 각자 옛 순서로 자리를 계산해 어긋났다.
+// 쓸 것이 없으면(지금 순서 그대로) null.
+export function settledDayOrder(
+  before: OrderItem[] | null,
+  item: OrderItem,
+  current: OrderItem[],
+): string[] | null {
+  const currentIds = current.map((x) => x.id);
+  const wanted = before === null ? null : orderWithItem(before, item);
+  const byId = new Map(current.map((x) => [x.id, x]));
+  const base =
+    wanted !== null && isReorderOf(wanted, currentIds)
+      ? wanted.map((id) => byId.get(id) as OrderItem)
+      : current;
+  const ids = sortTimesInPlace(base).map((x) => x.id);
+  return ids.every((id, i) => id === currentIds[i]) ? null : ids;
+}
