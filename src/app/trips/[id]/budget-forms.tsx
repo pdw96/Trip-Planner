@@ -280,11 +280,16 @@ function SettingsFields({
   // 예산 통화: 모임 통장이면 지금처럼 총 예산 칸 옆. 내 돈을 쓰는 방식이면 따로 한 줄("함께 써요")로 두어
   // "나만 보여요" 내 예산 칸 아래에 놓이지 않게 하고, 금액 칸 옆에는 통화 이름만 보인다.
   const shared = mode === "shared";
+  // 방식·예산 통화 select 는 제어하지 않는다(defaultValue + onChange 로 state 만 따라 바꿈). React 는 action 뒤 양식을
+  // reset 하는데, 제어 select 는 그때 첫 항목(모임 통장·원)으로 돌아가 화면은 그 값을 보이며 다음 저장에도 그 값을
+  // 보냈다(칸 모양은 state 대로라 어긋났다, #120). 결과마다 key 로 다시 만들어 처음 값이 돌려받은 값이 되므로
+  // reset 도 그 값으로 돌아간다(현지 통화 칸과 같은 방식). 예산 통화 칸은 방식에 따라 자리를 옮기며 다시 생기는데,
+  // 그때 지금 state 로 열린다.
   const currencySelect = (
     <select
       id={`${id}-currency`}
       name="currency"
-      value={currency}
+      defaultValue={currency}
       aria-label={shared ? "예산 통화" : undefined}
       onChange={(e) => setCurrency(e.target.value)}
       className={`${fieldClass} ${shared ? "w-auto shrink-0" : "w-full"}`}
@@ -312,7 +317,7 @@ function SettingsFields({
             <select
               id={`${id}-mode`}
               name="mode"
-              value={mode}
+              defaultValue={mode}
               onChange={(e) => {
                 if (isBudgetMode(e.target.value)) setMode(e.target.value);
               }}
