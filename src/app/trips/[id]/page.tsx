@@ -7,7 +7,7 @@ import { getTrip } from "@/db/queries/trips";
 import { tripDays } from "@/lib/schedule";
 import { getCurrentUser } from "@/lib/session";
 import { formatLongRange, stayLength, todayInSeoul } from "@/lib/trip-dates";
-import { isTripKind, TRIP_KIND_LABELS } from "@/lib/trip-kind";
+import { isTripKind, placeProvider, TRIP_KIND_LABELS } from "@/lib/trip-kind";
 import { companionsLine, recordNotice } from "@/lib/trip-records";
 import { DeleteTripButton } from "../delete-trip-button";
 import { BackLink } from "./back-link";
@@ -15,6 +15,7 @@ import { BudgetSection } from "./budget-section";
 import { DayRouteProvider } from "./day-route-store";
 import { MapSection } from "./map-section";
 import { MembersSection } from "./members-section";
+import { PlaceProviderScope } from "./place-provider";
 import { RegionLine } from "./region-line";
 import { RoleChangeNotice } from "./role-change-notice";
 import { ScheduleSection } from "./schedule-section";
@@ -112,34 +113,40 @@ async function TripDetail({
           </Suspense>
         )}
       </header>
-      {/* 지도 N일차 탭과 일정표(#37)가 구간 이동 정보를 함께 쓴다. */}
-      <DayRouteProvider key={trip.id} tripId={trip.id}>
-        {/* 날짜 줄·지도·일정·예산이 같은 고른 날을 읽는다(#53 §5.4.1). 처음 값: 여행 중이면 오늘. */}
-        <SelectedDayProvider
-          startDate={trip.startDate}
-          endDate={trip.endDate}
-          initial={todayInTrip ? today : "all"}
-          today={today}
-        >
-          <TripDayBar
-            title={trip.title}
-            days={tripDays(trip.startDate, trip.endDate).map(
-              ({ date, dayNumber }) => ({ date, dayNumber }),
-            )}
-          />
-          {/* 지도는 좌표 30일 갱신으로 Google 을 부를 수 있어 따로 기다린다(머리·일정이 먼저 보이게). */}
-          <Suspense
-            fallback={<p className="text-sm text-sub">지도를 불러오는 중…</p>}
+      {/* 장소 공급자(#287): 국내 여행은 카카오, 그 밖은 Google. 지도 칸·일정 칸의 검색칸·장소 줄이 읽는다. */}
+      <PlaceProviderScope
+        provider={placeProvider(isTripKind(trip.kind) ? trip.kind : null)}
+        tripId={trip.id}
+      >
+        {/* 지도 N일차 탭과 일정표(#37)가 구간 이동 정보를 함께 쓴다. */}
+        <DayRouteProvider key={trip.id} tripId={trip.id}>
+          {/* 날짜 줄·지도·일정·예산이 같은 고른 날을 읽는다(#53 §5.4.1). 처음 값: 여행 중이면 오늘. */}
+          <SelectedDayProvider
+            startDate={trip.startDate}
+            endDate={trip.endDate}
+            initial={todayInTrip ? today : "all"}
+            today={today}
           >
-            <MapSection userId={user.id} trip={trip} />
-          </Suspense>
-          <ScheduleSection userId={user.id} trip={trip} today={today} />
-          {/* 아래 예산 줄과 예산 시트(#97). article 마지막이라 줄이 끝까지 내리면 제자리에 놓인다. */}
-          <Suspense fallback={null}>
-            <BudgetSection userId={user.id} trip={trip} today={today} />
-          </Suspense>
-        </SelectedDayProvider>
-      </DayRouteProvider>
+            <TripDayBar
+              title={trip.title}
+              days={tripDays(trip.startDate, trip.endDate).map(
+                ({ date, dayNumber }) => ({ date, dayNumber }),
+              )}
+            />
+            {/* 지도는 좌표 30일 갱신으로 Google 을 부를 수 있어 따로 기다린다(머리·일정이 먼저 보이게). */}
+            <Suspense
+              fallback={<p className="text-sm text-sub">지도를 불러오는 중…</p>}
+            >
+              <MapSection userId={user.id} trip={trip} />
+            </Suspense>
+            <ScheduleSection userId={user.id} trip={trip} today={today} />
+            {/* 아래 예산 줄과 예산 시트(#97). article 마지막이라 줄이 끝까지 내리면 제자리에 놓인다. */}
+            <Suspense fallback={null}>
+              <BudgetSection userId={user.id} trip={trip} today={today} />
+            </Suspense>
+          </SelectedDayProvider>
+        </DayRouteProvider>
+      </PlaceProviderScope>
     </article>
   );
 }

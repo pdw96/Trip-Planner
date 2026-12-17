@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import {
   confirmPlaceRegions,
   countPlaces,
+  createKakaoPlace,
   createPlace,
   deletePlace,
   findPlaceIdByGoogleId,
@@ -15,10 +16,18 @@ import { setTripBase } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
+import {
+  type KakaoPick,
+  parseKakaoPick,
+  pickFromResults,
+} from "@/lib/kakao-local";
+import { searchKakaoKeyword } from "@/lib/kakao-local-server";
 import {
   GOOGLE_PLACE_ID_PATTERN,
   type PlaceFields,
   type PlaceFormState,
+  type PlaceInput,
   parsePlaceEdit,
   parsePlaceInput,
 } from "@/lib/place-input";
@@ -33,6 +42,7 @@ import {
 import { newPlaceRegionPick, readRegionPick } from "@/lib/region-pick";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
+import { isTripKind, placeProvider } from "@/lib/trip-kind";
 import {
   PLACE_DUPLICATE,
   PLACE_LIMIT,
@@ -45,6 +55,8 @@ import {
 // tripId·placeId·date 는 bind 나 인자로 오지만 클라이언트가 바꿀 수 있는 값이다.
 // 쿼리의 uuid 검사와 여행 접근 조건(userId 범위), 장소·여행을 함께 묶는 조건, 날짜 검사가 막는다.
 // 좌표는 클라이언트에게서 받지 않고, 서버가 검증한 Google 장소 id 로 Google 에서 받는다.
+// 국내 여행(#287)은 카카오 장소만 받는다: 고른 장소 id 와 그 장소가 나온 검색(검색어·쪽)을 받아 서버가 같은 검색을 다시 불러
+// 그 id 가 결과에 있을 때만 그 결과의 좌표·이름을 쓴다(카카오에는 id 로 한 곳을 다시 묻는 API 가 없다).
 
 // "use server" 파일은 상수를 내보낼 수 없으므로 안에서만 쓴다.
 const EMPTY_PLACE_FIELDS: PlaceFields = {
@@ -68,6 +80,23 @@ function readPlaceFields(formData: FormData): PlaceFields {
   };
 }
 
+// 국내 여행의 카카오 장소 고르기(#287). 양식이 보내는 값만 문자열로 꺼낸다.
+function readKakaoFields(formData: FormData): {
+  kakaoPlaceId: string;
+  kakaoQuery: string;
+  kakaoPage: string;
+} {
+  const field = (name: string) => {
+    const value = formData.get(name);
+    return typeof value === "string" ? value : "";
+  };
+  return {
+    kakaoPlaceId: field("kakaoPlaceId"),
+    kakaoQuery: field("kakaoQuery"),
+    kakaoPage: field("kakaoPage"),
+  };
+}
+
 function tripPath(tripId: string): string {
   return `/trips/${tripId}`;
 }
@@ -81,26 +110,58 @@ export async function createPlaceAction(
   if (!user) redirect("/");
 
   const values = readPlaceFields(formData);
-  const parsed = parsePlaceInput(values);
-  // 넣기 전에 보인 지역(#247). 다른 칸과 함께 쿼리 전에 검사한다.
-  const regionPick = newPlaceRegionPick(formData);
-  if (!parsed.ok || !regionPick.ok) {
-    return {
-      values,
-      errors: {
-        ...(parsed.ok ? {} : parsed.errors),
-        ...(regionPick.ok ? {} : { region: REGION_INVALID }),
-      },
-      formError: null,
-      savedAt: prev.savedAt,
-    };
-  }
   const failed = (formError: string): PlaceFormState => ({
     values,
     errors: {},
     formError,
     savedAt: prev.savedAt,
   });
+
+  // 쿼리 전에 양식이 보낸 모양대로 칸을 검사한다. 카카오 id 가 있으면 카카오 양식(#287), 아니면 Google 양식.
+  // 어느 양식이 이 여행에 맞는지는 여행 종류를 읽은 뒤 본다(아래 provider).
+  const kakaoFields = readKakaoFields(formData);
+  let input:
+    | {
+        source: "google";
+        place: PlaceInput;
+        region: Extract<ReturnType<typeof newPlaceRegionPick>, { ok: true }>;
+      }
+    | {
+        source: "kakao";
+        pick: KakaoPick;
+        place: Omit<PlaceInput, "googlePlaceId">;
+      };
+  if (kakaoFields.kakaoPlaceId !== "") {
+    const edit = parsePlaceEdit(values);
+    const pick = parseKakaoPick(kakaoFields);
+    // 카카오 양식에 Google id 가 함께 오면(꾸민 요청) 받지 않는다.
+    const pickOk = pick !== null && values.googlePlaceId === "";
+    if (!edit.ok || !pickOk) {
+      return {
+        values,
+        errors: edit.ok ? {} : edit.errors,
+        formError: pickOk ? null : PLACE_NOT_FOUND,
+        savedAt: prev.savedAt,
+      };
+    }
+    input = { source: "kakao", pick, place: edit.value };
+  } else {
+    const parsed = parsePlaceInput(values);
+    // 넣기 전에 보인 지역(#247). 다른 칸과 함께 쿼리 전에 검사한다.
+    const regionPick = newPlaceRegionPick(formData);
+    if (!parsed.ok || !regionPick.ok) {
+      return {
+        values,
+        errors: {
+          ...(parsed.ok ? {} : parsed.errors),
+          ...(regionPick.ok ? {} : { region: REGION_INVALID }),
+        },
+        formError: null,
+        savedAt: prev.savedAt,
+      };
+    }
+    input = { source: "google", place: parsed.value, region: regionPick };
+  }
 
   // 남의 여행에 대해 Google 을 부르지 않도록 여행 접근을 먼저 확인한다.
   const trip = await getTrip(user.id, tripId);
@@ -119,25 +180,59 @@ export async function createPlaceAction(
   }
   if (placeCount >= MAX_PLACES_PER_TRIP) return failed(PLACE_LIMIT);
 
-  const coords = await fetchPlaceCoords(parsed.value.googlePlaceId);
-  if (!coords.ok) {
-    return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);
-  }
+  // 여행 종류로 장소 공급자를 가른다(#287). 국내 여행은 카카오만, 해외·기존 여행은 Google 만 받는다.
+  const provider = placeProvider(isTripKind(trip.kind) ? trip.kind : null);
+  if (provider === "kakao") {
+    // 카카오가 꺼졌으면(처리방침 표지 전) 국내 여행 장소 넣기는 없는 것과 같다. Google 은 부르지 않는다.
+    if (!kakaoMapsEnabled()) notFound();
+    if (input.source !== "kakao") return failed(PLACE_NOT_FOUND);
 
-  // 지역 Place ID(#133). 양식이 보여 준 지역을 사람이 보고 넣었으면 그것을(#247), 아니면 Google 에 묻는다.
-  // 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
-  const point = { lat: coords.lat, lng: coords.lng };
-  const region = regionPick.region ?? (await fetchRegionIds(point));
+    // 같은 검색을 다시 불러 고른 id 가 그 결과에 있을 때만 그 좌표·이름을 쓴다. 없으면 다른 장소를 저장하지 않는다.
+    const search = await searchKakaoKeyword(input.pick.query, input.pick.page);
+    if (!search.ok) return failed(SAVE_FAILED);
+    const found = pickFromResults(search.places, input.pick.kakaoPlaceId);
+    if (!found) return failed(PLACE_NOT_FOUND);
 
-  let created: Awaited<ReturnType<typeof createPlace>>;
-  try {
-    created = await createPlace(user.id, trip.id, parsed.value, point, region);
-  } catch {
-    return failed(SAVE_FAILED);
-  }
-  if (!created.ok) {
-    if (created.reason === "duplicate") return failed(PLACE_DUPLICATE);
-    notFound();
+    let created: Awaited<ReturnType<typeof createKakaoPlace>>;
+    try {
+      created = await createKakaoPlace(
+        user.id,
+        trip.id,
+        input.place,
+        { kakaoPlaceId: found.kakaoPlaceId, kakaoName: found.name },
+        { lat: found.lat, lng: found.lng },
+      );
+    } catch {
+      return failed(SAVE_FAILED);
+    }
+    if (!created.ok) {
+      if (created.reason === "duplicate") return failed(PLACE_DUPLICATE);
+      notFound();
+    }
+  } else {
+    // 해외·기존 여행에 카카오 장소가 오면(낡은 화면·꾸민 요청) 받지 않는다.
+    if (input.source !== "google") return failed(PLACE_NOT_FOUND);
+
+    const coords = await fetchPlaceCoords(input.place.googlePlaceId);
+    if (!coords.ok) {
+      return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);
+    }
+
+    // 지역 Place ID(#133). 양식이 보여 준 지역을 사람이 보고 넣었으면 그것을(#247), 아니면 Google 에 묻는다.
+    // 못 받아도 장소는 넣는다(지도 칸 로더가 나중에 다시 묻는다).
+    const point = { lat: coords.lat, lng: coords.lng };
+    const region = input.region.region ?? (await fetchRegionIds(point));
+
+    let created: Awaited<ReturnType<typeof createPlace>>;
+    try {
+      created = await createPlace(user.id, trip.id, input.place, point, region);
+    } catch {
+      return failed(SAVE_FAILED);
+    }
+    if (!created.ok) {
+      if (created.reason === "duplicate") return failed(PLACE_DUPLICATE);
+      notFound();
+    }
   }
 
   revalidatePath(tripPath(tripId));
@@ -220,6 +315,10 @@ export async function previewPlaceRegionAction(
   try {
     const trip = await getTrip(user.id, tripId);
     if (!trip?.canEdit) return null;
+    // 국내 여행(#287)은 Google 을 부르지 않는다(지역은 ③ 에서 카카오로 정한다).
+    if (placeProvider(isTripKind(trip.kind) ? trip.kind : null) === "kakao") {
+      return null;
+    }
     // 이미 있는 장소는 넣지 않고 그 장소로 이으므로 지역 칸이 필요 없다(Google 도 부르지 않는다).
     if (await findPlaceIdByGoogleId(user.id, trip.id, googlePlaceId)) {
       return null;

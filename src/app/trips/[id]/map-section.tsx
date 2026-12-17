@@ -24,6 +24,7 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
+import { naverRule } from "@/lib/leg-display";
 import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
@@ -34,6 +35,7 @@ import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
 import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { logServerError } from "@/lib/server-error";
+import { isTripKind, placeProvider } from "@/lib/trip-kind";
 import { loadNaverRule } from "../trip-regions";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { RegionConfirmBar } from "./region-confirm-bar";
@@ -43,6 +45,7 @@ import { TripMapPanel } from "./trip-map-panel";
 // 구간 이동 정보(Google Routes)는 여기서 묻지 않는다. N일차 탭을 열 때 패널이 Route Handler(./day-route)로 묻는다(§5.3).
 // 호출하는 쪽이 이미 getTrip 으로 이 사용자의 여행임을 확인했다. 쿼리들도 같은 접근 조건을 다시 건다.
 // 좌표 30일 갱신(§3.2, §5.2) 때문에 Google 을 부를 수 있으므로, 페이지는 이 칸을 따로 <Suspense> 로 감싼다.
+// 국내 여행(#287, 공급자 카카오)은 Google·네이버를 부르지 않는다: 좌표 갱신·지역 채우기·지역 확인 줄·네이버 규칙을 건너뛴다.
 export async function MapSection({
   userId,
   trip,
@@ -51,6 +54,8 @@ export async function MapSection({
   trip: Trip;
 }) {
   const tripRange = { startDate: trip.startDate, endDate: trip.endDate };
+  const kakao =
+    placeProvider(isTripKind(trip.kind) ? trip.kind : null) === "kakao";
   const [placeRows, baseRows, listedItems, hiddenBonePlaceIds] =
     await Promise.all([
       listPlaces(userId, trip.id),
@@ -58,17 +63,21 @@ export async function MapSection({
       listScheduleItems(userId, trip.id),
       listPlaceIdsInHiddenBones(userId, trip.id, tripRange),
     ]);
-  // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7).
-  const [placesNow, itemRows] = await Promise.all([
-    refreshStaleCoords(userId, placeRows),
-    refreshStaleBoneCoords(userId, listedItems),
-  ]);
+  // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7). 카카오 좌표 새로 받기는 ③ 에서 더한다.
+  const [placesNow, itemRows] = kakao
+    ? [placeRows, listedItems]
+    : await Promise.all([
+        refreshStaleCoords(userId, placeRows),
+        refreshStaleBoneCoords(userId, listedItems),
+      ]);
   // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
   const now = new Date();
   // 카카오 장소(#287, google_place_id 없음)는 Google 에 묻지 않는다.
-  const missing = placesNow.filter(
-    (p) => p.googlePlaceId !== null && needsRegionCheck(p, now),
-  );
+  const missing = kakao
+    ? []
+    : placesNow.filter(
+        (p) => p.googlePlaceId !== null && needsRegionCheck(p, now),
+      );
   if (missing.length > 0) {
     after(() => fillMissingRegions(userId, missing, now));
   }
@@ -87,6 +96,7 @@ export async function MapSection({
     category: toCategory(p.category),
     memo: p.memo,
     googlePlaceId: p.googlePlaceId,
+    kakaoPlaceId: p.kakaoPlaceId,
     lat: p.lat,
     lng: p.lng,
     scheduleDays: scheduleDays.get(p.id) ?? [],
@@ -187,14 +197,18 @@ export async function MapSection({
   const firstDayBase = baseForDate(baseRows, trip.startDate);
 
   // 브라우저 키와 지도 ID 는 공개 값이다(웹사이트 제한). 서버 키(GOOGLE_MAPS_SERVER_KEY)는 넘기지 않는다.
-  // 번호 핀(Advanced Marker)에 지도 ID 가 필요하므로 둘 다 있어야 지도를 띄운다.
+  // 번호 핀(Advanced Marker)에 지도 ID 가 필요하므로 둘 다 있어야 지도를 띄운다. 국내 여행은 Google 지도를 쓰지 않는다.
   const browserKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY ?? "";
   const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID ?? "";
-  const maps = browserKey && mapId ? { browserKey, mapId } : null;
+  const maps = !kakao && browserKey && mapId ? { browserKey, mapId } : null;
 
-  const naverRule = await loadNaverRule(userId, trip.id, placesNow);
+  // 국내 여행은 네이버 링크를 붙이지 않는다(빈 규칙: 어느 장소도 네이버로 열지 않음).
+  const naverMap = kakao
+    ? naverRule([], null)
+    : await loadNaverRule(userId, trip.id, placesNow);
 
-  const unconfirmed = trip.canEdit ? unconfirmedRegions(placesNow) : null;
+  const unconfirmed =
+    !kakao && trip.canEdit ? unconfirmedRegions(placesNow) : null;
 
   return (
     <>
@@ -215,8 +229,9 @@ export async function MapSection({
             ? firstDayBase
             : null
         }
+        provider={kakao ? "kakao" : "google"}
         maps={maps}
-        naverMap={naverRule}
+        naverMap={naverMap}
         readOnly={!trip.canEdit}
       />
     </>
@@ -257,6 +272,7 @@ function bonePanelPlaces(stops: RoutePlace[], dayNumber: number): PanelPlace[] {
       category: "etc",
       memo: null,
       googlePlaceId: p.googlePlaceId,
+      kakaoPlaceId: p.kakaoPlaceId,
       lat: p.lat,
       lng: p.lng,
       scheduleDays: [dayNumber],

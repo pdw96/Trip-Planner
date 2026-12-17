@@ -340,6 +340,8 @@ function insertedRow(
     forUserId: sql<string | null>`null::text`.as("for_user_id"),
     // 직접 쓴 장소 좌표(#104)는 이 경로에서 채우지 않는다.
     placeGoogleId: sql<string | null>`null::text`.as("place_google_id"),
+    // drizzle 이 열 순서를 확인하므로 카카오 칸(#287)도 테이블 정의 자리에 둔다.
+    placeKakaoId: sql<string | null>`null::text`.as("place_kakao_id"),
     placeLat: sql<number | null>`null::double precision`.as("place_lat"),
     placeLng: sql<number | null>`null::double precision`.as("place_lng"),
     placeCoordsFetchedAt: sql<Date | null>`null::timestamptz`.as(

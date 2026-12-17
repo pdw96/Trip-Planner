@@ -23,6 +23,8 @@ export type PanelPlace = {
   memo: string | null;
   // 카카오 장소(#287)면 null.
   googlePlaceId: string | null;
+  // Google 장소면 null(#287). 장소 줄의 카카오맵 링크에 쓴다.
+  kakaoPlaceId: string | null;
   // 좌표 갱신에 실패했으면 null(지도·동선·거리에서 빠진다).
   lat: number | null;
   lng: number | null;
