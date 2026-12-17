@@ -17,7 +17,7 @@ import {
 } from "@/app/ui/styles";
 import { formatDistance, sortByDistance } from "@/lib/geo";
 import {
-  directionsUrl,
+  legDirectionsUrl,
   legText,
   type NaverRule,
   naverOrigin,
@@ -376,7 +376,13 @@ function PanelBody({
             {(day.stops.length > 0 || day.legs.length > 0) && (
               <DayLegs
                 dayNumber={day.dayNumber}
-                rows={legRows(day, dayPlacesById, routeResult, naverMap)}
+                rows={legRows(
+                  day,
+                  dayPlacesById,
+                  routeResult,
+                  naverMap,
+                  provider,
+                )}
                 notices={routeResult?.ok ? routeResult.notices : []}
                 naverMap={naverMap}
               />
@@ -609,6 +615,7 @@ function legRows(
   placesById: Map<string, PanelPlace>,
   result: DayRouteResult | null,
   naverMap: NaverRule,
+  provider: PlaceProvider,
 ): LegRow[] {
   if (day.legs.length === 0) return [];
   const points = [
@@ -642,7 +649,7 @@ function legRows(
       toLabel: to.label,
       text,
       distanceText: leg.distanceText,
-      directionsUrl: directionsUrl(from, to),
+      directionsUrl: legDirectionsUrl(provider, from, to),
       naver: opensNaver(naverMap, to.id)
         ? {
             placeId: to.id,

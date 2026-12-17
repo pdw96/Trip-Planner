@@ -189,6 +189,35 @@ export function directionsUrl(from: PlaceRef, to: PlaceRef): string | null {
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
+// 이동 줄 링크의 끝점. 좌표는 카카오 링크에 쓴다(Google 링크는 장소 id 로 만든다).
+export type LinkPlace = {
+  label: string;
+  googlePlaceId: string | null;
+  lat: number | null;
+  lng: number | null;
+};
+
+// 이동 줄의 길찾기 링크(#287). Google 은 directionsUrl, 카카오는 카카오맵 길찾기 링크(좌표가 있어야 한다).
+// 도착 좌표가 없으면 null, 출발만 없거나 출발이 없으면(null) 도착 장소 하나만 보여 주는 링크.
+// 카카오 링크 모양은 kakao-local.ts 의 kakaoRouteUrl 과 같다(순수 모듈끼리 import 하지 않아 여기에 되풀이한다. 시험이 같은 값인지 본다).
+export function legDirectionsUrl(
+  provider: "google" | "kakao",
+  from: LinkPlace | null,
+  to: LinkPlace,
+): string | null {
+  if (provider === "google") {
+    return from === null ? null : directionsUrl(from, to);
+  }
+  if (to.lat === null || to.lng === null) return null;
+  const pt = (p: { label: string; lat: number; lng: number }) =>
+    `${encodeURIComponent(p.label)},${p.lat},${p.lng}`;
+  const dest = pt({ label: to.label, lat: to.lat, lng: to.lng });
+  if (from === null || from.lat === null || from.lng === null) {
+    return `https://map.kakao.com/link/to/${dest}`;
+  }
+  return `https://map.kakao.com/link/by/traffic/${pt({ label: from.label, lat: from.lat, lng: from.lng })}/${dest}`;
+}
+
 export function placeUrl(p: PlaceRef): string | null {
   if (p.googlePlaceId === null) return null;
   const params = new URLSearchParams({

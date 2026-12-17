@@ -24,7 +24,6 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
-import { naverRule } from "@/lib/leg-display";
 import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
@@ -202,10 +201,13 @@ export async function MapSection({
   const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID ?? "";
   const maps = !kakao && browserKey && mapId ? { browserKey, mapId } : null;
 
-  // 국내 여행은 네이버 링크를 붙이지 않는다(빈 규칙: 어느 장소도 네이버로 열지 않음).
-  const naverMap = kakao
-    ? naverRule([], null)
-    : await loadNaverRule(userId, trip.id, placesNow);
+  // 네이버 링크는 종류 없는 기존 여행에만 붙는다(그 밖은 빈 규칙).
+  const naverMap = await loadNaverRule(
+    userId,
+    trip.id,
+    placesNow,
+    isTripKind(trip.kind) ? trip.kind : null,
+  );
 
   const unconfirmed =
     !kakao && trip.canEdit ? unconfirmedRegions(placesNow) : null;

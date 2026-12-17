@@ -36,6 +36,7 @@ import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
 import { useDayRoute } from "./day-route-store";
 import { NaverLink } from "./naver-link";
+import { usePlaceProvider } from "./place-provider";
 import {
   type DateOption,
   RAIL,
@@ -366,6 +367,61 @@ function TravelLine({
   const rule = useNaverMap();
   const naverLabel =
     line.toLabel && opensNaver(rule, line.toPlaceId) ? line.toLabel : null;
+  const kakao = usePlaceProvider().provider === "kakao";
+  const parts: { key: string; node: React.ReactNode }[] = [];
+  if (caption) {
+    parts.push({
+      key: "caption",
+      node: <span className="text-sub">{caption}</span>,
+    });
+  }
+  if (line.text !== "") {
+    parts.push({
+      key: "text",
+      node: (
+        <>
+          <span className="font-medium">{line.text}</span>
+          {line.failed && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="ml-2 text-sub underline"
+            >
+              다시
+            </button>
+          )}
+        </>
+      ),
+    });
+  }
+  if (line.directionsUrl !== null) {
+    parts.push({
+      key: "directions",
+      node: (
+        <a
+          href={line.directionsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="whitespace-nowrap text-sub hover:underline"
+        >
+          {kakao ? "카카오맵 ↗" : "길찾기 ↗"}
+        </a>
+      ),
+    });
+  }
+  if (naverLabel) {
+    parts.push({
+      key: "naver",
+      node: (
+        <NaverLink
+          rule={rule}
+          placeId={line.toPlaceId}
+          label={naverLabel}
+          from={naverOrigin(rule, line.fromPlaceId, line.fromLabel)}
+        />
+      ),
+    });
+  }
   return (
     <li
       aria-hidden={concealed || undefined}
@@ -376,43 +432,13 @@ function TravelLine({
         <span aria-hidden className={`${RAIL} top-0 bottom-0`} />
       </span>
       <span className="min-w-0 py-1.5 text-sm break-words">
-        {caption && <span className="text-sub">{caption} · </span>}
-        {line.text !== "" && (
-          <>
-            <span className="font-medium">{line.text}</span>
-            {line.failed && (
-              <button
-                type="button"
-                onClick={onRetry}
-                className="ml-2 text-sub underline"
-              >
-                다시
-              </button>
-            )}
-            <span className="text-sub"> · </span>
-          </>
-        )}
-        {line.directionsUrl !== null && (
-          <a
-            href={line.directionsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="whitespace-nowrap text-sub hover:underline"
-          >
-            길찾기 ↗
-          </a>
-        )}
-        {naverLabel && (
-          <>
-            <span className="text-sub"> · </span>
-            <NaverLink
-              rule={rule}
-              placeId={line.toPlaceId}
-              label={naverLabel}
-              from={naverOrigin(rule, line.fromPlaceId, line.fromLabel)}
-            />
-          </>
-        )}
+        {/* 있는 조각만 " · " 로 잇는다(앞뒤·겹침 없이). */}
+        {parts.map((part, i) => (
+          <Fragment key={part.key}>
+            {i > 0 && <span className="text-sub"> · </span>}
+            {part.node}
+          </Fragment>
+        ))}
       </span>
     </li>
   );

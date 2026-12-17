@@ -21,7 +21,7 @@ import {
   itemSides,
   type Side,
 } from "@/lib/budget-wallets";
-import { kakaoPlaceUrl } from "@/lib/kakao-local";
+import { kakaoPlaceUrl, kakaoSearchUrl } from "@/lib/kakao-local";
 import {
   type NaverRule,
   naverPlaceUrl,
@@ -356,6 +356,7 @@ export function ScheduleItemRow({
     setMoved,
   } = useOpen();
   const { selected, inView } = useSelectedDay();
+  const kakao = usePlaceProvider().provider === "kakao";
   const bone = item.bone;
   // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
   const guest = bone !== null && !bone.mine;
@@ -640,17 +641,20 @@ export function ScheduleItemRow({
         ? { label: item.place, googlePlaceId: item.placeGoogleId }
         : undefined;
   // 이어진 장소는 그 장소의 나라로, 잔뼈 장소·글자만 적은 장소는 나라를 몰라 여행의 주 나라로(#134).
+  // 국내 여행(카카오)은 Google·네이버 링크를 붙이지 않는다. 카카오 장소를 고르지 않은 글자 장소는 카카오맵 검색(#287).
   const useNaver = opensNaver(naverMap, item.placeId);
   const placeHref = kakaoPlaceId
     ? kakaoPlaceUrl(kakaoPlaceId)
-    : linkedPlace
+    : linkedPlace && !kakao
       ? useNaver
         ? naverPlaceUrl(naverMap, item.placeId, linkedPlace.label)
         : placeUrl(linkedPlace)
       : item.place
-        ? useNaver
-          ? naverSearchUrl(item.place)
-          : mapsSearchUrl(item.place)
+        ? kakao
+          ? kakaoSearchUrl(item.place)
+          : useNaver
+            ? naverSearchUrl(item.place)
+            : mapsSearchUrl(item.place)
         : null;
   // 제목이 없으면 장소 이름이 제목 자리에 온다(#35).
   const name = item.title ?? item.place ?? "";

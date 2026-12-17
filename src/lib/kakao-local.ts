@@ -125,3 +125,8 @@ export function kakaoRouteUrl(from: KakaoPoint | null, to: KakaoPoint): string {
     ? `https://map.kakao.com/link/by/traffic/${point(from)}/${point(to)}`
     : `https://map.kakao.com/link/to/${point(to)}`;
 }
+
+// 글자만 적은 장소(카카오 장소를 고르지 않음)의 카카오맵 검색 링크(#287). 카카오 지도 URL 문서의 link/search/<검색어> 형식.
+export function kakaoSearchUrl(text: string): string {
+  return `https://map.kakao.com/link/search/${encodeURIComponent(text)}`;
+}

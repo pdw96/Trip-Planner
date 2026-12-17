@@ -18,14 +18,15 @@ import {
 } from "@/lib/google-maps-server";
 import {
   decideLeg,
-  directionsUrl,
   fallbackRule,
   type LegResult,
+  legDirectionsUrl,
   legText,
   type Notice,
 } from "@/lib/leg-display";
 import { ROUTES_MAX_AHEAD_DAYS, requestInstant } from "@/lib/route-time";
 import { isValidIsoDate } from "@/lib/trip-input";
+import { isTripKind, placeProvider } from "@/lib/trip-kind";
 
 // 하루 동선의 구간 이동 정보를 묻는다. 부르는 곳은 Route Handler(./[id]/day-route/route.ts) 하나다.
 // Server Action 으로 두면 Next 가 클라이언트의 Server Action 을 하나씩 차례로 보내므로,
@@ -138,10 +139,12 @@ export async function loadDayRoute(
   let baseRows: Awaited<ReturnType<typeof listTripBases>>;
   let itemRows: Awaited<ReturnType<typeof listScheduleItems>>;
   let tripRange: TripRange;
+  let kakao: boolean;
   try {
     const trip = await getTrip(userId, tripId);
     if (!trip || date < trip.startDate || date > trip.endDate) return null;
     tripRange = { startDate: trip.startDate, endDate: trip.endDate };
+    kakao = placeProvider(isTripKind(trip.kind) ? trip.kind : null) === "kakao";
     [placeRows, baseRows, itemRows] = await Promise.all([
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
@@ -184,9 +187,11 @@ export async function loadDayRoute(
   const regionPlaces = new Map<string, string>();
   for (const leg of askedLegs) {
     for (const p of [leg.from, leg.to]) {
-      if (p.googlePlaceId !== null) regionPlaces.set(p.id, p.googlePlaceId);
+      if (!kakao && p.googlePlaceId !== null)
+        regionPlaces.set(p.id, p.googlePlaceId);
     }
   }
+  // 국내 여행(카카오)은 Google 을 부르지 않는다(③ 에서 카카오 대중교통으로 바꾼다).
   const regions = new Map<string, Region | null>(
     await Promise.all(
       [...regionPlaces].map(
@@ -203,7 +208,11 @@ export async function loadDayRoute(
     route.legs.map((leg, i) => {
       if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
       // 카카오 장소(#287)가 낀 구간은 Google Routes 를 부르지 않고 직선 거리만 보인다.
-      if (leg.from.googlePlaceId === null || leg.to.googlePlaceId === null) {
+      if (
+        kakao ||
+        leg.from.googlePlaceId === null ||
+        leg.to.googlePlaceId === null
+      ) {
         return STRAIGHT_ONLY;
       }
       const key = `${leg.from.id}>${leg.to.id}|${leg.timing.kind}|${leg.timing.time}`;
@@ -225,7 +234,11 @@ export async function loadDayRoute(
     text: legText(results[i]),
     straightMeters: leg.straightMeters,
     distanceText: formatDistance(leg.straightMeters),
-    directionsUrl: directionsUrl(leg.from, leg.to),
+    directionsUrl: legDirectionsUrl(
+      kakao ? "kakao" : "google",
+      leg.from,
+      leg.to,
+    ),
   }));
 
   const seen = new Set<Notice>();
