@@ -56,7 +56,8 @@ import { useDwellVisible } from "./use-dwell-visible";
 
 export type TravelSkeletonLeg = LineLeg & {
   distanceText: string;
-  directionsUrl: string;
+  // 카카오 장소(#287)가 낀 구간은 null(Google 길찾기 링크 없음).
+  directionsUrl: string | null;
 };
 
 // 구간이 없는 날은 null.
@@ -70,7 +71,7 @@ export type DayTravel = {
 
 type LineView = LineLeg & {
   text: string;
-  directionsUrl: string;
+  directionsUrl: string | null;
   failed: boolean;
 };
 
@@ -391,14 +392,16 @@ function TravelLine({
             <span className="text-sub"> · </span>
           </>
         )}
-        <a
-          href={line.directionsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="whitespace-nowrap text-sub hover:underline"
-        >
-          길찾기 ↗
-        </a>
+        {line.directionsUrl !== null && (
+          <a
+            href={line.directionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="whitespace-nowrap text-sub hover:underline"
+          >
+            길찾기 ↗
+          </a>
+        )}
         {naverLabel && (
           <>
             <span className="text-sub"> · </span>

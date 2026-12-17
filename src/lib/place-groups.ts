@@ -25,11 +25,13 @@ export function scheduleDaysByPlace(
     forUserId: string | null;
     placeGoogleId: string | null;
   }[],
-  places: readonly { id: string; googlePlaceId: string }[],
+  places: readonly { id: string; googlePlaceId: string | null }[],
   dayNumberOf: ReadonlyMap<string, number>,
 ): Map<string, number[]> {
   const idsByGoogleId = new Map<string, string[]>();
   for (const p of places) {
+    // 카카오 장소(#287)는 Google id 가 없어 여기서 잇지 않는다.
+    if (p.googlePlaceId === null) continue;
     idsByGoogleId.set(p.googlePlaceId, [
       ...(idsByGoogleId.get(p.googlePlaceId) ?? []),
       p.id,

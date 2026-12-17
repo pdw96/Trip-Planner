@@ -65,7 +65,10 @@ export async function MapSection({
   ]);
   // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
   const now = new Date();
-  const missing = placesNow.filter((p) => needsRegionCheck(p, now));
+  // 카카오 장소(#287, google_place_id 없음)는 Google 에 묻지 않는다.
+  const missing = placesNow.filter(
+    (p) => p.googlePlaceId !== null && needsRegionCheck(p, now),
+  );
   if (missing.length > 0) {
     after(() => fillMissingRegions(userId, missing, now));
   }
@@ -98,6 +101,7 @@ export async function MapSection({
         id: p.id,
         label: p.label,
         googlePlaceId: p.googlePlaceId,
+        kakaoPlaceId: p.kakaoPlaceId,
         lat: p.lat,
         lng: p.lng,
       },
@@ -276,6 +280,8 @@ async function refreshStaleCoords(
   const now = new Date();
   return Promise.all(
     rows.map(async (place) => {
+      // 카카오 장소(#287)는 Google 에 묻지 않는다.
+      if (place.googlePlaceId === null) return place;
       if (!needsCoordsRefresh(place.coordsFetchedAt, now)) return place;
       const result = await fetchPlaceCoords(place.googlePlaceId);
       const coords = result.ok ? { lat: result.lat, lng: result.lng } : null;

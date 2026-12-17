@@ -96,7 +96,8 @@ export function PlaceRow({
           href={
             opensNaver(naverMap, place.id)
               ? naverPlaceUrl(naverMap, place.id, place.label)
-              : placeUrl(place)
+              : // 카카오 장소(#287)는 아직 링크가 없다(href 없는 글자).
+                (placeUrl(place) ?? undefined)
           }
           target="_blank"
           rel="noopener noreferrer"
@@ -242,7 +243,8 @@ function PlaceEditForm({
 
   const [state, formAction, pending] = useActionState(saveAndClose, {
     values: {
-      googlePlaceId: place.googlePlaceId,
+      // 고치기는 Google id 를 읽지 않는다(parsePlaceEdit). 카카오 장소(#287)는 빈 값.
+      googlePlaceId: place.googlePlaceId ?? "",
       label: place.label,
       category: place.category,
       memo: place.memo ?? "",

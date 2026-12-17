@@ -226,6 +226,14 @@ test("URL", () => {
   assert.equal(p.searchParams.get("query_place_id"), "ChIJ_a-1");
 });
 
+test("URL: Google id 없는 장소(카카오, #287)는 Google 지도 링크가 없다", () => {
+  const g = { label: "서울역", googlePlaceId: "ChIJ_a-1" };
+  const k = { label: "국밥집", googlePlaceId: null };
+  assert.equal(directionsUrl(g, k), null);
+  assert.equal(directionsUrl(k, g), null);
+  assert.equal(placeUrl(k), null);
+});
+
 test("naverRule: 장소 나라로 고르고, 나라 모르는 장소는 주 나라를 따른다", () => {
   const places = [
     { id: "a", countryCode: "KR" },

@@ -169,6 +169,13 @@
       "when": 1796995675110,
       "tag": "0023_petite_blacklash",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797497972607,
+      "tag": "0024_great_jocasta",
+      "breakpoints": true
     }
   ]
 }

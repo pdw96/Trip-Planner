@@ -725,6 +725,7 @@ export async function updateBoneItem(
         ? {
             place: input.place,
             placeGoogleId: null,
+            placeKakaoId: null,
             placeLat: null,
             placeLng: null,
             placeCoordsFetchedAt: null,
@@ -732,6 +733,8 @@ export async function updateBoneItem(
         : {
             place: place.label,
             placeGoogleId: place.googlePlaceId,
+            // Google 장소를 고르면 카카오 칸은 비운다(한 출처만, #287).
+            placeKakaoId: null,
             placeLat: place.lat,
             placeLng: place.lng,
             placeCoordsFetchedAt: place.fetchedAt,

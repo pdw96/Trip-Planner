@@ -135,6 +135,7 @@ export async function ScheduleSection({
         id: p.id,
         label: p.label,
         googlePlaceId: p.googlePlaceId,
+        kakaoPlaceId: p.kakaoPlaceId,
         lat: p.lat,
         lng: p.lng,
       },

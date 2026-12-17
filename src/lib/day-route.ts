@@ -9,10 +9,12 @@
 
 import { hangBones } from "./schedule-order.ts";
 
+// 장소는 Google 과 카카오 중 하나에서 온다(#287). Google 을 부르는 곳(구간·지역·링크)은 googlePlaceId 가 null 이면 건너뛴다.
 export type RoutePlace = {
   id: string;
   label: string;
-  googlePlaceId: string;
+  googlePlaceId: string | null;
+  kakaoPlaceId: string | null;
   lat: number | null;
   lng: number | null;
 };
@@ -220,19 +222,24 @@ export function buildDayRoute(
 }
 
 // 잔뼈 장소의 동선 열쇠. 장소(places) id 와 겹치지 않는다(uuid 에는 ':' 가 없다).
-// Google 장소 번호를 함께 넣는다: 같은 일정의 장소만 바꿔도 열쇠가 바뀌어 daySignature 가 달라지고 구간을 다시 묻는다.
+// 장소 번호를 함께 넣는다: 같은 일정의 장소만 바꿔도 열쇠가 바뀌어 daySignature 가 달라지고 구간을 다시 묻는다.
+// 카카오 장소면 item:<id>:kakao:<카카오 id>, Google 장소면 item:<id>:<Google id>(#287 전과 같다).
+// 받는 쪽은 "item:" 으로 시작하는지만 보거나(map-section) uuid 가 아니어서 거른다(네이버 링크).
 export function boneRoutePlaceId(
   itemId: string,
-  googlePlaceId: string,
+  googlePlaceId: string | null,
+  kakaoPlaceId: string | null = null,
 ): string {
+  if (kakaoPlaceId !== null) return `item:${itemId}:kakao:${kakaoPlaceId}`;
   return `item:${itemId}:${googlePlaceId}`;
 }
 
-// 잔뼈 중 장소(placeGoogleId)가 있는 행은 placeId 를 잔뼈 열쇠로 바꾼 사본으로, 그 열쇠의 RoutePlace 를 places 로 돌려준다.
+// 잔뼈 중 장소(placeGoogleId 또는 placeKakaoId)가 있는 행은 placeId 를 잔뼈 열쇠로 바꾼 사본으로, 그 열쇠의 RoutePlace 를 places 로 돌려준다.
 // 척추 행과 장소 없는 잔뼈는 그대로. 좌표가 없으면(null) 공유 장소처럼 동선에서 빠진다.
 export function withBonePlaces<
   T extends ScheduleRow & {
     placeGoogleId: string | null;
+    placeKakaoId: string | null;
     place: string | null;
     placeLat: number | null;
     placeLng: number | null;
@@ -241,13 +248,19 @@ export function withBonePlaces<
 >(items: T[]): { rows: T[]; places: RoutePlace[] } {
   const places: RoutePlace[] = [];
   const rows = items.map((item) => {
-    if (item.forUserId === null || item.placeGoogleId === null) return item;
-    const id = boneRoutePlaceId(item.id, item.placeGoogleId);
+    if (
+      item.forUserId === null ||
+      (item.placeGoogleId === null && item.placeKakaoId === null)
+    ) {
+      return item;
+    }
+    const id = boneRoutePlaceId(item.id, item.placeGoogleId, item.placeKakaoId);
     places.push({
       id,
       // 이름표가 비었으면(옛 데이터 등) 핀·구간 글자가 비지 않게 일정 제목을 쓴다.
       label: item.place || item.title || "",
       googlePlaceId: item.placeGoogleId,
+      kakaoPlaceId: item.placeKakaoId,
       lat: item.placeLat,
       lng: item.placeLng,
     });

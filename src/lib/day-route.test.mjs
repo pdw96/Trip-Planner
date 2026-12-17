@@ -501,6 +501,7 @@ test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>
     time: null,
     place: null,
     placeGoogleId: null,
+    placeKakaoId: null,
     placeLat: null,
     placeLng: null,
   };
@@ -512,6 +513,7 @@ test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>
     forUserId: "me",
     place: "잔뼈 카페",
     placeGoogleId: "g-bone",
+    placeKakaoId: null,
     placeLat: 5,
     placeLng: 6,
   };
@@ -527,6 +529,7 @@ test("withBonePlaces: 척추 행은 그대로, 장소 있는 잔뼈는 item:<id>
       id: "item:b1:g-bone",
       label: "잔뼈 카페",
       googlePlaceId: "g-bone",
+      kakaoPlaceId: null,
       lat: 5,
       lng: 6,
     },
@@ -543,12 +546,20 @@ test("withBonePlaces: 이름이 없으면 빈 이름, 좌표 없으면 null 그�
       forUserId: "me",
       place: null,
       placeGoogleId: "g",
+      placeKakaoId: null,
       placeLat: null,
       placeLng: null,
     },
   ]);
   assert.deepEqual(extra, [
-    { id: "item:b:g", label: "", googlePlaceId: "g", lat: null, lng: null },
+    {
+      id: "item:b:g",
+      label: "",
+      googlePlaceId: "g",
+      kakaoPlaceId: null,
+      lat: null,
+      lng: null,
+    },
   ]);
 });
 
@@ -561,6 +572,7 @@ test("routesByDate: 잔뼈 정류장이 hangBones 순서(척추 사이에 시각
     forUserId,
     place: null,
     placeGoogleId: null,
+    placeKakaoId: null,
     placeLat: null,
     placeLng: null,
     ...extra,
@@ -572,6 +584,7 @@ test("routesByDate: 잔뼈 정류장이 hangBones 순서(척추 사이에 시각
     mkRow("b1", null, "11:00:00", "me", {
       place: "잔뼈",
       placeGoogleId: "g-b",
+      placeKakaoId: null,
       placeLat: 9,
       placeLng: 9,
     }),
@@ -603,6 +616,7 @@ test("routesByDate: 좌표 없는 잔뼈 장소는 공유 장소처럼 동선에
       forUserId: null,
       place: null,
       placeGoogleId: null,
+      placeKakaoId: null,
       placeLat: null,
       placeLng: null,
     },
@@ -614,6 +628,7 @@ test("routesByDate: 좌표 없는 잔뼈 장소는 공유 장소처럼 동선에
       forUserId: "me",
       place: "x",
       placeGoogleId: "g",
+      placeKakaoId: null,
       placeLat: null,
       placeLng: null,
     },
@@ -645,6 +660,7 @@ test("withBonePlaces: 잔뼈 장소 이름표가 비면 일정 제목을 이름�
     title: "기념품",
     place: "",
     placeGoogleId: "g-bone",
+    placeKakaoId: null,
     placeLat: 5,
     placeLng: 6,
   };
@@ -657,4 +673,40 @@ test("withBonePlaces: 잔뼈 장소 이름표가 비면 일정 제목을 이름�
 
 test("boneRoutePlaceId: 같은 일정이라도 Google 장소가 바뀌면 열쇠(동선 서명)가 바뀐다", () => {
   assert.notEqual(boneRoutePlaceId("b1", "gA"), boneRoutePlaceId("b1", "gB"));
+});
+
+test("withBonePlaces: 카카오 장소 잔뼈는 item:<id>:kakao:<카카오 id> 열쇠(#287)", () => {
+  const bone = {
+    id: "b1",
+    date: "2026-12-03",
+    time: null,
+    placeId: null,
+    forUserId: "me",
+    place: "잔뼈 국밥",
+    placeGoogleId: null,
+    placeKakaoId: "12345",
+    placeLat: 37.5,
+    placeLng: 127,
+  };
+  const { rows, places: extra } = withBonePlaces([bone]);
+  assert.equal(rows[0].placeId, "item:b1:kakao:12345");
+  assert.equal(rows[0].placeId, boneRoutePlaceId("b1", null, "12345"));
+  assert.deepEqual(extra, [
+    {
+      id: "item:b1:kakao:12345",
+      label: "잔뼈 국밥",
+      googlePlaceId: null,
+      kakaoPlaceId: "12345",
+      lat: 37.5,
+      lng: 127,
+    },
+  ]);
+});
+
+test("boneRoutePlaceId: 같은 번호라도 Google 과 카카오 열쇠는 다르다", () => {
+  assert.notEqual(
+    boneRoutePlaceId("b1", "123"),
+    boneRoutePlaceId("b1", null, "123"),
+  );
+  assert.equal(boneRoutePlaceId("b1", "gA"), "item:b1:gA");
 });

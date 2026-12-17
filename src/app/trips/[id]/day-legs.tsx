@@ -23,7 +23,8 @@ export type LegRow = {
   // null 이면 아직 이동 정보를 기다리는 중(직선 거리만 보인다).
   text: string | null;
   distanceText: string;
-  directionsUrl: string;
+  // 카카오 장소(#287)가 낀 구간은 null(Google 지도 링크 없음).
+  directionsUrl: string | null;
   // 네이버로 여는 도착지(#36, #134): 장소 id(잔뼈는 "item:…")와 이름표. 아니면 null.
   // 출발지(앞 장소)도 네이버로 열 수 있으면 네이버 길찾기의 출발지로 쓴다(#109 뒤). 아니면 null(현재 위치에서 출발).
   naver: {
@@ -85,14 +86,16 @@ export function DayLegs({
               직선 {row.distanceText}
             </span>
             <span className="ml-auto flex shrink-0 gap-3">
-              <a
-                href={row.directionsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="whitespace-nowrap text-sub hover:underline"
-              >
-                Google 지도 ↗
-              </a>
+              {row.directionsUrl !== null && (
+                <a
+                  href={row.directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="whitespace-nowrap text-sub hover:underline"
+                >
+                  Google 지도 ↗
+                </a>
+              )}
               {row.naver && (
                 <NaverLink
                   rule={naverMap}

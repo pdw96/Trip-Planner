@@ -46,7 +46,8 @@ export type LegView = {
   text: string;
   straightMeters: number;
   distanceText: string;
-  directionsUrl: string;
+  // 카카오 장소(#287)가 낀 구간은 Google 지도 링크가 없다(null).
+  directionsUrl: string | null;
 };
 
 export type DayRouteResult =
@@ -159,6 +160,7 @@ export async function loadDayRoute(
         id: p.id,
         label: p.label,
         googlePlaceId: p.googlePlaceId,
+        kakaoPlaceId: p.kakaoPlaceId,
         lat: p.lat,
         lng: p.lng,
       },
@@ -178,15 +180,18 @@ export async function loadDayRoute(
 
   // 구간에 나오는 장소마다 나라·시간대를 한 번씩, 병렬로 묻는다(이 요청 안에서만 쓴다).
   const askedLegs = route.legs.slice(0, MAX_LEGS_PER_DAY);
-  const regionPlaces = new Map<string, RoutePlace>();
+  // 카카오 장소(#287, Google id 없음)는 Google 에 묻지 않는다(나라·시간대 모름).
+  const regionPlaces = new Map<string, string>();
   for (const leg of askedLegs) {
-    regionPlaces.set(leg.from.id, leg.from);
-    regionPlaces.set(leg.to.id, leg.to);
+    for (const p of [leg.from, leg.to]) {
+      if (p.googlePlaceId !== null) regionPlaces.set(p.id, p.googlePlaceId);
+    }
   }
   const regions = new Map<string, Region | null>(
     await Promise.all(
-      [...regionPlaces.values()].map(
-        async (p) => [p.id, await fetchPlaceRegion(p.googlePlaceId)] as const,
+      [...regionPlaces].map(
+        async ([id, googlePlaceId]) =>
+          [id, await fetchPlaceRegion(googlePlaceId)] as const,
       ),
     ),
   );
@@ -197,6 +202,10 @@ export async function loadDayRoute(
   const results = await Promise.all(
     route.legs.map((leg, i) => {
       if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
+      // 카카오 장소(#287)가 낀 구간은 Google Routes 를 부르지 않고 직선 거리만 보인다.
+      if (leg.from.googlePlaceId === null || leg.to.googlePlaceId === null) {
+        return STRAIGHT_ONLY;
+      }
       const key = `${leg.from.id}>${leg.to.id}|${leg.timing.kind}|${leg.timing.time}`;
       let result = pending.get(key);
       if (!result) {
