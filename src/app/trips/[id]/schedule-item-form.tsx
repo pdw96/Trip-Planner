@@ -29,7 +29,6 @@ import type {
 import { PEOPLE_INVALID } from "../messages";
 import { SideSwitch } from "./budget-forms";
 import { PrivateBadge } from "./budget-meter";
-import { GooglePlaceSearch } from "./google-place-search";
 import { CATEGORY_ICONS, type PlaceOption } from "./map-types";
 import {
   ActualMoneyFields,
@@ -38,6 +37,8 @@ import {
   MoneyField,
 } from "./money-fields";
 import { NewPlaceRegion } from "./new-place-region";
+import { usePlaceProvider } from "./place-provider";
+import { type PlacePick, PlaceSearch } from "./place-search";
 import type { RegionFieldDraft } from "./region-field";
 
 // dayNumber: 여행 기간 안 날이면 N일차 번호, 기간 밖 날짜면 null.
@@ -63,7 +64,7 @@ type ScheduleItemFormProps = {
   dateOptions?: DateOption[];
   // 이 여행의 장소(숙소 먼저). 있으면 장소 칸에서 고를 수 있다.
   places: PlaceOption[];
-  // 장소 칸에 Google 검색을 보일지(브라우저 키가 있고 APIProvider 안일 때, #35).
+  // 장소 칸에 검색을 보일지(Google 은 브라우저 키가 있고 APIProvider 안일 때 #35, 카카오 #287 는 기록이 아닐 때).
   searchEnabled: boolean;
   // 있으면 '가 볼 곳'에 새로 넣는 장소의 지역을 넣기 전에 보인다(#247). 모두의 일정을 넣을 수 있는 양식에만 준다.
   tripId?: string;
@@ -858,14 +859,48 @@ function resultKey(state: object): number {
   return key;
 }
 
-// 장소 칸(§5.4, #35): Google 검색(브라우저 키가 있을 때) + 이 여행의 장소 중 고르기(장소가 있을 때, 맨 위 "직접 적기")
-// + 직접 적기일 때만 보이는 글자 칸. Google 후보를 고르면 고르기·글자 칸 대신 고른 장소를 보이고 숨은 값으로 보낸다.
-// 고른 Google 장소가 이미 이 여행의 장소면 placeId 로 보낸다(서버도 같은 경우를 다시 확인한다).
+// 장소 칸(§5.4, #35): 장소 검색(place-search.tsx — Google, 국내 여행 #287 은 카카오) + 이 여행의 장소 중 고르기
+// (장소가 있을 때, 맨 위 "직접 적기") + 직접 적기일 때만 보이는 글자 칸. 후보를 고르면 고르기·글자 칸 대신 고른 장소를 보이고
+// 숨은 값으로 보낸다. 고른 장소가 이미 이 여행의 장소면 placeId 로 보낸다(서버도 같은 경우를 다시 확인한다).
+// 카카오 장소는 장소 id·검색어·쪽·이름표·종류 다섯 칸을 보내고, 서버가 같은 검색을 다시 불러 좌표를 받는다(지역 칸 없음).
 // 저장할 때만 '가 볼 곳'에 들어간다(잔뼈는 넣지 않고 그 일정에만 적는다, #104). 고르기만 하고 닫으면 아무것도 생기지 않는다.
 // 장소를 고르면 서버가 그 장소의 이름표를 place 글자로 저장하므로 글자 칸은 보내지 않는다.
 // select 는 제어하지 않는다(defaultValue). 제어하면 form.reset() 뒤 화면은 "직접 적기"로 돌아가는데
 // React 상태는 고른 장소로 남아 글자 칸이 숨은 채 placeId="" 가 제출된다. onChange 는 글자 칸 보이기만 바꾼다.
-type PickedPlace = { googlePlaceId: string; label: string; category: string };
+
+// 검증 오류로 돌아온 값에서 고른 장소를 다시 만든다. 카카오 칸이 있으면 카카오(서버 검증 순서와 같다).
+function pickedFromValues(values: ScheduleFields): PlacePick | null {
+  if (values.kakaoPlaceId) {
+    return {
+      source: "kakao",
+      kakaoPlaceId: values.kakaoPlaceId,
+      query: values.kakaoQuery,
+      page: Number(values.kakaoPage),
+      label: values.kakaoLabel,
+      category: values.kakaoCategory,
+    };
+  }
+  if (values.googlePlaceId) {
+    return {
+      source: "google",
+      googlePlaceId: values.googlePlaceId,
+      label: values.googleLabel,
+      category: values.googleCategory,
+    };
+  }
+  return null;
+}
+
+// 고른 장소가 이미 이 여행의 장소면 그 장소 id. 없으면 null.
+function existingIdFor(pick: PlacePick, places: PlaceOption[]): string | null {
+  if (pick.source === "kakao") {
+    return (
+      places.find((place) => place.kakaoPlaceId === pick.kakaoPlaceId)?.id ??
+      null
+    );
+  }
+  return existingPlaceIdFor(pick.googlePlaceId, places);
+}
 
 function PlaceField({
   idPrefix,
@@ -887,16 +922,11 @@ function PlaceField({
   // 잔뼈(#104 §5.7): 고른 장소는 '가 볼 곳'에 넣지 않고 이 일정에만 적는다.
   bone: boolean;
 }) {
-  // 검증 오류로 돌아오면 고른 Google 장소를 그대로 보인다.
-  const [picked, setPicked] = useState<PickedPlace | null>(
-    values.googlePlaceId
-      ? {
-          googlePlaceId: values.googlePlaceId,
-          label: values.googleLabel,
-          category: values.googleCategory,
-        }
-      : null,
+  // 검증 오류로 돌아오면 고른 장소를 그대로 보인다.
+  const [picked, setPicked] = useState<PlacePick | null>(() =>
+    pickedFromValues(values),
   );
+  const { provider } = usePlaceProvider();
   const [searchError, setSearchError] = useState<string | null>(null);
   // 이어졌던 장소가 그 사이 지워졌으면 직접 적기로 연다(글자는 그대로 남아 있다).
   const initialPlaceId = places.some((place) => place.id === values.placeId)
@@ -913,9 +943,7 @@ function PlaceField({
   const textId = `${idPrefix}-place`;
   const errorId = `${idPrefix}-place-error`;
   const shownError = error ?? searchError;
-  const existingId = picked
-    ? existingPlaceIdFor(picked.googlePlaceId, places)
-    : null;
+  const existingId = picked ? existingIdFor(picked, places) : null;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -946,7 +974,9 @@ function PlaceField({
             type="button"
             onClick={() => {
               // 지운 장소를 다시 고르면 처음 지역부터 보인다.
-              regionDrafts.delete(picked.googlePlaceId);
+              if (picked.source === "google") {
+                regionDrafts.delete(picked.googlePlaceId);
+              }
               setPicked(null);
               setSearchError(null);
             }}
@@ -960,29 +990,61 @@ function PlaceField({
             <input type="hidden" name="placeId" value={existingId} />
           ) : (
             <>
-              {/* 서버는 Google 장소가 있으면 placeId 를 쓰지 않는다. 오류로 돌아와 고른 장소를 지우면
-                  고르기 목록이 Google 장소를 고르기 전 선택으로 돌아가도록 함께 보낸다. */}
+              {/* 서버는 Google·카카오 장소가 있으면 placeId 를 쓰지 않는다. 오류로 돌아와 고른 장소를 지우면
+                  고르기 목록이 장소를 고르기 전 선택으로 돌아가도록 함께 보낸다. */}
               <input type="hidden" name="placeId" value={placeId} />
               <input type="hidden" name="place" value={typedPlace} />
-              <input
-                type="hidden"
-                name="googlePlaceId"
-                value={picked.googlePlaceId}
-              />
-              <input type="hidden" name="googleLabel" value={picked.label} />
-              <input
-                type="hidden"
-                name="googleCategory"
-                value={picked.category}
-              />
+              {picked.source === "google" ? (
+                <>
+                  <input
+                    type="hidden"
+                    name="googlePlaceId"
+                    value={picked.googlePlaceId}
+                  />
+                  <input
+                    type="hidden"
+                    name="googleLabel"
+                    value={picked.label}
+                  />
+                  <input
+                    type="hidden"
+                    name="googleCategory"
+                    value={picked.category}
+                  />
+                </>
+              ) : (
+                <>
+                  <input
+                    type="hidden"
+                    name="kakaoPlaceId"
+                    value={picked.kakaoPlaceId}
+                  />
+                  <input type="hidden" name="kakaoQuery" value={picked.query} />
+                  <input
+                    type="hidden"
+                    name="kakaoPage"
+                    value={String(picked.page)}
+                  />
+                  <input type="hidden" name="kakaoLabel" value={picked.label} />
+                  <input
+                    type="hidden"
+                    name="kakaoCategory"
+                    value={picked.category}
+                  />
+                </>
+              )}
             </>
           )}
         </div>
       ) : (
         <>
           {searchEnabled && (
-            <GooglePlaceSearch
-              ariaLabel="장소 검색 (Google)"
+            <PlaceSearch
+              ariaLabel={
+                provider === "kakao"
+                  ? "장소 검색 (카카오)"
+                  : "장소 검색 (Google)"
+              }
               onPick={(pick) => {
                 setSearchError(null);
                 setPicked(pick);
@@ -1033,7 +1095,8 @@ function PlaceField({
           )}
         </>
       )}
-      {picked && !bone && !existingId && tripId && (
+      {/* 국내 여행(카카오)은 지역 칸이 없다(지역은 ③ 에서 정한다. Google 에 묻지 않는다). */}
+      {picked?.source === "google" && !bone && !existingId && tripId && (
         <NewPlaceRegion
           key={picked.googlePlaceId}
           tripId={tripId}

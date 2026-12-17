@@ -13,12 +13,14 @@ import {
 import {
   countPlaces,
   findPlaceIdByGoogleId,
+  findPlaceIdByKakaoId,
   MAX_PLACES_PER_TRIP,
 } from "@/db/queries/places";
 import {
   type BonePlace,
   createBoneItem,
   createScheduleItem,
+  createScheduleItemWithNewKakaoPlace,
   createScheduleItemWithNewPlace,
   deleteScheduleItem,
   getScheduleItem,
@@ -30,6 +32,7 @@ import {
   setScheduleItemPeople,
   updateBoneItem,
   updateScheduleItem,
+  updateScheduleItemWithNewKakaoPlace,
   updateScheduleItemWithNewPlace,
   withDayOrderLock,
 } from "@/db/queries/schedule-items";
@@ -46,11 +49,15 @@ import {
 import type { Side } from "@/lib/budget-wallets";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
+import { type KakaoPlace, pickFromResults } from "@/lib/kakao-local";
+import { searchKakaoKeyword } from "@/lib/kakao-local-server";
 import type { FetchedRegion } from "@/lib/region-ids";
 import { newPlaceRegionPick } from "@/lib/region-pick";
 import {
   EMPTY_SCHEDULE_FIELDS,
   type GooglePlacePick,
+  type KakaoSchedulePick,
   parseScheduleInput,
   type ScheduleFieldErrors,
   type ScheduleFields,
@@ -66,6 +73,7 @@ import {
 } from "@/lib/schedule-order";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
+import { isTripKind, placeProvider } from "@/lib/trip-kind";
 import { moneyParsers, resolveActualRate } from "./budget-rate";
 import {
   MONEY_SAVE_FAILED,
@@ -80,6 +88,9 @@ import {
 // tripId·itemId·date 는 bind 로 오지만 클라이언트가 바꿀 수 있는 값이다.
 // 쿼리의 uuid 검사와 여행 접근 조건(userId 범위), 입력 검증의 날짜 규칙이 막는다.
 // Google 장소(#35)는 여행(·일정) 접근을 확인한 뒤에만 Google 을 부르고, 좌표는 서버가 직접 받는다.
+// 국내 여행(#287)은 카카오 장소만 받는다: 고른 장소 id 와 그 장소가 나온 검색(검색어·쪽)을 받아 서버가 같은 검색을 다시 불러
+// 그 id 가 결과에 있을 때만 그 결과의 좌표·카카오 이름을 쓴다(place-actions 의 createPlaceAction 과 같은 규칙).
+// 여행 종류와 맞지 않는 공급자의 장소(국내 여행에 Google, 해외·기존 여행에 카카오)는 저장하지 않는다(placeSourceError).
 // "누구"(#104 §5.4): 넣기는 양식의 who 로 척추(모두의 일정)·잔뼈(내 일정, 주인 = 나)를 고르고, 고치기는 지금 일정이
 // 어느 쪽인지로 고른다(양식의 who 는 보지 않음). 권한은 쿼리가 item-access 규칙으로 같은 문 안에서 확인한다.
 
@@ -106,6 +117,11 @@ function readScheduleFields(
     googlePlaceId: field("googlePlaceId"),
     googleLabel: field("googleLabel"),
     googleCategory: field("googleCategory"),
+    kakaoPlaceId: field("kakaoPlaceId"),
+    kakaoQuery: field("kakaoQuery"),
+    kakaoPage: field("kakaoPage"),
+    kakaoLabel: field("kakaoLabel"),
+    kakaoCategory: field("kakaoCategory"),
     estimateAmount: field("estimateAmount"),
     estimateCurrency: field("estimateCurrency"),
     actualAmount: field("actualAmount"),
@@ -324,9 +340,36 @@ function tripPath(tripId: string): string {
   return `/trips/${tripId}`;
 }
 
-// 고른 Google 장소 값을 비운다(장소를 다시 고르게 할 때).
-function withoutGoogle(values: ScheduleFields): ScheduleFields {
-  return { ...values, googlePlaceId: "", googleLabel: "", googleCategory: "" };
+// 고른 Google·카카오 장소 값을 비운다(장소를 다시 고르게 할 때).
+function withoutPicked(values: ScheduleFields): ScheduleFields {
+  return {
+    ...values,
+    googlePlaceId: "",
+    googleLabel: "",
+    googleCategory: "",
+    kakaoPlaceId: "",
+    kakaoQuery: "",
+    kakaoPage: "",
+    kakaoLabel: "",
+    kakaoCategory: "",
+  };
+}
+
+// 보낸 장소의 공급자가 이 여행과 맞는지(#287). 맞지 않으면(낡은 화면·꾸민 요청) 장소 칸 오류 문구, 맞으면 null.
+// 카카오가 꺼졌으면(처리방침 표지 전) 카카오 장소 넣기는 없는 것과 같다(createPlaceAction 과 같이 찾을 수 없음).
+// 국내 여행에 Google 장소가 오면 Google 을 부르기 전에 거절한다(국내 여행은 Google 을 부르지 않는다).
+function placeSourceError(
+  kind: string | null,
+  input: ScheduleInput,
+): string | null {
+  const provider = placeProvider(isTripKind(kind) ? kind : null);
+  if (input.kakao !== null) {
+    if (provider !== "kakao") return PLACE_NOT_FOUND;
+    if (!kakaoMapsEnabled()) notFound();
+    return null;
+  }
+  if (input.google !== null && provider === "kakao") return PLACE_NOT_FOUND;
+  return null;
 }
 
 // --- 그날 순서 (#41) ---
@@ -420,6 +463,59 @@ async function resolveGooglePlace(
   };
 }
 
+type KakaoResolution =
+  | { kind: "existing"; placeId: string }
+  | {
+      kind: "new-kakao";
+      coords: { lat: number; lng: number };
+      kakaoPlaceId: string;
+      kakaoName: string;
+    }
+  | { kind: "error"; message: string };
+
+// 고른 카카오 장소를 같은 검색으로 다시 찾는다. 그 id 가 결과에 없으면(검색어를 고쳤거나 결과가 바뀜) 다른 장소를 쓰지 않고
+// "장소를 찾지 못했어요". 좌표·이름은 이 결과의 값만 쓴다(양식이 보낸 값은 쓰지 않는다).
+async function refindKakaoPlace(
+  pick: KakaoSchedulePick,
+): Promise<{ ok: true; place: KakaoPlace } | { ok: false; message: string }> {
+  const search = await searchKakaoKeyword(pick.query, pick.page);
+  if (!search.ok) return { ok: false, message: SAVE_FAILED };
+  const found = pickFromResults(search.places, pick.kakaoPlaceId);
+  if (!found) return { ok: false, message: PLACE_NOT_FOUND };
+  return { ok: true, place: found };
+}
+
+// resolveGooglePlace 의 카카오판(#287). 같은 카카오 장소가 이 여행에 이미 있으면 그 장소로(카카오를 부르지 않음).
+// 없으면 장소 수 상한을 먼저 확인하고 같은 검색을 다시 불러 좌표·카카오 이름을 받는다. 지역은 채우지 않는다(③).
+// 호출하는 쪽이 여행(·일정) 접근과 공급자(placeSourceError)를 이미 확인했다.
+async function resolveKakaoPlace(
+  userId: string,
+  tripId: string,
+  pick: KakaoSchedulePick,
+): Promise<KakaoResolution> {
+  try {
+    const existing = await findPlaceIdByKakaoId(
+      userId,
+      tripId,
+      pick.kakaoPlaceId,
+    );
+    if (existing) return { kind: "existing", placeId: existing };
+    if ((await countPlaces(userId, tripId)) >= MAX_PLACES_PER_TRIP) {
+      return { kind: "error", message: PLACE_LIMIT };
+    }
+  } catch {
+    return { kind: "error", message: SAVE_FAILED };
+  }
+  const found = await refindKakaoPlace(pick);
+  if (!found.ok) return { kind: "error", message: found.message };
+  return {
+    kind: "new-kakao",
+    coords: { lat: found.place.lat, lng: found.place.lng },
+    kakaoPlaceId: found.place.kakaoPlaceId,
+    kakaoName: found.place.name,
+  };
+}
+
 type BonePlaceResolution =
   | {
       kind: "ok";
@@ -429,9 +525,10 @@ type BonePlaceResolution =
   | { kind: "error"; message: string };
 
 // 잔뼈의 장소(#104 §5.7). 잔뼈는 '가 볼 곳'(places)에 넣지 않고 값을 잔뼈 칸에 적는다(기록 여행에서도 됨).
-// - 이 여행 장소를 고름(placeId) 또는 같은 Google 장소가 이 여행에 있음 → 그 장소 값 복사(Google 을 부르지 않음).
+// - 이 여행 장소를 고름(placeId) 또는 같은 Google(카카오) 장소가 이 여행에 있음 → 그 장소 값 복사(Google·카카오를 부르지 않음).
 // - 새 Google 장소 → 좌표만 받는다(지역 Place ID 는 채우지 않음, 장소 수 상한 없음: places 에 넣지 않으므로).
-// - 고치기에서 지금 잔뼈 장소와 같은 Google 장소이거나, Google 장소가 있는 잔뼈의 이름표 글자를 그대로 보냄 → 그대로("keep").
+// - 새 카카오 장소(#287) → 같은 검색을 다시 불러 그 결과의 좌표만 받는다(카카오 이름은 잔뼈에 두지 않는다).
+// - 고치기에서 지금 잔뼈 장소와 같은 Google(카카오) 장소이거나, 장소가 있는 잔뼈의 이름표 글자를 그대로 보냄 → 그대로("keep").
 //   (지금 양식은 잔뼈의 Google 장소를 글자 칸에 이름표로 채워 보낸다. 제목만 고쳐도 좌표가 지워지지 않게.)
 // - 그 밖 → Google 장소 없음(적은 글자만).
 // 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
@@ -439,9 +536,40 @@ async function resolveBonePlace(
   userId: string,
   tripId: string,
   input: ScheduleInput,
-  current: Pick<ScheduleItem, "place" | "placeGoogleId"> | null,
+  current: Pick<
+    ScheduleItem,
+    "place" | "placeGoogleId" | "placeKakaoId"
+  > | null,
 ): Promise<BonePlaceResolution> {
-  const { google } = input;
+  const { google, kakao } = input;
+  if (kakao) {
+    if (current && current.placeKakaoId === kakao.kakaoPlaceId) {
+      return { kind: "ok", place: "keep", copyFromPlaceId: null };
+    }
+    let existing: string | null;
+    try {
+      existing = await findPlaceIdByKakaoId(userId, tripId, kakao.kakaoPlaceId);
+    } catch {
+      return { kind: "error", message: SAVE_FAILED };
+    }
+    if (existing) {
+      return { kind: "ok", place: null, copyFromPlaceId: existing };
+    }
+    const found = await refindKakaoPlace(kakao);
+    if (!found.ok) return { kind: "error", message: found.message };
+    return {
+      kind: "ok",
+      place: {
+        googlePlaceId: null,
+        kakaoPlaceId: found.place.kakaoPlaceId,
+        label: kakao.label,
+        lat: found.place.lat,
+        lng: found.place.lng,
+        fetchedAt: new Date(),
+      },
+      copyFromPlaceId: null,
+    };
+  }
   if (google) {
     if (current && current.placeGoogleId === google.googlePlaceId) {
       return { kind: "ok", place: "keep", copyFromPlaceId: null };
@@ -470,6 +598,7 @@ async function resolveBonePlace(
       kind: "ok",
       place: {
         googlePlaceId: google.googlePlaceId,
+        kakaoPlaceId: null,
         label: google.label,
         lat: coords.lat,
         lng: coords.lng,
@@ -483,7 +612,7 @@ async function resolveBonePlace(
   }
   if (
     current &&
-    current.placeGoogleId !== null &&
+    (current.placeGoogleId !== null || current.placeKakaoId !== null) &&
     input.place !== null &&
     input.place === current.place
   ) {
@@ -498,7 +627,8 @@ type WriteOutcome =
   | { kind: "missed"; placeLinked: boolean }
   | { kind: "error"; message: string };
 
-// Google 장소가 있으면 기존 장소 경로 또는 장소+일정 한 문 쓰기로, 없으면 지금 쓰기로.
+// Google·카카오 장소가 있으면 기존 장소 경로 또는 장소+일정 한 문 쓰기로, 없으면 지금 쓰기로.
+// 공급자가 여행과 맞는지는 부르는 쪽이 이미 확인했다(placeSourceError).
 async function writeWithPlace(
   userId: string,
   tripId: string,
@@ -510,35 +640,54 @@ async function writeWithPlace(
     coords: { lat: number; lng: number },
     region: FetchedRegion,
   ) => Promise<boolean>,
+  writeWithNewKakaoPlace: (
+    input: ScheduleInput & { kakao: KakaoSchedulePick },
+    kakao: { kakaoPlaceId: string; kakaoName: string },
+    coords: { lat: number; lng: number },
+  ) => Promise<boolean>,
   pickedRegion: FetchedRegion | null,
 ): Promise<WriteOutcome> {
-  const { google } = input;
-  // 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. Google 을 부르기 전에 막고 "장소를 다시 골라 주세요"로 돌려준다.
-  if (google && isRecord) return { kind: "missed", placeLinked: true };
-  let resolution: GoogleResolution | null = null;
-  if (google) {
+  const { google, kakao } = input;
+  // 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. Google·카카오를 부르기 전에 막고 "장소를 다시 골라 주세요"로 돌려준다.
+  if ((google || kakao) && isRecord) {
+    return { kind: "missed", placeLinked: true };
+  }
+  let resolution: GoogleResolution | KakaoResolution | null = null;
+  if (kakao) {
+    resolution = await resolveKakaoPlace(userId, tripId, kakao);
+  } else if (google) {
     resolution = await resolveGooglePlace(
       userId,
       tripId,
       google.googlePlaceId,
       pickedRegion,
     );
-    if (resolution.kind === "error") return resolution;
   }
+  if (resolution?.kind === "error") return resolution;
   let written: boolean;
   try {
-    if (google && resolution?.kind === "new") {
+    if (resolution?.kind === "existing") {
+      written = await write({
+        ...input,
+        google: null,
+        kakao: null,
+        placeId: resolution.placeId,
+      });
+    } else if (kakao && resolution?.kind === "new-kakao") {
+      written = await writeWithNewKakaoPlace(
+        { ...input, kakao },
+        {
+          kakaoPlaceId: resolution.kakaoPlaceId,
+          kakaoName: resolution.kakaoName,
+        },
+        resolution.coords,
+      );
+    } else if (google && resolution?.kind === "new") {
       written = await writeWithNewPlace(
         { ...input, google },
         resolution.coords,
         resolution.region,
       );
-    } else if (resolution?.kind === "existing") {
-      written = await write({
-        ...input,
-        google: null,
-        placeId: resolution.placeId,
-      });
     } else {
       written = await write(input);
     }
@@ -548,7 +697,7 @@ async function writeWithPlace(
   if (written) return { kind: "written" };
   return {
     kind: "missed",
-    placeLinked: google !== null || input.placeId !== null,
+    placeLinked: google !== null || kakao !== null || input.placeId !== null,
   };
 }
 
@@ -599,7 +748,7 @@ async function createBone(
     if (resolved.copyFromPlaceId !== null && (await getTrip(userId, tripId))) {
       revalidatePath(tripPath(tripId));
       return {
-        values: { ...withoutGoogle(values), placeId: "" },
+        values: { ...withoutPicked(values), placeId: "" },
         errors: { place: PLACE_GONE },
         formError: null,
         savedAt: prev.savedAt,
@@ -666,6 +815,16 @@ export async function createScheduleItemAction(
       savedAt: prev.savedAt,
     };
   }
+  // 여행 종류와 맞지 않는 공급자의 장소는 Google·카카오를 부르기 전에 거절한다(#287).
+  const sourceError = placeSourceError(trip.kind, parsed.value);
+  if (sourceError) {
+    return {
+      values,
+      errors: { place: sourceError },
+      formError: null,
+      savedAt: prev.savedAt,
+    };
+  }
   if (parsed.value.mine) {
     return createBone(
       user.id,
@@ -704,24 +863,35 @@ export async function createScheduleItemAction(
       );
       return created.id !== null;
     },
+    async (input, kakao, coords) => {
+      created.id = await createScheduleItemWithNewKakaoPlace(
+        user.id,
+        tripId,
+        input,
+        kakao,
+        coords,
+      );
+      return created.id !== null;
+    },
     regionPick.region,
   );
   if (outcome.kind === "error") {
+    const picked = parsed.value.google !== null || parsed.value.kakao !== null;
     return {
       values,
-      errors: parsed.value.google ? { place: outcome.message } : {},
-      formError: parsed.value.google ? null : outcome.message,
+      errors: picked ? { place: outcome.message } : {},
+      formError: picked ? null : outcome.message,
       savedAt: prev.savedAt,
     };
   }
   if (outcome.kind === "missed") {
     // 장소를 골랐는데 쓰기가 걸리지 않았고 여행은 여전히 보이면, 고른 장소가 그 사이 지워진 것이다
-    // (Google 장소면 넣는 사이 다른 쪽에서 같은 장소가 들어온 경우 등).
+    // (Google·카카오 장소면 넣는 사이 다른 쪽에서 같은 장소가 들어온 경우 등).
     // 내 여행 안의 일이므로 notFound 대신 장소를 다시 고르게 한다. 여행이 안 보이면 지금처럼 찾을 수 없음.
     if (outcome.placeLinked && (await getTrip(user.id, tripId))) {
       revalidatePath(tripPath(tripId));
       return {
-        values: { ...withoutGoogle(values), placeId: "" },
+        values: { ...withoutPicked(values), placeId: "" },
         errors: { place: PLACE_GONE },
         formError: null,
         savedAt: prev.savedAt,
@@ -803,7 +973,7 @@ async function updateBone(
       revalidatePath(tripPath(tripId));
       return {
         values: {
-          ...withoutGoogle(values),
+          ...withoutPicked(values),
           placeId: "",
           place: current.place ?? "",
         },
@@ -898,6 +1068,16 @@ export async function updateScheduleItemAction(
       savedAt: prev.savedAt,
     };
   }
+  // 여행 종류와 맞지 않는 공급자의 장소는 Google·카카오를 부르기 전에 거절한다(#287).
+  const sourceError = placeSourceError(trip.kind, parsed.value);
+  if (sourceError) {
+    return {
+      values,
+      errors: { place: sourceError },
+      formError: null,
+      savedAt: prev.savedAt,
+    };
+  }
   if (bone) {
     return updateBone(
       user.id,
@@ -929,13 +1109,23 @@ export async function updateScheduleItemAction(
         coords,
         region,
       ),
+    (input, kakao, coords) =>
+      updateScheduleItemWithNewKakaoPlace(
+        user.id,
+        tripId,
+        itemId,
+        input,
+        kakao,
+        coords,
+      ),
     regionPick.region,
   );
   if (outcome.kind === "error") {
+    const picked = parsed.value.google !== null || parsed.value.kakao !== null;
     return {
       values,
-      errors: parsed.value.google ? { place: outcome.message } : {},
-      formError: parsed.value.google ? null : outcome.message,
+      errors: picked ? { place: outcome.message } : {},
+      formError: picked ? null : outcome.message,
       savedAt: prev.savedAt,
     };
   }
@@ -949,7 +1139,7 @@ export async function updateScheduleItemAction(
       revalidatePath(tripPath(tripId));
       return {
         values: {
-          ...withoutGoogle(values),
+          ...withoutPicked(values),
           placeId: "",
           place: current.place ?? "",
         },

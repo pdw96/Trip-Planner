@@ -124,6 +124,7 @@ export async function ScheduleSection({
       label: p.label,
       category: toCategory(p.category),
       googlePlaceId: p.googlePlaceId,
+      kakaoPlaceId: p.kakaoPlaceId,
     })),
   );
   const { days, outside } = groupSchedule(items, trip.startDate, trip.endDate);
@@ -175,6 +176,7 @@ export async function ScheduleSection({
       place: item.place,
       placeId: item.placeId,
       placeGoogleId: item.forUserId === null ? null : item.placeGoogleId,
+      placeKakaoId: item.forUserId === null ? null : item.placeKakaoId,
       memo: item.memo,
       done: item.done,
       bone: boneOf(item),

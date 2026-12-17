@@ -79,6 +79,8 @@ export type PlaceOption = {
   category: PlaceCategory;
   // 카카오 장소(#287)면 null.
   googlePlaceId: string | null;
+  // Google 장소면 null(#287, 둘 중 하나만).
+  kakaoPlaceId: string | null;
 };
 
 export const CATEGORY_ICONS: Record<PlaceCategory, string> = {

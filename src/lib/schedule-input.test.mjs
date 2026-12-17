@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  KAKAO_PAGE_MAX,
+  KAKAO_PLACE_ID_PATTERN,
+  KAKAO_QUERY_MAX,
+} from "./kakao-local.ts";
+import {
   GOOGLE_PLACE_ID_PATTERN,
   PLACE_CATEGORIES,
   PLACE_LABEL_MAX,
@@ -10,6 +15,9 @@ import {
   parseScheduleInput,
   SCHEDULE_GOOGLE_LABEL_MAX,
   SCHEDULE_GOOGLE_PLACE_ID_PATTERN,
+  SCHEDULE_KAKAO_PAGE_MAX,
+  SCHEDULE_KAKAO_PLACE_ID_PATTERN,
+  SCHEDULE_KAKAO_QUERY_MAX,
   SCHEDULE_PLACE_CATEGORIES,
   WHO_INVALID,
 } from "./schedule-input.ts";
@@ -25,6 +33,11 @@ const valid = {
   googlePlaceId: "",
   googleLabel: "",
   googleCategory: "",
+  kakaoPlaceId: "",
+  kakaoQuery: "",
+  kakaoPage: "",
+  kakaoLabel: "",
+  kakaoCategory: "",
   estimateAmount: "",
   estimateCurrency: "",
   actualAmount: "",
@@ -38,6 +51,14 @@ const googlePick = {
   googlePlaceId: "ChIJabc",
   googleLabel: "시부야 스카이",
   googleCategory: "sight",
+};
+
+const kakaoPick = {
+  kakaoPlaceId: "8130213",
+  kakaoQuery: "경복궁",
+  kakaoPage: "2",
+  kakaoLabel: "경복궁",
+  kakaoCategory: "sight",
 };
 
 function errorsOf(raw, allowed = range) {
@@ -61,6 +82,11 @@ test("empty fields are all blank", () => {
     googlePlaceId: "",
     googleLabel: "",
     googleCategory: "",
+    kakaoPlaceId: "",
+    kakaoQuery: "",
+    kakaoPage: "",
+    kakaoLabel: "",
+    kakaoCategory: "",
     estimateAmount: "",
     estimateCurrency: "",
     actualAmount: "",
@@ -88,6 +114,7 @@ test("accepts valid input", () => {
       placeId: null,
       memo: null,
       google: null,
+      kakao: null,
       mine: false,
     },
   });
@@ -108,6 +135,7 @@ test("trims and nulls optional fields", () => {
       placeId: null,
       memo: null,
       google: null,
+      kakao: null,
       mine: false,
     },
   });
@@ -173,6 +201,71 @@ test("google place rules match place-input", () => {
     SCHEDULE_GOOGLE_PLACE_ID_PATTERN.source,
     GOOGLE_PLACE_ID_PATTERN.source,
   );
+});
+
+test("kakao pick wins over google, placeId and place text (#287)", () => {
+  const result = parseScheduleInput(
+    {
+      ...valid,
+      ...googlePick,
+      ...kakaoPick,
+      kakaoQuery: " 경복궁 ",
+      kakaoLabel: " 경복궁 ",
+      placeId: "123e4567-e89b-12d3-a456-426614174000",
+      place: "x".repeat(300),
+    },
+    range,
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.value.kakao, {
+    kakaoPlaceId: "8130213",
+    query: "경복궁",
+    page: 2,
+    label: "경복궁",
+    category: "sight",
+  });
+  assert.equal(result.value.google, null);
+  assert.equal(result.value.placeId, null);
+  assert.equal(result.value.place, null);
+});
+
+test("title is optional when only a kakao place is given (#35, #287)", () => {
+  const result = parseScheduleInput(
+    { ...valid, title: "", ...kakaoPick },
+    range,
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.value.title, null);
+  assert.equal(result.value.kakao.kakaoPlaceId, "8130213");
+});
+
+test("rejects a bad kakao pick with the same message as google", () => {
+  for (const bad of [
+    { kakaoPage: "0" },
+    { kakaoPage: "46" },
+    { kakaoPage: "1.5" },
+    { kakaoPlaceId: "abc" },
+    { kakaoQuery: "   " },
+    { kakaoQuery: "가".repeat(101) },
+    { kakaoLabel: "" },
+    { kakaoLabel: "가".repeat(101) },
+    { kakaoCategory: "shop" },
+  ]) {
+    assert.equal(
+      errorsOf({ ...valid, ...kakaoPick, ...bad }).place,
+      "장소를 찾지 못했어요. 다시 검색해 주세요.",
+      JSON.stringify(bad),
+    );
+  }
+});
+
+test("kakao place rules match kakao-local", () => {
+  assert.equal(
+    SCHEDULE_KAKAO_PLACE_ID_PATTERN.source,
+    KAKAO_PLACE_ID_PATTERN.source,
+  );
+  assert.equal(SCHEDULE_KAKAO_QUERY_MAX, KAKAO_QUERY_MAX);
+  assert.equal(SCHEDULE_KAKAO_PAGE_MAX, KAKAO_PAGE_MAX);
 });
 
 test("limits lengths", () => {
