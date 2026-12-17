@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeTravelLines } from "./travel-lines.ts";
+import { placeTravelLines, travelLineParts } from "./travel-lines.ts";
 
 const leg = (fromItemId, toItemId, fromLabel = "F", toLabel = "T") => ({
   key: `${fromItemId}>${toItemId}`,
@@ -64,4 +64,51 @@ test("같은 자리 둘째 구간은 버린다", () => {
     [first, { ...leg("a", "b"), key: "2" }],
   );
   assert.equal(r.before.get("b").leg, first);
+});
+
+const parts = (o) =>
+  travelLineParts({
+    caption: null,
+    text: "",
+    directionsUrl: null,
+    naverLabel: null,
+    ...o,
+  });
+
+test("travelLineParts: 다 있으면 자리말 · 글자 · 길찾기 · 네이버 순서", () => {
+  assert.deepEqual(
+    parts({
+      caption: "숙소에서",
+      text: "지하철 20분",
+      directionsUrl: "https://example.test/dir",
+      naverLabel: "카페",
+    }),
+    ["caption", "text", "directions", "naver"],
+  );
+});
+
+test("travelLineParts: 글자만 있으면 글자 하나(구분점 없음)", () => {
+  assert.deepEqual(parts({ text: "지하철 20분" }), ["text"]);
+});
+
+test("travelLineParts: 길찾기 없이 글자와 네이버", () => {
+  assert.deepEqual(parts({ text: "1.2km", naverLabel: "카페" }), [
+    "text",
+    "naver",
+  ]);
+});
+
+test("travelLineParts: 아무것도 없으면 빈 목록", () => {
+  assert.deepEqual(parts({}), []);
+});
+
+test("travelLineParts: 빈 자리말·빈 네이버 이름표는 없는 것과 같다", () => {
+  assert.deepEqual(
+    parts({
+      caption: "",
+      naverLabel: "",
+      directionsUrl: "https://example.test/dir",
+    }),
+    ["directions"],
+  );
 });

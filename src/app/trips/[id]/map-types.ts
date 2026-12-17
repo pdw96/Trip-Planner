@@ -21,7 +21,10 @@ export type PanelPlace = {
   label: string;
   category: PlaceCategory;
   memo: string | null;
-  googlePlaceId: string;
+  // 카카오 장소(#287)면 null.
+  googlePlaceId: string | null;
+  // Google 장소면 null(#287). 장소 줄의 카카오맵 링크에 쓴다.
+  kakaoPlaceId: string | null;
   // 좌표 갱신에 실패했으면 null(지도·동선·거리에서 빠진다).
   lat: number | null;
   lng: number | null;
@@ -74,7 +77,10 @@ export type PlaceOption = {
   id: string;
   label: string;
   category: PlaceCategory;
-  googlePlaceId: string;
+  // 카카오 장소(#287)면 null.
+  googlePlaceId: string | null;
+  // Google 장소면 null(#287, 둘 중 하나만).
+  kakaoPlaceId: string | null;
 };
 
 export const CATEGORY_ICONS: Record<PlaceCategory, string> = {

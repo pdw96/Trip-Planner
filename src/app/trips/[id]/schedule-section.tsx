@@ -18,8 +18,9 @@ import {
   withBonePlaces,
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
-import { directionsUrl } from "@/lib/leg-display";
+import { legDirectionsUrl } from "@/lib/leg-display";
 import { dateLabel, displayTime, groupSchedule } from "@/lib/schedule";
+import { isTripKind, type PlaceProvider, placeProvider } from "@/lib/trip-kind";
 import { loadNaverRule } from "../trip-regions";
 import { loadBudget } from "./budget-data";
 import { lodgingFirst, type PlaceOption, toCategory } from "./map-types";
@@ -46,6 +47,7 @@ function dayTravel(
   date: string,
   route: DayRoute | undefined,
   labels: Record<string, string>,
+  provider: PlaceProvider,
 ): DayTravel | null {
   if (!route || route.legs.length === 0) return null;
   return {
@@ -61,7 +63,7 @@ function dayTravel(
       fromPlaceId: leg.from.id,
       toPlaceId: leg.to.id,
       distanceText: formatDistance(leg.straightMeters),
-      directionsUrl: directionsUrl(leg.from, leg.to),
+      directionsUrl: legDirectionsUrl(provider, leg.from, leg.to),
     })),
   };
 }
@@ -86,7 +88,9 @@ export async function ScheduleSection({
       listTripPeople(userId, trip.id),
       listScheduleItemPeople(userId, trip.id),
     ]);
-  const naverRule = await loadNaverRule(userId, trip.id, placeRows);
+  const kind = isTripKind(trip.kind) ? trip.kind : null;
+  const provider = placeProvider(kind);
+  const naverRule = await loadNaverRule(userId, trip.id, placeRows, kind);
   // 여행 사람 이름(이메일 없이 이름만, #15). 잔뼈 "같이 갈 사람" 칸은 나를 뺀 여행 사람 순서(주인 먼저).
   const nameOf = new Map(
     (tripPeople ?? []).map((person) => [person.userId, person.name]),
@@ -124,6 +128,7 @@ export async function ScheduleSection({
       label: p.label,
       category: toCategory(p.category),
       googlePlaceId: p.googlePlaceId,
+      kakaoPlaceId: p.kakaoPlaceId,
     })),
   );
   const { days, outside } = groupSchedule(items, trip.startDate, trip.endDate);
@@ -135,6 +140,7 @@ export async function ScheduleSection({
         id: p.id,
         label: p.label,
         googlePlaceId: p.googlePlaceId,
+        kakaoPlaceId: p.kakaoPlaceId,
         lat: p.lat,
         lng: p.lng,
       },
@@ -174,6 +180,7 @@ export async function ScheduleSection({
       place: item.place,
       placeId: item.placeId,
       placeGoogleId: item.forUserId === null ? null : item.placeGoogleId,
+      placeKakaoId: item.forUserId === null ? null : item.placeKakaoId,
       memo: item.memo,
       done: item.done,
       bone: boneOf(item),
@@ -241,7 +248,12 @@ export async function ScheduleSection({
                 travel={
                   // 일정 없이 숙소만 옮기는 날(A → B, #91)은 이동 줄을 그릴 자리가 없으니 묻지 않는다(지도 탭에는 보인다).
                   dayItems.length > 0
-                    ? dayTravel(day.date, routes.get(day.date), placeLabels)
+                    ? dayTravel(
+                        day.date,
+                        routes.get(day.date),
+                        placeLabels,
+                        provider,
+                      )
                     : null
                 }
               />

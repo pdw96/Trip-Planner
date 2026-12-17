@@ -8,6 +8,7 @@ import { isUuid } from "@/lib/ids";
 
 // 잔뼈를 다른 여행으로 옮길 때(떼기의 moved_mine, 붙이기의 back_items) 쓰는 두 조각. 별칭은 코드에 적은 값만 받는다.
 // bonePlaceSource: 잔뼈가 이은 장소(옛 모양 행에만 있음) 값을 old_place_* 칸으로 고른다. placeAlias 는 LEFT JOIN 한 places.
+// 장소의 카카오 id(#287)도 함께 고른다(Google 과 카카오 중 하나만 있다. 잔뼈 칸에도 하나만 들어가야 한다).
 // boneMoveSet: 옮기는 UPDATE(대상 별칭 s)의 SET 조각. 잔뼈는 모두의 장소를 잇지 않고(place_id NULL) 순서를 두지 않는다
 // (position NULL, #104 §5.5·§5.7). 장소 칸은 행과 함께 가고, 이은 장소가 있던 옛 모양 행이면 마이그레이션 0015 의 2단계와
 // 같이 그 장소 값을 잔뼈 칸에 복사한다. 새 코드는 잔뼈에 place_id·position 을 쓰지 않지만, 마이그레이션 적용과 새 배포 사이
@@ -15,7 +16,7 @@ import { isUuid } from "@/lib/ids";
 function bonePlaceSource(placeAlias: "op" | "rp"): SQL {
   const p = sql.raw(placeAlias);
   return sql`${p}.id AS old_place_id, ${p}.label AS old_place_label, ${p}.google_place_id AS old_place_google_id,
-    ${p}.lat AS old_place_lat, ${p}.lng AS old_place_lng, ${p}.coords_fetched_at AS old_place_coords_fetched_at`;
+    ${p}.kakao_place_id AS old_place_kakao_id, ${p}.lat AS old_place_lat, ${p}.lng AS old_place_lng, ${p}.coords_fetched_at AS old_place_coords_fetched_at`;
 }
 
 function boneMoveSet(srcAlias: "ms" | "src"): SQL {
@@ -25,10 +26,15 @@ function boneMoveSet(srcAlias: "ms" | "src"): SQL {
   return sql`place_id = NULL, position = NULL,
     ${keepOr("place", "old_place_label")},
     ${keepOr("place_google_id", "old_place_google_id")},
+    ${keepOr("place_kakao_id", "old_place_kakao_id")},
     ${keepOr("place_lat", "old_place_lat")},
     ${keepOr("place_lng", "old_place_lng")},
     ${keepOr("place_coords_fetched_at", "old_place_coords_fetched_at")}`;
 }
+
+// 원래 장소(op)와 그 사본(np)을 같은 Google id 또는 같은 카카오 id(#287)로 맞춘다. 한 장소는 둘 중 하나만 갖고
+// (places_one_source_check) 둘 다 여행마다 고유하며, NULL 끼리는 같지 않으므로 다른 공급자의 장소와 섞이지 않는다.
+const placeMatchSql = sql`(np.google_place_id = op.google_place_id OR np.kakao_place_id = op.kakao_place_id)`;
 
 // 떼어 낸 기록(#103) 쿼리. 설계: docs/superpowers/specs/2026-11-25-detached-trip-record-design.md
 //
@@ -42,7 +48,7 @@ function boneMoveSet(srcAlias: "ms" | "src"): SQL {
 // (여행 하나 안에서는 기본 키라 고유). tripId 는 isUuid 를 거친 값이다.
 //
 // CTE(설계 §5.3 번호):
-//  1 records        R 을 만든다(T 의 제목·목적지·날짜·메모·나라, 초대 칸은 비움). new_records 가 넣고, records 가
+//  1 records        R 을 만든다(T 의 제목·목적지·날짜·메모·나라·종류(kind, #287), 초대 칸은 비움). new_records 가 넣고, records 가
 //                   removed 와 user_id 로 결합해 원래 여행 id(from_trip_id)를 붙인다(INSERT … RETURNING 은 넣은 칸만 돌려준다).
 //                   detached_from_trip_id 는 나가기·내보내기면 T, 여행 지우기(sourceDeleted)면 처음부터 NULL 이다.
 //                   여행 지우기에서 T 를 넣으면 그 FK 검사(문 끝 AFTER INSERT 트리거)가 같은 문의 T 삭제 SET NULL 보다
@@ -50,14 +56,15 @@ function boneMoveSet(srcAlias: "ms" | "src"): SQL {
 //                   NULL 이면 FK 검사가 없어 순서에 기대지 않는다. T 가 같은 문에서 지워지므로 어차피 마지막 값도 NULL 이다.
 //  2 companions     T 의 주인(was_owner, R 마다 정확히 하나 — listTrips 가 이 행으로 결합한다)과 P 를 뺀 멤버.
 //                   문 시작 스냅숏을 보므로 같은 문에서 지운 멤버도 보인다(여행 지우기에서 A·C 가 서로를 적는다).
-//  3 new_places     T 의 장소 모두 복사(좌표·coords_fetched_at·created_at·지역 칸 포함). 장소 id 는 google_place_id 로 맞춘다(여행마다 고유).
+//  3 new_places     T 의 장소 모두 복사(좌표·coords_fetched_at·created_at·지역 칸, 카카오 id·이름 #287 포함). 장소 id 는
+//                   google_place_id 또는 kakao_place_id 로 맞춘다(placeMatchSql, 둘 다 여행마다 고유하고 한 장소는 하나만 갖는다).
 //  4 new_bases      기준점 복사, 장소는 R 의 사본.
 //  5 new_budget     예산 설정 복사.
 //  6 new_items      척추(모두 일정)만 복사(copied_from_id = 원래 id, 장소는 R 의 사본, position·done 도). 잔뼈(#104)는
 //                   복사하지 않는다: 남의 잔뼈는 P 가 더해져 있었어도 R 에 넣지 않고, P 의 잔뼈는 moved_mine 이 옮긴다.
 //  7 kept_on_mine   P 의 나만 일정(잔뼈)에 붙은 남의 금액(모임 행, 나가지 않는 사람의 내 돈)을 T 의 일정 밖 지출로 바꾼다
 //                   (deleteScheduleItem 의 moved 와 같은 제목·날짜 규칙). 반목표의 유일한 예외(§2). T 의 행만 쓴다(b.trip_id = T).
-//    moved_mine     P 의 잔뼈를 R 로 옮긴다(원래 id 그대로). 잔뼈 장소 칸(place·place_google_id·좌표)은 행과 함께 가고
+//    moved_mine     P 의 잔뼈를 R 로 옮긴다(원래 id 그대로). 잔뼈 장소 칸(place·place_google_id·place_kakao_id·좌표)은 행과 함께 가고
 //                   place_id·position 은 NULL(잔뼈 규칙, #104 §5.5·§5.7). 배포 사이 옛 코드가 장소를 이어 둔 행이면
 //                   그 장소 값을 잔뼈 칸에 복사한다(boneMoveSet, 마이그레이션 0015 의 2단계와 같음). mine_src 가 옮길 행을 고른다.
 //    moved_people   옮기는 잔뼈의 "같이 갈 사람"(schedule_item_people) 행을 지운다(남은 사람이 더는 보지 못함, #104 §5.8).
@@ -118,8 +125,8 @@ export function detachMembersCtes(
       RETURNING trip_id, user_id
     ),
     new_records AS (
-      INSERT INTO trips (user_id, title, start_date, end_date, notes, detached_from_trip_id, detached_at)
-      SELECT r.user_id, t.title, t.start_date, t.end_date, t.notes, ${detachedFrom}, now()
+      INSERT INTO trips (user_id, title, start_date, end_date, notes, kind, detached_from_trip_id, detached_at)
+      SELECT r.user_id, t.title, t.start_date, t.end_date, t.notes, t.kind, ${detachedFrom}, now()
       FROM removed r
       JOIN trips t ON t.id = r.trip_id
       RETURNING id, user_id
@@ -143,13 +150,13 @@ export function detachMembersCtes(
       RETURNING trip_id
     ),
     new_places AS (
-      INSERT INTO places (trip_id, google_place_id, label, lat, lng, coords_fetched_at, category, memo, created_at,
-        country_place_id, region_place_id, city_place_id, region_source, region_checked_at)
-      SELECT rec.id, p.google_place_id, p.label, p.lat, p.lng, p.coords_fetched_at, p.category, p.memo, p.created_at,
-        p.country_place_id, p.region_place_id, p.city_place_id, p.region_source, p.region_checked_at
+      INSERT INTO places (trip_id, google_place_id, kakao_place_id, kakao_name, label, lat, lng, coords_fetched_at,
+        category, memo, created_at, country_place_id, region_place_id, city_place_id, region_source, region_checked_at)
+      SELECT rec.id, p.google_place_id, p.kakao_place_id, p.kakao_name, p.label, p.lat, p.lng, p.coords_fetched_at,
+        p.category, p.memo, p.created_at, p.country_place_id, p.region_place_id, p.city_place_id, p.region_source, p.region_checked_at
       FROM records rec
       JOIN places p ON p.trip_id = rec.from_trip_id
-      RETURNING id, trip_id, google_place_id
+      RETURNING id, trip_id, google_place_id, kakao_place_id
     ),
     new_bases AS (
       INSERT INTO trip_bases (trip_id, start_date, place_id)
@@ -157,7 +164,7 @@ export function detachMembersCtes(
       FROM records rec
       JOIN trip_bases b ON b.trip_id = rec.from_trip_id
       LEFT JOIN places op ON op.id = b.place_id
-      LEFT JOIN new_places np ON np.trip_id = rec.id AND np.google_place_id = op.google_place_id
+      LEFT JOIN new_places np ON np.trip_id = rec.id AND ${placeMatchSql}
       RETURNING trip_id
     ),
     new_budget AS (
@@ -173,7 +180,7 @@ export function detachMembersCtes(
       FROM records rec
       JOIN schedule_items s ON s.trip_id = rec.from_trip_id AND s.for_user_id IS NULL
       LEFT JOIN places op ON op.id = s.place_id
-      LEFT JOIN new_places np ON np.trip_id = rec.id AND np.google_place_id = op.google_place_id
+      LEFT JOIN new_places np ON np.trip_id = rec.id AND ${placeMatchSql}
       RETURNING id, trip_id, copied_from_id
     ),
     item_info AS (

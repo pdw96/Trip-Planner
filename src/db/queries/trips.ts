@@ -20,6 +20,7 @@ import {
 } from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { TripInput } from "@/lib/trip-input";
+import type { TripKind } from "@/lib/trip-kind";
 import { detachMembersCtes } from "./trip-records";
 
 // 이 사용자가 보고 고칠 수 있는 여행의 조건: 주인이거나 함께하는 사람(#15). 여행·일정·장소·기준점·예산의 모든 쿼리가 이것을 거친다.
@@ -69,6 +70,13 @@ export function tripWriterSql(userId: string, tripId: string): SQL {
   return sql`EXISTS (SELECT 1 FROM trips w WHERE w.id = ${tripId}::uuid AND w.detached_at IS NULL
     AND (w.user_id = ${userId}::text OR EXISTS (SELECT 1 FROM trip_members wm
       WHERE wm.trip_id = w.id AND wm.user_id = ${userId}::text AND wm.role = 'editor')))`;
+}
+
+// Google 장소를 새로 넣는 쓰기(createPlace, 일정의 새 Google 장소 CTE)가 국내 여행(#287, 카카오)을 거절하는 조건.
+// 종류 없는 기존 여행(null)과 해외 여행은 통과한다. 화면·Action 도 막지만 SQL 에서 한 번 더 막는다.
+// accessibleTrips 와 같은 제약: trips 를 별칭 없이 FROM 에 둔 쿼리에서만 쓴다.
+export function notDomesticTrip(): SQL {
+  return sql`${trips.kind} IS DISTINCT FROM 'domestic'`;
 }
 
 // 주인만 하는 일(여행 삭제, 초대 링크, 내보내기)의 조건.
@@ -150,10 +158,11 @@ export async function getTrip(
 export async function createTrip(
   userId: string,
   input: TripInput,
+  kind: TripKind | null,
 ): Promise<string> {
   const [row] = await db
     .insert(trips)
-    .values({ ...input, userId })
+    .values({ ...input, kind, userId })
     .returning({ id: trips.id });
   return row.id;
 }

@@ -16,14 +16,15 @@ import {
 } from "@/app/ui/styles";
 import type { PlaceFields, PlaceFormState } from "@/lib/place-input";
 import { createPlaceAction } from "../place-actions";
-import { GooglePlaceSearch } from "./google-place-search";
 import { NewPlaceRegion } from "./new-place-region";
 import { PlaceFieldInputs } from "./place-fields";
+import { type PlacePick, PlaceSearch } from "./place-search";
 
-// 장소 넣기(§5.2): Google 자동완성(google-place-search.tsx)으로 고르면
-// 브라우저가 이름·유형을 받아 이름 칸과 종류 칸을 미리 채운다(저장 전, 화면에만).
+// 장소 넣기(§5.2): 장소 검색칸(place-search.tsx — Google 자동완성, 국내 여행 #287 은 카카오 검색)으로 고르면
+// 이름·종류로 이름 칸과 종류 칸을 미리 채운다(저장 전, 화면에만).
 // [넣기]는 Google 장소 id·이름표·종류·메모와, 한국 장소면 미리 보인 지역(#247)을 보낸다. 좌표는 서버가 서버 키로 직접 받는다.
-// APIProvider 안에서만 쓴다.
+// 카카오 장소는 장소 id 와 그 장소가 나온 검색어·쪽을 보내고, 서버가 같은 검색을 다시 불러 좌표를 받는다(지역 칸 없음).
+// Google 여행에서는 APIProvider 안에서만 쓴다.
 
 // 저장하면 key 를 바꿔 검색칸까지 새로 만든다. 화면을 떠날 때도 바꿔 다음 방문에 쓰다 만 값이 남지 않게 한다
 // (trip-form.tsx 와 같은 방식, Next 는 지나온 화면을 숨겨 보관한다).
@@ -31,7 +32,7 @@ export function PlaceAddForm({ tripId }: { tripId: string }) {
   const [version, setVersion] = useState(0);
   useLayoutEffect(() => () => setVersion((v) => v + 1), []);
   return (
-    <PlaceSearch
+    <PlaceAdd
       key={version}
       tripId={tripId}
       onSaved={() => setVersion((v) => v + 1)}
@@ -39,9 +40,9 @@ export function PlaceAddForm({ tripId }: { tripId: string }) {
   );
 }
 
-type Picked = PlaceFields & { pick: number };
+type Picked = PlacePick & { pick: number };
 
-function PlaceSearch({
+function PlaceAdd({
   tripId,
   onSaved,
 }: {
@@ -62,11 +63,11 @@ function PlaceSearch({
 
   return (
     <div className="flex flex-col gap-3">
-      <GooglePlaceSearch
+      <PlaceSearch
         key={searchKey}
         onPick={(pick) => {
           setPickError(null);
-          setPicked({ ...pick, memo: "", pick: ++pickCount.current });
+          setPicked({ ...pick, pick: ++pickCount.current });
         }}
         onError={(message) => {
           setPicked(null);
@@ -99,14 +100,20 @@ function PlaceDraftForm({
   onSaved,
 }: {
   tripId: string;
-  picked: PlaceFields;
+  picked: PlacePick;
   onCancel: () => void;
   onSaved: () => void;
 }) {
+  const initial: PlaceFields = {
+    googlePlaceId: picked.source === "google" ? picked.googlePlaceId : "",
+    label: picked.label,
+    category: picked.category,
+    memo: "",
+  };
   const [state, formAction, pending] = useActionState<PlaceFormState, FormData>(
     createPlaceAction.bind(null, tripId),
     {
-      values: picked,
+      values: initial,
       errors: {},
       formError: null,
       savedAt: null,
@@ -136,17 +143,36 @@ function PlaceDraftForm({
           {formError}
         </p>
       )}
-      <input type="hidden" name="googlePlaceId" value={picked.googlePlaceId} />
+      {picked.source === "google" ? (
+        <input
+          type="hidden"
+          name="googlePlaceId"
+          value={picked.googlePlaceId}
+        />
+      ) : (
+        <>
+          <input
+            type="hidden"
+            name="kakaoPlaceId"
+            value={picked.kakaoPlaceId}
+          />
+          <input type="hidden" name="kakaoQuery" value={picked.query} />
+          <input type="hidden" name="kakaoPage" value={String(picked.page)} />
+        </>
+      )}
       <PlaceFieldInputs
         idPrefix={idPrefix}
         values={state.values}
         errors={state.errors}
       />
-      <NewPlaceRegion
-        tripId={tripId}
-        googlePlaceId={picked.googlePlaceId}
-        error={state.errors.region}
-      />
+      {/* 국내 여행(카카오)은 지역 칸이 없다(지역은 ③ 에서 정한다. Google 에 묻지 않는다). */}
+      {picked.source === "google" && (
+        <NewPlaceRegion
+          tripId={tripId}
+          googlePlaceId={picked.googlePlaceId}
+          error={state.errors.region}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "넣는 중…" : "넣기"}

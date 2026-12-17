@@ -1,7 +1,8 @@
 // 일정 입력 검증. 서버(Server Action)에서 쓰고, node --test 로 시험하므로 다른 모듈을 import 하지 않는다.
 // 날짜는 여행 기간 안이어야 한다. 단 고치기에서는 이 일정의 원래 날짜(기간 밖일 수 있음)를 그대로 둘 수 있다.
-// 제목은 장소(Google 장소·이 여행 장소·글자)가 있으면 비워 둘 수 있다(#35).
-// 장소는 셋 중 하나만 쓴다: Google 장소 → 이 여행 장소(placeId) → 글자 순.
+// 제목은 장소(카카오 장소·Google 장소·이 여행 장소·글자)가 있으면 비워 둘 수 있다(#35).
+// 장소는 넷 중 하나만 쓴다: 카카오 장소(국내 여행 #287) → Google 장소 → 이 여행 장소(placeId) → 글자 순.
+// 카카오와 Google 중 어느 것이 이 여행에 맞는지는 여행 종류를 아는 Server Action 이 본다.
 
 // place-input.ts 와 같은 값. 순수 모듈 규칙 때문에 import 하지 않고 다시 둔다(시험이 같은지 확인한다).
 export const SCHEDULE_PLACE_CATEGORIES = [
@@ -27,6 +28,13 @@ export type ScheduleFields = {
   googlePlaceId: string;
   googleLabel: string;
   googleCategory: string;
+  // 일정 양식에서 고른 카카오 장소(국내 여행 #287): 장소 id 와 그 장소가 나온 검색(검색어·쪽), 이름표·종류.
+  // 서버가 같은 검색을 다시 불러 id 를 확인하고 좌표·카카오 이름을 받는다. 빈 값 = 고르지 않음.
+  kakaoPlaceId: string;
+  kakaoQuery: string;
+  kakaoPage: string;
+  kakaoLabel: string;
+  kakaoCategory: string;
   // 예산 금액 칸(#14). 일정 검증(parseScheduleInput)은 보지 않고, 예산 설정이 있을 때 budget-input 이 검증한다.
   estimateAmount: string;
   estimateCurrency: string;
@@ -52,6 +60,14 @@ export type GooglePlacePick = {
   category: SchedulePlaceCategory;
 };
 
+export type KakaoSchedulePick = {
+  kakaoPlaceId: string;
+  query: string;
+  page: number;
+  label: string;
+  category: SchedulePlaceCategory;
+};
+
 export type ScheduleInput = {
   date: string;
   time: string | null;
@@ -61,6 +77,8 @@ export type ScheduleInput = {
   memo: string | null;
   // 있으면 placeId·place 는 null 이다.
   google: GooglePlacePick | null;
+  // 있으면 google·placeId·place 는 null 이다(#287).
+  kakao: KakaoSchedulePick | null;
   // true = 내 일정(잔뼈, 주인 = 쓰는 사람). false = 모두의 일정(척추).
   mine: boolean;
 };
@@ -91,6 +109,11 @@ export const EMPTY_SCHEDULE_FIELDS: ScheduleFields = {
   googlePlaceId: "",
   googleLabel: "",
   googleCategory: "",
+  kakaoPlaceId: "",
+  kakaoQuery: "",
+  kakaoPage: "",
+  kakaoLabel: "",
+  kakaoCategory: "",
   estimateAmount: "",
   estimateCurrency: "",
   actualAmount: "",
@@ -118,6 +141,10 @@ const MEMO_MAX = 2000;
 // place-input.ts 의 이름표 상한·Google 장소 id 형식과 같다.
 export const SCHEDULE_GOOGLE_LABEL_MAX = 100;
 export const SCHEDULE_GOOGLE_PLACE_ID_PATTERN = /^[A-Za-z0-9_-]{1,300}$/;
+// kakao-local.ts 의 카카오 장소 id 형식·검색어 상한·쪽 상한과 같다(순수 모듈 규칙 때문에 다시 둔다, 시험이 같은지 확인한다).
+export const SCHEDULE_KAKAO_PLACE_ID_PATTERN = /^\d{1,20}$/;
+export const SCHEDULE_KAKAO_QUERY_MAX = 100;
+export const SCHEDULE_KAKAO_PAGE_MAX = 45;
 const GOOGLE_PICK_INVALID = "장소를 찾지 못했어요. 다시 검색해 주세요.";
 // ids.ts 의 isUuid 와 같은 형식. 순수 모듈 규칙 때문에 import 하지 않고 여기 둔다.
 const UUID_PATTERN =
@@ -161,10 +188,12 @@ export function parseScheduleInput(
   const googlePlaceId = raw.googlePlaceId.trim();
   const googleLabel = raw.googleLabel.trim();
   const googleCategory = raw.googleCategory.trim();
-  // Google 장소를 골랐으면 placeId·글자는 쓰지 않는다.
-  const hasGoogle = googlePlaceId !== "";
-  const place = hasGoogle ? "" : raw.place.trim();
-  const placeId = hasGoogle ? "" : raw.placeId.trim();
+  const kakaoPlaceId = raw.kakaoPlaceId.trim();
+  // 카카오 장소를 골랐으면 Google 장소·placeId·글자는 쓰지 않는다(#287). Google 장소를 골랐으면 placeId·글자는 쓰지 않는다.
+  const hasKakao = kakaoPlaceId !== "";
+  const hasGoogle = !hasKakao && googlePlaceId !== "";
+  const place = hasKakao || hasGoogle ? "" : raw.place.trim();
+  const placeId = hasKakao || hasGoogle ? "" : raw.placeId.trim();
   const who = raw.who.trim();
 
   const errors: ScheduleFieldErrors = {};
@@ -173,7 +202,7 @@ export function parseScheduleInput(
   if (time !== "" && !TIME_PATTERN.test(time)) {
     errors.time = "시각을 올바르게 입력해 주세요.";
   }
-  const hasPlace = hasGoogle || placeId !== "" || place !== "";
+  const hasPlace = hasKakao || hasGoogle || placeId !== "" || place !== "";
   const titleError =
     title === ""
       ? hasPlace
@@ -185,6 +214,16 @@ export function parseScheduleInput(
     ? parseGooglePick(googlePlaceId, googleLabel, googleCategory)
     : null;
   if (hasGoogle && !google) errors.place = GOOGLE_PICK_INVALID;
+  const kakao = hasKakao
+    ? parseKakaoSchedulePick({
+        kakaoPlaceId,
+        query: raw.kakaoQuery,
+        page: raw.kakaoPage.trim(),
+        label: raw.kakaoLabel.trim(),
+        category: raw.kakaoCategory.trim(),
+      })
+    : null;
+  if (hasKakao && !kakao) errors.place = GOOGLE_PICK_INVALID;
   const placeError = tooLong(place, PLACE_MAX);
   if (placeError) errors.place = placeError;
   if (placeId !== "" && !UUID_PATTERN.test(placeId) && !errors.place) {
@@ -207,6 +246,7 @@ export function parseScheduleInput(
       placeId: placeId || null,
       memo: memo || null,
       google,
+      kakao,
       mine: who === "mine",
     },
   };
@@ -228,4 +268,32 @@ function parseGooglePick(
   if (label === "" || length(label) > SCHEDULE_GOOGLE_LABEL_MAX) return null;
   if (!isSchedulePlaceCategory(category)) return null;
   return { googlePlaceId, label, category };
+}
+
+// 다섯 중 하나라도 틀리면 null(장소 칸에 "다시 검색" 오류). 검색어 규칙은 kakao-local.ts 의 normalizeKakaoQuery·parseKakaoPick 과 같다.
+function parseKakaoSchedulePick(raw: {
+  kakaoPlaceId: string;
+  query: string;
+  page: string;
+  label: string;
+  category: string;
+}): KakaoSchedulePick | null {
+  if (!SCHEDULE_KAKAO_PLACE_ID_PATTERN.test(raw.kakaoPlaceId)) return null;
+  const query = raw.query.trim();
+  const queryLength = length(query);
+  if (queryLength < 1 || queryLength > SCHEDULE_KAKAO_QUERY_MAX) return null;
+  if (!/^\d{1,2}$/.test(raw.page)) return null;
+  const page = Number(raw.page);
+  if (page < 1 || page > SCHEDULE_KAKAO_PAGE_MAX) return null;
+  if (raw.label === "" || length(raw.label) > SCHEDULE_GOOGLE_LABEL_MAX) {
+    return null;
+  }
+  if (!isSchedulePlaceCategory(raw.category)) return null;
+  return {
+    kakaoPlaceId: raw.kakaoPlaceId,
+    query,
+    page,
+    label: raw.label,
+    category: raw.category,
+  };
 }

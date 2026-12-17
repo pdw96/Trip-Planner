@@ -59,3 +59,21 @@ export function placeTravelLines<L extends LineLeg>(
   }
   return { before, after };
 }
+
+// 이동 줄 한 줄에 보일 조각과 순서(#287). 있는 조각만 이 순서로 " · " 로 잇는다(첫 조각 앞에는 구분점 없음).
+// caption: 출발지 문구, text: 이동 수단·시간 글자, directions: 길찾기(Google·카카오맵) 링크, naver: 네이버 지도 도착지 링크.
+export type TravelLinePart = "caption" | "text" | "directions" | "naver";
+
+export function travelLineParts(line: {
+  caption: string | null;
+  text: string;
+  directionsUrl: string | null;
+  naverLabel: string | null;
+}): TravelLinePart[] {
+  const parts: TravelLinePart[] = [];
+  if (line.caption) parts.push("caption");
+  if (line.text !== "") parts.push("text");
+  if (line.directionsUrl !== null) parts.push("directions");
+  if (line.naverLabel) parts.push("naver");
+  return parts;
+}

@@ -5,6 +5,7 @@ import {
   findPrivacyVersion,
   isPastVersion,
   isUpcomingVersionIn,
+  kakaoMapsActiveIn,
   kstDate,
   memberAccessLogActive,
   memberAccessLogActiveIn,
@@ -303,6 +304,23 @@ test("appInquiryActiveIn: 표지 판의 시행일(한국 날짜)부터, 뒤 판�
   ];
   assert.equal(
     appInquiryActiveIn(later, new Date("2027-01-10T00:00:00Z")),
+    false,
+  );
+});
+
+test("kakaoMapsActiveIn: 표지 판의 시행일(한국 날짜)부터, 표지 없는 판은 꺼짐", () => {
+  const list = [{ effective: "2026-12-12", until: null, kakaoMaps: true }];
+  assert.equal(
+    kakaoMapsActiveIn(list, new Date("2026-12-11T14:59:59Z")),
+    false,
+  );
+  assert.equal(kakaoMapsActiveIn(list, new Date("2026-12-11T15:00:00Z")), true);
+  const later = [
+    { effective: "2027-01-10", until: null },
+    { effective: "2026-12-12", until: "2027-01-10", kakaoMaps: true },
+  ];
+  assert.equal(
+    kakaoMapsActiveIn(later, new Date("2027-01-10T00:00:00Z")),
     false,
   );
 });

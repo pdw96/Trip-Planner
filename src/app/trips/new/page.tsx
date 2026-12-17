@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { calendarRange, yearsInRange } from "@/lib/calendar";
 import { getHolidays } from "@/lib/holidays-api";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
 import { getCurrentUser } from "@/lib/session";
 import { todayInSeoul } from "@/lib/trip-dates";
 import { EMPTY_TRIP_FIELDS } from "@/lib/trip-input";
@@ -35,6 +36,7 @@ async function NewTripForm() {
       initialValues={EMPTY_TRIP_FIELDS}
       submitLabel="만들기"
       cancelHref="/"
+      kindChoice={kakaoMapsEnabled()}
     />
   );
 }

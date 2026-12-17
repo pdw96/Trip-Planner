@@ -21,6 +21,7 @@ import {
   itemSides,
   type Side,
 } from "@/lib/budget-wallets";
+import { kakaoPlaceUrl, kakaoSearchUrl } from "@/lib/kakao-local";
 import {
   type NaverRule,
   naverPlaceUrl,
@@ -33,6 +34,7 @@ import {
   EMPTY_SCHEDULE_FIELDS,
   type ScheduleFormState,
 } from "@/lib/schedule-input";
+import { placeSearchAvailable } from "@/lib/trip-kind";
 import { setScheduleItemActualAction } from "../budget-actions";
 import { SAVE_FAILED } from "../messages";
 import {
@@ -51,6 +53,7 @@ import {
   type BudgetCurrencies,
   currencyLabel,
 } from "./money-fields";
+import { usePlaceProvider } from "./place-provider";
 import {
   type DateOption,
   type PersonOption,
@@ -73,6 +76,8 @@ export type RowItem = {
   placeId: string | null;
   // 잔뼈 장소의 Google Place ID(#104 §5.7, 잔뼈 칸에 적힌 값). 척추는 늘 null(장소는 placeId 로 잇는다).
   placeGoogleId: string | null;
+  // 잔뼈 장소의 카카오 장소 id(#287). placeGoogleId 와 함께 있지 않다. 척추는 늘 null.
+  placeKakaoId: string | null;
   memo: string | null;
   done: boolean;
   // 척추면 null, 잔뼈면 주인·더해진 사람(#104 §5.10).
@@ -132,7 +137,8 @@ export const RAIL = "absolute left-1/2 w-1.5 -translate-x-1/2 bg-(--line)";
 // "mine-actual:<일정 id>"(완료를 누를 수 없는 줄에서 여는 내 돈 실제 칸, #104 §5.6),
 // "money:<일정 id>"(내 돈 양식: 기록의 모두 일정 사본 #103, 남이 더해 준 잔뼈 #104).
 // places: 이 여행의 장소(숙소 먼저). 양식의 장소 고르기와 이어진 장소의 링크에 쓴다.
-// searchEnabled: 장소 칸에서 Google 검색을 보일지(브라우저 키가 있을 때, #35).
+// searchEnabled: 장소 칸에서 검색을 보일지. Google 은 브라우저 키가 있을 때(#35), 카카오(국내 여행 #287)는 카카오 기능이
+// 켜졌을 때(placeSearchAvailable). 떼어 낸 기록(#103)은 어느 쪽이든 끈다. 끄면 장소 고르기와 직접 적기만.
 // budget: 예산 설정의 두 통화(#14). 없으면 null(금액 칸 대신 안내).
 type OpenState = {
   openKey: string | null;
@@ -164,6 +170,7 @@ function useOpen(): OpenState {
 // (그대로 두면 다음 방문에 쓰다 만 입력칸이나 지난 오류 문구가 남는다.)
 // 브라우저 키가 있으면 일정 칸도 APIProvider 로 감싼다. 지도 칸과 같은 설정이어야 한다
 // (Maps 스크립트는 페이지에 한 번만 불러오고, 다른 설정으로 다시 부르면 무시된다).
+// 국내 여행(공급자 카카오, #287)은 감싸지 않는다: Google 스크립트를 불러오지 않는다. 장소 검색칸은 카카오 검색칸이다(place-search.tsx).
 export function ScheduleEditorProvider({
   places,
   browserKey,
@@ -187,13 +194,19 @@ export function ScheduleEditorProvider({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [moved, setMoved] = useState<OpenState["moved"]>(null);
   useLayoutEffect(() => () => setOpenKey(null), []);
+  const { provider, kakaoSearch } = usePlaceProvider();
+  const kakao = provider === "kakao";
   const body = (
     <OpenContext
       value={{
         openKey,
         setOpenKey,
         places,
-        searchEnabled: browserKey !== null && !record,
+        searchEnabled:
+          placeSearchAvailable(provider, {
+            kakaoSearch,
+            googleKey: browserKey !== null,
+          }) && !record,
         budget,
         companions,
         naverMap,
@@ -205,7 +218,7 @@ export function ScheduleEditorProvider({
       {children}
     </OpenContext>
   );
-  if (!browserKey) return body;
+  if (kakao || !browserKey) return body;
   return (
     <APIProvider apiKey={browserKey} language="ko">
       {body}
@@ -349,6 +362,7 @@ export function ScheduleItemRow({
     setMoved,
   } = useOpen();
   const { selected, inView } = useSelectedDay();
+  const kakao = usePlaceProvider().provider === "kakao";
   const bone = item.bone;
   // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
   const guest = bone !== null && !bone.mine;
@@ -620,23 +634,37 @@ export function ScheduleItemRow({
 
   // 이어진 장소가 목록에 있으면 그 장소의 Google 지도 링크(장소 id 포함), 잔뼈의 Google 장소면 그 id 로,
   // 아니면 글자로 검색. 한국 장소는 네이버 지도 검색(#36, 이름표만).
-  const linkedPlace =
+  // 카카오 장소(#287, 이어진 장소의 카카오 id 또는 잔뼈의 카카오 id)는 카카오맵 장소 링크.
+  const listedPlace =
     item.placeId !== null
       ? places.find((place) => place.id === item.placeId)
+      : undefined;
+  const kakaoPlaceId =
+    item.placeId !== null
+      ? (listedPlace?.kakaoPlaceId ?? null)
+      : item.placeKakaoId;
+  const linkedPlace =
+    item.placeId !== null
+      ? listedPlace
       : item.placeGoogleId !== null && item.place
         ? { label: item.place, googlePlaceId: item.placeGoogleId }
         : undefined;
   // 이어진 장소는 그 장소의 나라로, 잔뼈 장소·글자만 적은 장소는 나라를 몰라 여행의 주 나라로(#134).
+  // 국내 여행(카카오)은 Google·네이버 링크를 붙이지 않는다. 카카오 장소를 고르지 않은 글자 장소는 카카오맵 검색(#287).
   const useNaver = opensNaver(naverMap, item.placeId);
-  const placeHref = linkedPlace
-    ? useNaver
-      ? naverPlaceUrl(naverMap, item.placeId, linkedPlace.label)
-      : placeUrl(linkedPlace)
-    : item.place
+  const placeHref = kakaoPlaceId
+    ? kakaoPlaceUrl(kakaoPlaceId)
+    : linkedPlace && !kakao
       ? useNaver
-        ? naverSearchUrl(item.place)
-        : mapsSearchUrl(item.place)
-      : null;
+        ? naverPlaceUrl(naverMap, item.placeId, linkedPlace.label)
+        : placeUrl(linkedPlace)
+      : item.place
+        ? kakao
+          ? kakaoSearchUrl(item.place)
+          : useNaver
+            ? naverSearchUrl(item.place)
+            : mapsSearchUrl(item.place)
+        : null;
   // 제목이 없으면 장소 이름이 제목 자리에 온다(#35).
   const name = item.title ?? item.place ?? "";
 

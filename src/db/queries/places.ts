@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/ids";
 import type { PlaceCategory, PlaceInput } from "@/lib/place-input";
 import type { SeenRegion } from "@/lib/region-confirm";
 import type { FetchedRegion, RegionIds } from "@/lib/region-ids";
-import { accessibleTrips, editableTrips } from "./trips";
+import { accessibleTrips, editableTrips, notDomesticTrip } from "./trips";
 
 // 장소 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(schedule-items.ts 와 같은 방식).
 // 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
@@ -45,6 +45,7 @@ export function regionColumns(region: FetchedRegion) {
 }
 
 const DUPLICATE_CONSTRAINT = "places_trip_google_place_idx";
+const KAKAO_DUPLICATE_CONSTRAINT = "places_trip_kakao_place_idx";
 
 // 한 여행에 넣을 수 있는 장소 수. 장소마다 Google 호출(넣기·30일 갱신·하루 동선의 Place Details)이 생기므로 상한을 둔다.
 export const MAX_PLACES_PER_TRIP = 100;
@@ -92,14 +93,17 @@ function validIds(...ids: string[]): boolean {
   return ids.every(isUuid);
 }
 
-// Postgres 유니크 위반(23505) 중 "같은 여행에 같은 Google 장소" 제약만 중복으로 본다.
+// Postgres 유니크 위반(23505) 중 "같은 여행에 같은 Google(또는 카카오) 장소" 제약만 중복으로 본다.
 // pg 오류가 그대로 오거나 Drizzle 이 감싸 cause 에 담아 온다.
-function isDuplicatePlaceError(err: unknown): boolean {
+function isDuplicatePlaceError(
+  err: unknown,
+  constraintName: string = DUPLICATE_CONSTRAINT,
+): boolean {
   const candidates = [err, (err as { cause?: unknown } | null)?.cause];
   return candidates.some((e) => {
     if (typeof e !== "object" || e === null) return false;
     const { code, constraint } = e as { code?: unknown; constraint?: unknown };
-    return code === "23505" && constraint === DUPLICATE_CONSTRAINT;
+    return code === "23505" && constraint === constraintName;
   });
 }
 
@@ -149,9 +153,75 @@ export async function findPlaceIdByGoogleId(
   return row?.id ?? null;
 }
 
+// 새 장소 행(insert … select 의 열). drizzle 은 insert … select 의 열을 테이블 정의 순서대로 모두 받으므로
+// 순서는 schema.ts 의 places 와 같게 둔다. places 에 칸을 더하면 여기 한 곳에 더한다(createPlace·createKakaoPlace 가 함께 쓴다).
+type RegionValues = {
+  countryPlaceId: string | null;
+  regionPlaceId: string | null;
+  cityPlaceId: string | null;
+  regionSource: string | null;
+  regionCheckedAt: Date | null;
+};
+
+const NO_REGION: RegionValues = {
+  countryPlaceId: null,
+  regionPlaceId: null,
+  cityPlaceId: null,
+  regionSource: null,
+  regionCheckedAt: null,
+};
+
+function insertedPlaceRow(v: {
+  googlePlaceId: string | null;
+  kakaoPlaceId: string | null;
+  kakaoName: string | null;
+  label: string;
+  category: PlaceCategory;
+  memo: string | null;
+  coords: Coords;
+  region: RegionValues;
+}) {
+  return {
+    id: sql<string>`gen_random_uuid()`.as("id"),
+    tripId: trips.id,
+    googlePlaceId: sql<string | null>`${v.googlePlaceId}::text`.as(
+      "google_place_id",
+    ),
+    kakaoPlaceId: sql<string | null>`${v.kakaoPlaceId}::text`.as(
+      "kakao_place_id",
+    ),
+    kakaoName: sql<string | null>`${v.kakaoName}::text`.as("kakao_name"),
+    label: sql<string>`${v.label}::text`.as("label"),
+    lat: sql<number>`${v.coords.lat}::double precision`.as("lat"),
+    lng: sql<number>`${v.coords.lng}::double precision`.as("lng"),
+    coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
+    category: sql<string>`${v.category}::text`.as("category"),
+    memo: sql<string | null>`${v.memo}::text`.as("memo"),
+    countryPlaceId: sql<string | null>`${v.region.countryPlaceId}::text`.as(
+      "country_place_id",
+    ),
+    regionPlaceId: sql<string | null>`${v.region.regionPlaceId}::text`.as(
+      "region_place_id",
+    ),
+    cityPlaceId: sql<string | null>`${v.region.cityPlaceId}::text`.as(
+      "city_place_id",
+    ),
+    regionSource: sql<string | null>`${v.region.regionSource}::text`.as(
+      "region_source",
+    ),
+    regionCheckedAt:
+      sql<Date | null>`${v.region.regionCheckedAt?.toISOString() ?? null}::timestamptz`.as(
+        "region_checked_at",
+      ),
+    createdAt: sql<Date>`now()`.as("created_at"),
+    updatedAt: sql<Date>`now()`.as("updated_at"),
+  };
+}
+
 // 모두의 것을 고칠 수 있는 여행(editableTrips)일 때만 넣는다. 권한 확인과 넣기를 한 문(insert … select)으로 해,
 // 확인 직후 보기만으로 바뀐 사람의 요청이 넣지 못하게 한다(#104). 좌표는 서버가 Google 에서 받은 값만 받는다.
 // 기록 여행(#103)과 보기만(#104)은 장소를 넣지 않는다(0행 → "not_found").
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip, 0행 → "not_found". Action 이 먼저 막고 SQL 이 한 번 더).
 export async function createPlace(
   userId: string,
   tripId: string,
@@ -162,51 +232,104 @@ export async function createPlace(
   { ok: true; id: string } | { ok: false; reason: "not_found" | "duplicate" }
 > {
   if (!validIds(tripId)) return { ok: false, reason: "not_found" };
-  const r = regionColumns(region);
   try {
     const [row] = await db
       .insert(places)
       .select(
         db
-          .select({
-            id: sql<string>`gen_random_uuid()`.as("id"),
-            tripId: trips.id,
-            googlePlaceId: sql<string>`${input.googlePlaceId}::text`.as(
-              "google_place_id",
-            ),
-            label: sql<string>`${input.label}::text`.as("label"),
-            lat: sql<number>`${coords.lat}::double precision`.as("lat"),
-            lng: sql<number>`${coords.lng}::double precision`.as("lng"),
-            coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
-            category: sql<string>`${input.category}::text`.as("category"),
-            memo: sql<string | null>`${input.memo}::text`.as("memo"),
-            countryPlaceId: sql<string | null>`${r.countryPlaceId}::text`.as(
-              "country_place_id",
-            ),
-            regionPlaceId: sql<string | null>`${r.regionPlaceId}::text`.as(
-              "region_place_id",
-            ),
-            cityPlaceId: sql<string | null>`${r.cityPlaceId}::text`.as(
-              "city_place_id",
-            ),
-            regionSource: sql<string | null>`${r.regionSource}::text`.as(
-              "region_source",
-            ),
-            regionCheckedAt:
-              sql<Date | null>`${r.regionCheckedAt?.toISOString() ?? null}::timestamptz`.as(
-                "region_checked_at",
-              ),
-            createdAt: sql<Date>`now()`.as("created_at"),
-            updatedAt: sql<Date>`now()`.as("updated_at"),
-          })
+          .select(
+            insertedPlaceRow({
+              googlePlaceId: input.googlePlaceId,
+              kakaoPlaceId: null,
+              kakaoName: null,
+              label: input.label,
+              category: input.category,
+              memo: input.memo,
+              coords,
+              region: regionColumns(region),
+            }),
+          )
           .from(trips)
-          .where(and(eq(trips.id, tripId), editableTrips(userId))),
+          .where(
+            and(eq(trips.id, tripId), editableTrips(userId), notDomesticTrip()),
+          ),
       )
       .returning({ id: places.id });
     if (!row) return { ok: false, reason: "not_found" };
     return { ok: true, id: row.id };
   } catch (err) {
     if (isDuplicatePlaceError(err)) return { ok: false, reason: "duplicate" };
+    throw err;
+  }
+}
+
+// 이 사용자가 접근할 수 있는 여행 tripId 에 같은 카카오 장소가 있으면 그 장소 id. 없거나 id 형식이 틀리면 null(#287).
+export async function findPlaceIdByKakaoId(
+  userId: string,
+  tripId: string,
+  kakaoPlaceId: string,
+): Promise<string | null> {
+  if (!validIds(tripId)) return null;
+  const [row] = await db
+    .select({ id: places.id })
+    .from(places)
+    .where(
+      and(
+        eq(places.kakaoPlaceId, kakaoPlaceId),
+        placeInAccessibleTrip(userId, tripId),
+      ),
+    )
+    .limit(1);
+  return row?.id ?? null;
+}
+
+// 국내 여행(#287)의 카카오 장소 넣기. createPlace 와 같이 권한 확인과 넣기를 한 문(insert … select)으로 하고,
+// 여행 종류가 국내(trips.kind = 'domestic')인 것도 같은 문에서 본다(해외·기존 여행에는 카카오 장소를 넣지 않는다).
+// 좌표·카카오 이름은 서버가 카카오 검색을 다시 불러 받은 값만 받는다. 지역 칸은 비운다(③ 에서 정한다).
+// 고칠 수 없는 여행(기록 #103·보기만 #104)·남의 여행·국내 아닌 여행은 0행 → "not-found".
+export async function createKakaoPlace(
+  userId: string,
+  tripId: string,
+  input: Omit<PlaceInput, "googlePlaceId">,
+  kakao: { kakaoPlaceId: string; kakaoName: string },
+  coords: Coords,
+): Promise<
+  { ok: true; id: string } | { ok: false; reason: "duplicate" | "not-found" }
+> {
+  if (!validIds(tripId)) return { ok: false, reason: "not-found" };
+  try {
+    const [row] = await db
+      .insert(places)
+      .select(
+        db
+          .select(
+            insertedPlaceRow({
+              googlePlaceId: null,
+              kakaoPlaceId: kakao.kakaoPlaceId,
+              kakaoName: kakao.kakaoName,
+              label: input.label,
+              category: input.category,
+              memo: input.memo,
+              coords,
+              region: NO_REGION,
+            }),
+          )
+          .from(trips)
+          .where(
+            and(
+              eq(trips.id, tripId),
+              eq(trips.kind, "domestic"),
+              editableTrips(userId),
+            ),
+          ),
+      )
+      .returning({ id: places.id });
+    if (!row) return { ok: false, reason: "not-found" };
+    return { ok: true, id: row.id };
+  } catch (err) {
+    if (isDuplicatePlaceError(err, KAKAO_DUPLICATE_CONSTRAINT)) {
+      return { ok: false, reason: "duplicate" };
+    }
     throw err;
   }
 }

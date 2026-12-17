@@ -18,14 +18,15 @@ import {
 } from "@/lib/google-maps-server";
 import {
   decideLeg,
-  directionsUrl,
   fallbackRule,
   type LegResult,
+  legDirectionsUrl,
   legText,
   type Notice,
 } from "@/lib/leg-display";
 import { ROUTES_MAX_AHEAD_DAYS, requestInstant } from "@/lib/route-time";
 import { isValidIsoDate } from "@/lib/trip-input";
+import { isTripKind, type PlaceProvider, placeProvider } from "@/lib/trip-kind";
 
 // 하루 동선의 구간 이동 정보를 묻는다. 부르는 곳은 Route Handler(./[id]/day-route/route.ts) 하나다.
 // Server Action 으로 두면 Next 가 클라이언트의 Server Action 을 하나씩 차례로 보내므로,
@@ -46,7 +47,9 @@ export type LegView = {
   text: string;
   straightMeters: number;
   distanceText: string;
-  directionsUrl: string;
+  // 길찾기 링크(#287). 카카오 여행(국내)은 카카오맵 링크(도착 장소에 좌표가 없으면 null),
+  // Google 여행(해외·기존)은 Google 지도 링크(구간 장소에 Google id 가 없으면 null).
+  directionsUrl: string | null;
 };
 
 export type DayRouteResult =
@@ -137,10 +140,12 @@ export async function loadDayRoute(
   let baseRows: Awaited<ReturnType<typeof listTripBases>>;
   let itemRows: Awaited<ReturnType<typeof listScheduleItems>>;
   let tripRange: TripRange;
+  let provider: PlaceProvider;
   try {
     const trip = await getTrip(userId, tripId);
     if (!trip || date < trip.startDate || date > trip.endDate) return null;
     tripRange = { startDate: trip.startDate, endDate: trip.endDate };
+    provider = placeProvider(isTripKind(trip.kind) ? trip.kind : null);
     [placeRows, baseRows, itemRows] = await Promise.all([
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
@@ -159,6 +164,7 @@ export async function loadDayRoute(
         id: p.id,
         label: p.label,
         googlePlaceId: p.googlePlaceId,
+        kakaoPlaceId: p.kakaoPlaceId,
         lat: p.lat,
         lng: p.lng,
       },
@@ -178,15 +184,21 @@ export async function loadDayRoute(
 
   // 구간에 나오는 장소마다 나라·시간대를 한 번씩, 병렬로 묻는다(이 요청 안에서만 쓴다).
   const askedLegs = route.legs.slice(0, MAX_LEGS_PER_DAY);
-  const regionPlaces = new Map<string, RoutePlace>();
+  // 카카오 장소(#287, Google id 없음)는 Google 에 묻지 않는다(나라·시간대 모름).
+  const kakao = provider === "kakao";
+  const regionPlaces = new Map<string, string>();
   for (const leg of askedLegs) {
-    regionPlaces.set(leg.from.id, leg.from);
-    regionPlaces.set(leg.to.id, leg.to);
+    for (const p of [leg.from, leg.to]) {
+      if (!kakao && p.googlePlaceId !== null)
+        regionPlaces.set(p.id, p.googlePlaceId);
+    }
   }
+  // 국내 여행(카카오)은 Google 을 부르지 않는다(③ 에서 카카오 대중교통으로 바꾼다).
   const regions = new Map<string, Region | null>(
     await Promise.all(
-      [...regionPlaces.values()].map(
-        async (p) => [p.id, await fetchPlaceRegion(p.googlePlaceId)] as const,
+      [...regionPlaces].map(
+        async ([id, googlePlaceId]) =>
+          [id, await fetchPlaceRegion(googlePlaceId)] as const,
       ),
     ),
   );
@@ -197,6 +209,14 @@ export async function loadDayRoute(
   const results = await Promise.all(
     route.legs.map((leg, i) => {
       if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
+      // 카카오 장소(#287)가 낀 구간은 Google Routes 를 부르지 않고 직선 거리만 보인다.
+      if (
+        kakao ||
+        leg.from.googlePlaceId === null ||
+        leg.to.googlePlaceId === null
+      ) {
+        return STRAIGHT_ONLY;
+      }
       const key = `${leg.from.id}>${leg.to.id}|${leg.timing.kind}|${leg.timing.time}`;
       let result = pending.get(key);
       if (!result) {
@@ -216,7 +236,7 @@ export async function loadDayRoute(
     text: legText(results[i]),
     straightMeters: leg.straightMeters,
     distanceText: formatDistance(leg.straightMeters),
-    directionsUrl: directionsUrl(leg.from, leg.to),
+    directionsUrl: legDirectionsUrl(provider, leg.from, leg.to),
   }));
 
   const seen = new Set<Notice>();

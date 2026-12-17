@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   not,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -24,7 +25,11 @@ import {
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 import { isUuid } from "@/lib/ids";
 import type { FetchedRegion } from "@/lib/region-ids";
-import type { GooglePlacePick, ScheduleInput } from "@/lib/schedule-input";
+import type {
+  GooglePlacePick,
+  KakaoSchedulePick,
+  ScheduleInput,
+} from "@/lib/schedule-input";
 import type { OrderItem } from "@/lib/schedule-order";
 import {
   editableItem,
@@ -32,7 +37,7 @@ import {
   spineWritableSql,
   visibleItem,
 } from "./item-access";
-import { accessibleTrips, editableTrips } from "./trips";
+import { accessibleTrips, editableTrips, notDomesticTrip } from "./trips";
 
 // 일정 쿼리. 일정 권한(볼 수 있나·고칠 수 있나)은 item-access.ts 두 규칙만 쓴다.
 // 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(공유 #15 가 그것만 바꾸도록).
@@ -114,7 +119,7 @@ export const listScheduleItems = cache(
   },
 );
 
-// 남의 나만 일정(내게 보이지 않는 잔뼈)과 같은 Google 장소인 "가 볼 곳" 장소 id 들. 일정 지정 나누기에만 쓴다(#210, 사용자 결정
+// 남의 나만 일정(내게 보이지 않는 잔뼈)과 같은 Google(카카오 #287) 장소인 "가 볼 곳" 장소 id 들. 일정 지정 나누기에만 쓴다(#210, 사용자 결정
 // 2026-12-11: 누가 넣었든 이 여행 일정에 쓴 장소는 일정 지정으로, 남의 나만 일정의 일차는 숨긴다).
 // visibleItem 을 걸지 않는 유일한 일정 읽기다 — 대신 이 여행의 장소 id 만 돌려주고 일정의 제목·날짜·시각·메모·주인·함께하는
 // 사람은 돌려주지 않는다. 여행 기간 밖 날짜는 세지 않는다.
@@ -134,7 +139,11 @@ export async function listPlaceIdsInHiddenBones(
       places,
       and(
         eq(places.tripId, scheduleItems.tripId),
-        eq(places.googlePlaceId, scheduleItems.placeGoogleId),
+        // 잔뼈 한 행은 Google 과 카카오 중 하나만 갖는다. NULL 끼리는 같지 않으므로 빈 쪽은 걸리지 않는다.
+        or(
+          eq(places.googlePlaceId, scheduleItems.placeGoogleId),
+          eq(places.kakaoPlaceId, scheduleItems.placeKakaoId),
+        ),
         lte(places.createdAt, scheduleItems.createdAt),
       ),
     )
@@ -340,6 +349,8 @@ function insertedRow(
     forUserId: sql<string | null>`null::text`.as("for_user_id"),
     // 직접 쓴 장소 좌표(#104)는 이 경로에서 채우지 않는다.
     placeGoogleId: sql<string | null>`null::text`.as("place_google_id"),
+    // drizzle 이 열 순서를 확인하므로 카카오 칸(#287)도 테이블 정의 자리에 둔다.
+    placeKakaoId: sql<string | null>`null::text`.as("place_kakao_id"),
     placeLat: sql<number | null>`null::double precision`.as("place_lat"),
     placeLng: sql<number | null>`null::double precision`.as("place_lng"),
     placeCoordsFetchedAt: sql<Date | null>`null::timestamptz`.as(
@@ -448,6 +459,7 @@ function chosenPlaceCtes(
 // (spineWritableSql 을 t 에 넣음) 아무것도 넣지 않고 null. 척추만 넣는다.
 // 좌표는 서버가 Google 에서 받은 값만 받는다.
 // 기록 여행(#103)과 보기만(#104)은 모두의 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip, Action 이 먼저 막고 SQL 이 한 번 더).
 export async function createScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -463,6 +475,7 @@ export async function createScheduleItemWithNewPlace(
       and(
         eq(trips.id, tripId),
         editableTrips(userId),
+        notDomesticTrip(),
         spineWritableSql(userId, tripId),
       ),
     )
@@ -480,6 +493,7 @@ export async function createScheduleItemWithNewPlace(
 // 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행의 척추이고 고칠 수 있음"(editableItemSql)을
 // 넣어, 안 맞으면 장소도 들어가지 않는다. 바뀐 행이 없으면 false. 일정의 for_user_id 는 바꾸지 않는다.
 // 기록 여행(#103)과 보기만(#104)은 모두의 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip).
 export async function updateScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -496,12 +510,115 @@ export async function updateScheduleItemWithNewPlace(
       and(
         eq(trips.id, tripId),
         editableTrips(userId),
+        notDomesticTrip(),
         sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id} and ${scheduleItems.forUserId} is null and ${editableItemSql("schedule_items", userId, tripId)})`,
       ),
     )
     .getSQL();
   const result = await db.execute<{ id: string }>(sql`
     WITH ${chosenPlaceCtes(tripRows, input.google, coords, region)}
+    UPDATE schedule_items SET
+      date = ${input.date}::date,
+      time = ${input.time}::time,
+      title = ${input.title}::text,
+      memo = ${input.memo}::text,
+      place = chosen.label,
+      place_id = chosen.id,
+      updated_at = now()
+    FROM chosen
+    WHERE schedule_items.id = ${itemId}::uuid AND schedule_items.trip_id = ${tripId}::uuid
+    RETURNING schedule_items.id`);
+  return result.rows.length > 0;
+}
+
+// --- 카카오 장소 경로 (국내 여행 #287) ---
+// Google 장소 경로와 같은 모양이다. 카카오 장소를 '가 볼 곳'에 넣고(같은 카카오 장소가 이미 있으면 그것) 그 장소로 일정을 잇는다.
+// 데이터를 바꾸는 CTE 한 문이고, t 에 여행 종류가 국내(trips.kind = 'domestic')인 것도 함께 건다
+// (해외·기존 여행에는 카카오 장소를 넣지 않는다, createKakaoPlace 와 같은 규칙).
+// 좌표·카카오 이름(kakao_name)은 서버가 카카오 검색을 다시 불러 받은 값만 받는다. 이름표·종류는 사용자가 고른 값. 지역 칸은 비운다.
+
+type KakaoScheduleInput = ScheduleInput & { kakao: KakaoSchedulePick };
+type KakaoFound = { kakaoPlaceId: string; kakaoName: string };
+
+function chosenKakaoPlaceCtes(
+  tripRows: SQL,
+  pick: KakaoSchedulePick,
+  kakao: KakaoFound,
+  coords: Coords,
+) {
+  return sql`t AS (${tripRows}),
+    new_place AS (
+      INSERT INTO places (trip_id, kakao_place_id, kakao_name, label, category, memo, lat, lng, coords_fetched_at)
+      SELECT t.id, ${kakao.kakaoPlaceId}::text, ${kakao.kakaoName}::text, ${pick.label}::text, ${pick.category}::text, NULL,
+        ${coords.lat}::double precision, ${coords.lng}::double precision, now()
+      FROM t
+      ON CONFLICT (trip_id, kakao_place_id) DO NOTHING
+      RETURNING id, label
+    ),
+    chosen AS (
+      SELECT id, label FROM new_place
+      UNION ALL
+      SELECT p.id, p.label FROM places p JOIN t ON p.trip_id = t.id
+      WHERE p.kakao_place_id = ${kakao.kakaoPlaceId}::text
+      LIMIT 1
+    )`;
+}
+
+// createScheduleItemWithNewPlace 의 카카오판. 접근할 수 없거나 고칠 수 없는 여행, 국내 여행이 아니면 아무것도 넣지 않고 null.
+export async function createScheduleItemWithNewKakaoPlace(
+  userId: string,
+  tripId: string,
+  input: KakaoScheduleInput,
+  kakao: KakaoFound,
+  coords: Coords,
+): Promise<string | null> {
+  if (!validIds(tripId)) return null;
+  const tripRows = db
+    .select({ id: trips.id })
+    .from(trips)
+    .where(
+      and(
+        eq(trips.id, tripId),
+        eq(trips.kind, "domestic"),
+        editableTrips(userId),
+        spineWritableSql(userId, tripId),
+      ),
+    )
+    .getSQL();
+  const result = await db.execute<{ id: string }>(sql`
+    WITH ${chosenKakaoPlaceCtes(tripRows, input.kakao, kakao, coords)}
+    INSERT INTO schedule_items (trip_id, date, time, title, place, place_id, memo, for_user_id)
+    SELECT ${tripId}::uuid, ${input.date}::date, ${input.time}::time, ${input.title}::text,
+      chosen.label, chosen.id, ${input.memo}::text, NULL
+    FROM chosen
+    RETURNING id`);
+  return result.rows[0]?.id ?? null;
+}
+
+// updateScheduleItemWithNewPlace 의 카카오판. t 에 "이 일정이 이 여행의 척추이고 고칠 수 있음"과 국내 여행을 함께 건다.
+export async function updateScheduleItemWithNewKakaoPlace(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  input: KakaoScheduleInput,
+  kakao: KakaoFound,
+  coords: Coords,
+): Promise<boolean> {
+  if (!validIds(tripId, itemId)) return false;
+  const tripRows = db
+    .select({ id: trips.id })
+    .from(trips)
+    .where(
+      and(
+        eq(trips.id, tripId),
+        eq(trips.kind, "domestic"),
+        editableTrips(userId),
+        sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id} and ${scheduleItems.forUserId} is null and ${editableItemSql("schedule_items", userId, tripId)})`,
+      ),
+    )
+    .getSQL();
+  const result = await db.execute<{ id: string }>(sql`
+    WITH ${chosenKakaoPlaceCtes(tripRows, input.kakao, kakao, coords)}
     UPDATE schedule_items SET
       date = ${input.date}::date,
       time = ${input.time}::time,
@@ -626,21 +743,32 @@ export async function deleteScheduleItem(
 // 주인은 늘 쓰는 사람 본인이다(입력으로 받지 않음). 모두의 장소(places)를 잇지 않고(place_id 늘 NULL) 장소 값을
 // 잔뼈 칸(place·place_google_id·좌표)에 적는다. 순서(position)는 저장하지 않는다(늘 NULL, §5.5).
 
-// 잔뼈에 적을 Google 장소. 좌표는 서버가 Google 에서 받은 값만.
+// 잔뼈에 적을 Google 또는 카카오 장소(#287, 둘 중 하나만). 좌표는 서버가 Google(카카오 다시 검색)에서 받은 값만.
 export type BonePlace = {
-  googlePlaceId: string;
+  googlePlaceId: string | null;
+  kakaoPlaceId: string | null;
   label: string;
   lat: number | null;
   lng: number | null;
   fetchedAt: Date;
 };
 
+// 잔뼈에 적을 장소 id 가 여행 종류와 맞는지(#287). 국내 여행에는 카카오 id 만, 해외·기존 여행에는 Google id 만.
+// Action 이 placeSourceFit 으로 먼저 막고 SQL 이 한 번 더 막는다. 적는 id 가 없으면(글자만·장소 지우기) 조건 없음.
+// notDomesticTrip 과 같은 제약: trips 를 별칭 없이 FROM 에 둔 문(또는 하위 쿼리)에서만 쓴다.
+function boneProviderFits(place: BonePlace): SQL | undefined {
+  return and(
+    place.googlePlaceId !== null ? notDomesticTrip() : undefined,
+    place.kakaoPlaceId !== null ? eq(trips.kind, "domestic") : undefined,
+  );
+}
+
 // 잔뼈에 더할 수 있는 사람 수 상한(여행 사람 상한 21명 - 주인).
 export const MAX_SCHEDULE_ITEM_PEOPLE = 20;
 
 // 잔뼈 넣기 = 여행 접근(§5.2. 기록 여행(#103)도 됨: 기록의 주인 = 나 = 잔뼈 주인). 한 문(insert … select).
 // copyFromPlaceId 면 같은 문에서 이 여행의 그 장소 값을 잔뼈 칸에 복사한다(없거나 다른 여행 장소면 0행 → null).
-// 아니면 place(Google 장소) 또는 적은 글자(input.place)를 적는다. input.placeId·input.google 은 보지 않는다(액션이 풀어 줌).
+// 아니면 place(Google·카카오 장소) 또는 적은 글자(input.place)를 적는다. input.placeId·input.google·input.kakao 는 보지 않는다(액션이 풀어 줌).
 export async function createBoneItem(
   userId: string,
   tripId: string,
@@ -656,24 +784,29 @@ export async function createBoneItem(
       : sql`${trips}`;
   const placeValues =
     copyFromPlaceId !== null
-      ? sql`lp.label, lp.google_place_id, lp.lat, lp.lng, lp.coords_fetched_at`
+      ? sql`lp.label, lp.google_place_id, lp.kakao_place_id, lp.lat, lp.lng, lp.coords_fetched_at`
       : place !== null
-        ? sql`${place.label}::text, ${place.googlePlaceId}::text, ${place.lat}::double precision,
+        ? sql`${place.label}::text, ${place.googlePlaceId}::text, ${place.kakaoPlaceId}::text, ${place.lat}::double precision,
             ${place.lng}::double precision, ${place.fetchedAt.toISOString()}::timestamptz`
-        : sql`${input.place}::text, NULL::text, NULL::double precision, NULL::double precision, NULL::timestamptz`;
+        : sql`${input.place}::text, NULL::text, NULL::text, NULL::double precision, NULL::double precision, NULL::timestamptz`;
+  // 고른 장소 id 를 적을 때만 여행 종류를 함께 본다(복사는 이 여행의 장소라 이미 맞다).
+  const fits =
+    copyFromPlaceId === null && place !== null
+      ? boneProviderFits(place)
+      : undefined;
   const result = await db.execute<{ id: string }>(sql`
     INSERT INTO schedule_items (trip_id, date, time, title, memo, place_id, position, for_user_id,
-      place, place_google_id, place_lat, place_lng, place_coords_fetched_at)
+      place, place_google_id, place_kakao_id, place_lat, place_lng, place_coords_fetched_at)
     SELECT ${trips.id}, ${input.date}::date, ${input.time}::time, ${input.title}::text, ${input.memo}::text,
       NULL::uuid, NULL::integer, ${userId}::text, ${placeValues}
     FROM ${source}
-    WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}
+    WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}${fits ? sql` AND ${fits}` : sql``}
     RETURNING id`);
   return result.rows[0]?.id ?? null;
 }
 
 // 잔뼈 고치기 = 주인만(editableItem 의 잔뼈 갈래). 대상이 잔뼈인지(for_user_id IS NOT NULL)는 구조 조건으로 함께 건다.
-// place: BonePlace = 그 Google 장소로, null = Google 장소를 지우고 적은 글자(input.place, 비면 장소 없음)로,
+// place: BonePlace = 그 Google(카카오) 장소로, null = 장소를 지우고 적은 글자(input.place, 비면 장소 없음)로,
 // "keep" = 장소 칸(place 와 잔뼈 장소 칸 넷)을 그대로. copyFromPlaceId 면 이 여행 장소 값을 같은 문에서 복사한다.
 // place_id·position·for_user_id 는 쓰지 않는다. 바뀐 행이 없으면 false.
 export async function updateBoneItem(
@@ -707,6 +840,7 @@ export async function updateBoneItem(
         ...base,
         place: places.label,
         placeGoogleId: places.googlePlaceId,
+        placeKakaoId: places.kakaoPlaceId,
         placeLat: places.lat,
         placeLng: places.lng,
         placeCoordsFetchedAt: places.coordsFetchedAt,
@@ -725,21 +859,37 @@ export async function updateBoneItem(
         ? {
             place: input.place,
             placeGoogleId: null,
+            placeKakaoId: null,
             placeLat: null,
             placeLng: null,
             placeCoordsFetchedAt: null,
           }
         : {
             place: place.label,
+            // 둘 중 하나만 값이 있다(한 출처만, #287).
             placeGoogleId: place.googlePlaceId,
+            placeKakaoId: place.kakaoPlaceId,
             placeLat: place.lat,
             placeLng: place.lng,
             placeCoordsFetchedAt: place.fetchedAt,
           };
+  // 고른 장소 id 를 적을 때만 여행 종류를 함께 본다(UPDATE 에 trips 가 없어 하위 쿼리로).
+  const fits =
+    place !== "keep" && place !== null ? boneProviderFits(place) : undefined;
   const rows = await db
     .update(scheduleItems)
     .set({ ...base, ...placeColumns })
-    .where(target)
+    .where(
+      fits
+        ? and(
+            target,
+            inArray(
+              scheduleItems.tripId,
+              db.select({ id: trips.id }).from(trips).where(fits),
+            ),
+          )
+        : target,
+    )
     .returning({ id: scheduleItems.id });
   return rows.length > 0;
 }

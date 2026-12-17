@@ -9,6 +9,7 @@ import {
   tripRegions,
 } from "@/lib/region-lookup";
 import type { TripRegionSummary, TripStop } from "@/lib/regions";
+import { showsNaverLinks, type TripKind } from "@/lib/trip-kind";
 
 // 여행 한 줄(#134)을 만드는 서버 쪽 묶음. 표는 브라우저로 보내지 않고 글자만 보낸다.
 
@@ -62,7 +63,10 @@ export async function loadNaverRule(
     cityPlaceId: string | null;
     regionSource: string | null;
   }[],
+  kind: TripKind | null,
 ): Promise<NaverRule> {
+  // 네이버 링크는 종류 없는 기존 여행에만(#287). 국내(카카오)·해외는 빈 규칙: 어느 장소도 네이버로 열지 않는다.
+  if (!showsNaverLinks(kind)) return naverRule([], null);
   const { mainCountryCode } = await loadTripRegions(userId, tripId);
   return naverRule(
     places.map((p) => {

@@ -8,6 +8,7 @@ import { searchNaverLocal } from "@/lib/naver-local-server";
 import { placeNaverHint } from "@/lib/region-lookup";
 import { logServerError } from "@/lib/server-error";
 import { getCurrentUser } from "@/lib/session";
+import { isTripKind } from "@/lib/trip-kind";
 import { loadNaverRule } from "../../trip-regions";
 
 // 네이버 길찾기의 도착지 후보(#109). GET /trips/<id>/naver-places?placeId=<uuid>
@@ -49,7 +50,12 @@ export async function GET(
     const place = rows.find((p) => p.id === placeId);
     if (!place) return json(FAILED, 404);
     // 화면과 같은 규칙: 길찾기가 켜져 있고(처리방침 표지 판·키) 네이버로 여는 한국 장소만 네이버에 보낸다.
-    const rule = await loadNaverRule(user.id, trip.id, rows);
+    const rule = await loadNaverRule(
+      user.id,
+      trip.id,
+      rows,
+      isTripKind(trip.kind) ? trip.kind : null,
+    );
     if (rule.directionsTripId === null || !opensNaver(rule, place.id)) {
       return json(FAILED, 404);
     }

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { kakaoRouteUrl, kakaoSearchUrl } from "./kakao-local.ts";
 import {
   decideLeg,
   directionsUrl,
   fallbackRule,
+  legDirectionsUrl,
   legText,
   NOTICES,
   naverOrigin,
@@ -226,6 +228,14 @@ test("URL", () => {
   assert.equal(p.searchParams.get("query_place_id"), "ChIJ_a-1");
 });
 
+test("URL: Google id 없는 장소(카카오, #287)는 Google 지도 링크가 없다", () => {
+  const g = { label: "서울역", googlePlaceId: "ChIJ_a-1" };
+  const k = { label: "국밥집", googlePlaceId: null };
+  assert.equal(directionsUrl(g, k), null);
+  assert.equal(directionsUrl(k, g), null);
+  assert.equal(placeUrl(k), null);
+});
+
 test("naverRule: 장소 나라로 고르고, 나라 모르는 장소는 주 나라를 따른다", () => {
   const places = [
     { id: "a", countryCode: "KR" },
@@ -338,4 +348,47 @@ test("naverOrigin: 앞 장소도 네이버로 열리고 이름표가 있을 때�
   assert.equal(naverOrigin(rule, "a", null), null);
   assert.equal(naverOrigin(rule, "a", ""), null);
   assert.equal(naverOrigin(rule, null, "숙소"), null);
+});
+
+test("legDirectionsUrl: 카카오는 kakaoRouteUrl 과 같은 링크(#287)", () => {
+  const a = { label: "서울역", googlePlaceId: null, lat: 37.55, lng: 126.97 };
+  const b = { label: "국밥 집", googlePlaceId: null, lat: 37.57, lng: 126.98 };
+  assert.equal(
+    legDirectionsUrl("kakao", a, b),
+    kakaoRouteUrl(
+      { label: "서울역", lat: 37.55, lng: 126.97 },
+      { label: "국밥 집", lat: 37.57, lng: 126.98 },
+    ),
+  );
+  assert.equal(
+    legDirectionsUrl("kakao", null, b),
+    kakaoRouteUrl(null, { label: "국밥 집", lat: 37.57, lng: 126.98 }),
+  );
+});
+
+test("legDirectionsUrl: 카카오 도착 좌표가 없으면 null, 출발 좌표만 없으면 도착만", () => {
+  const a = { label: "서울역", googlePlaceId: null, lat: 37.55, lng: 126.97 };
+  const noCoord = { label: "국밥", googlePlaceId: null, lat: null, lng: null };
+  const b = { label: "국밥 집", googlePlaceId: null, lat: 37.57, lng: 126.98 };
+  assert.equal(legDirectionsUrl("kakao", a, noCoord), null);
+  assert.equal(legDirectionsUrl("kakao", null, noCoord), null);
+  assert.equal(
+    legDirectionsUrl("kakao", noCoord, b),
+    legDirectionsUrl("kakao", null, b),
+  );
+});
+
+test("legDirectionsUrl: Google 은 지금의 directionsUrl 과 같다", () => {
+  const a = { label: "서울역", googlePlaceId: "ChIJ_a", lat: 1, lng: 2 };
+  const b = { label: "경복궁", googlePlaceId: "ChIJ_b", lat: 3, lng: 4 };
+  assert.equal(legDirectionsUrl("google", a, b), directionsUrl(a, b));
+  const k = { label: "국밥", googlePlaceId: null, lat: 3, lng: 4 };
+  assert.equal(legDirectionsUrl("google", a, k), null);
+});
+
+test("kakaoSearchUrl: 검색어를 인코딩한다", () => {
+  assert.equal(
+    kakaoSearchUrl("카페 A/B"),
+    `https://map.kakao.com/link/search/${encodeURIComponent("카페 A/B")}`,
+  );
 });

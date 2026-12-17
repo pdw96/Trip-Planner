@@ -17,7 +17,7 @@ import {
 } from "@/app/ui/styles";
 import { formatDistance, sortByDistance } from "@/lib/geo";
 import {
-  directionsUrl,
+  legDirectionsUrl,
   legText,
   type NaverRule,
   naverOrigin,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/leg-display";
 import { lodgingStartDays } from "@/lib/lodging-days";
 import { splitByScheduled } from "@/lib/place-groups";
+import { type PlaceProvider, placeSearchAvailable } from "@/lib/trip-kind";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -38,6 +39,7 @@ import {
   type PanelPlace,
 } from "./map-types";
 import { PlaceAddForm } from "./place-add-form";
+import { usePlaceProvider } from "./place-provider";
 import { PlaceRow } from "./place-row";
 import { useSelectedDay } from "./selected-day";
 import { type MapLine, type MapPin, TripMapCanvas } from "./trip-map-canvas";
@@ -55,7 +57,7 @@ type Props = {
   days: PanelDay[];
   overviewBaseIds: string[];
   defaultOverviewBaseId: string | null;
-  // 없으면 지도·장소 검색 대신 "지도를 쓸 수 없어요"(§3.3).
+  // 없으면 지도·장소 검색 대신 "지도를 쓸 수 없어요"(§3.3). 카카오면 늘 null.
   maps: Maps | null;
   // 장소마다 네이버 지도로 열지(#36, #134).
   naverMap: NaverRule;
@@ -70,8 +72,18 @@ const ERROR_VISIBLE_MS = 4000;
 type BaseChoice = { value: string | null; saving: boolean };
 
 export function TripMapPanel(props: Props) {
-  const body = <PanelBody {...props} />;
-  if (!props.maps) return body;
+  // 장소 공급자(#287)는 여행 화면 위쪽의 PlaceProviderScope(page.tsx)에서 읽는다.
+  const { provider, kakaoSearch } = usePlaceProvider();
+  // 장소 넣기는 검색으로만 고르므로 검색을 쓸 수 없으면(카카오 꺼짐, Google 브라우저 키 없음) 넣기 칸을 그리지 않는다.
+  const searchable = placeSearchAvailable(provider, {
+    kakaoSearch,
+    googleKey: props.maps !== null,
+  });
+  const body = (
+    <PanelBody {...props} provider={provider} searchable={searchable} />
+  );
+  // 국내 여행(카카오)은 Google 지도 스크립트를 불러오지 않는다(map-section 도 maps 를 null 로 넘긴다).
+  if (provider === "kakao" || !props.maps) return body;
   return (
     <APIProvider apiKey={props.maps.browserKey} language="ko">
       {body}
@@ -85,10 +97,12 @@ function PanelBody({
   days,
   overviewBaseIds,
   defaultOverviewBaseId,
+  provider,
+  searchable,
   maps,
   naverMap,
   readOnly,
-}: Props) {
+}: Props & { provider: PlaceProvider; searchable: boolean }) {
   const { selected, reselectCount } = useSelectedDay();
   const [overviewBaseId, setOverviewBaseId] = useState(defaultOverviewBaseId);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -307,7 +321,10 @@ function PanelBody({
         <h2 id="map-heading" className={sectionTitleClass}>
           지도
         </h2>
-        {maps ? (
+        {provider === "kakao" ? (
+          // 카카오 지도는 ② 에서 이 자리에 그린다.
+          <p className="text-sm text-sub">지도는 준비 중이에요</p>
+        ) : maps ? (
           <div
             ref={mapRef}
             className="flex scroll-mt-24 scroll-mb-24 flex-col gap-2"
@@ -368,7 +385,13 @@ function PanelBody({
             {(day.stops.length > 0 || day.legs.length > 0) && (
               <DayLegs
                 dayNumber={day.dayNumber}
-                rows={legRows(day, dayPlacesById, routeResult, naverMap)}
+                rows={legRows(
+                  day,
+                  dayPlacesById,
+                  routeResult,
+                  naverMap,
+                  provider,
+                )}
                 notices={routeResult?.ok ? routeResult.notices : []}
                 naverMap={naverMap}
               />
@@ -398,7 +421,7 @@ function PanelBody({
         <h2 id="places-heading" className={sectionTitleClass}>
           가 볼 곳
         </h2>
-        {maps && !readOnly && <PlaceAddForm tripId={tripId} />}
+        {searchable && !readOnly && <PlaceAddForm tripId={tripId} />}
         {listed.length === 0 ? (
           <div className={emptyStateClass}>
             <p className="text-sm text-sub">아직 넣은 장소가 없어요</p>
@@ -599,6 +622,7 @@ function legRows(
   placesById: Map<string, PanelPlace>,
   result: DayRouteResult | null,
   naverMap: NaverRule,
+  provider: PlaceProvider,
 ): LegRow[] {
   if (day.legs.length === 0) return [];
   const points = [
@@ -632,7 +656,7 @@ function legRows(
       toLabel: to.label,
       text,
       distanceText: leg.distanceText,
-      directionsUrl: directionsUrl(from, to),
+      directionsUrl: legDirectionsUrl(provider, from, to),
       naver: opensNaver(naverMap, to.id)
         ? {
             placeId: to.id,

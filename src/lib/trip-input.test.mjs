@@ -3,9 +3,12 @@ import { test } from "node:test";
 import {
   EMPTY_TRIP_FIELDS,
   isValidIsoDate,
+  KIND_VALUES,
   lastAllowedEnd,
   parseTripInput,
+  parseTripKind,
 } from "./trip-input.ts";
+import { TRIP_KINDS } from "./trip-kind.ts";
 
 const valid = {
   title: "겨울 휴가",
@@ -147,4 +150,31 @@ test("parseTripInput rejects 366 days", () => {
   });
   assert.equal(r.ok, false);
   assert.equal(r.errors.endDate, "여행 기간은 최대 365일이에요.");
+});
+
+const KIND_ERROR = "국내 여행인지 해외 여행인지 골라 주세요.";
+
+test("parseTripKind requires a valid kind when required", () => {
+  assert.deepEqual(parseTripKind("", true), { ok: false, error: KIND_ERROR });
+  assert.deepEqual(parseTripKind("both", true), {
+    ok: false,
+    error: KIND_ERROR,
+  });
+  assert.deepEqual(parseTripKind("domestic", true), {
+    ok: true,
+    kind: "domestic",
+  });
+  assert.deepEqual(parseTripKind("overseas", true), {
+    ok: true,
+    kind: "overseas",
+  });
+});
+
+test("parseTripKind ignores the value when not required", () => {
+  assert.deepEqual(parseTripKind("domestic", false), { ok: true, kind: null });
+  assert.deepEqual(parseTripKind("", false), { ok: true, kind: null });
+});
+
+test("KIND_VALUES 는 trip-kind.ts 의 TRIP_KINDS 와 같다(순수 모듈이라 다시 적은 목록)", () => {
+  assert.deepEqual([...KIND_VALUES], [...TRIP_KINDS]);
 });

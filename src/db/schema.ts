@@ -121,6 +121,9 @@ export const trips = pgTable(
       { onDelete: "set null" },
     ),
     detachedAt: timestamp("detached_at", { withTimezone: true }),
+    // 여행 종류(#287). 'domestic'(국내 → 카카오 장소) | 'overseas'(해외 → Google). null = 이 칸 전에 만든 여행(지금 동작).
+    // 만들 때만 정하고 고치지 않는다(src/lib/trip-kind.ts 가 장소 공급자를 정한다).
+    kind: text("kind"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -140,6 +143,10 @@ export const trips = pgTable(
       .on(t.userId, t.detachedFromTripId)
       .where(sql`${t.detachedFromTripId} IS NOT NULL`),
     check("trips_dates_check", sql`${t.endDate} >= ${t.startDate}`),
+    check(
+      "trips_kind_check",
+      sql`${t.kind} IS NULL OR ${t.kind} IN ('domestic', 'overseas')`,
+    ),
   ],
 );
 
@@ -198,6 +205,7 @@ export type TripRecordCompanion = typeof tripRecordCompanions.$inferSelect;
 
 // --- 장소 ---
 // Google 값은 google_place_id(무기한)와 lat·lng(30일, coords_fetched_at 기준)만 저장한다. label 은 사용자가 확인한 이름표다.
+// 국내 여행(#287)의 장소는 카카오 값(kakao_place_id·kakao_name·좌표)을 둔다. 한 행은 Google 과 카카오 중 하나만 갖는다.
 
 export const places = pgTable(
   "places",
@@ -206,7 +214,13 @@ export const places = pgTable(
     tripId: uuid("trip_id")
       .notNull()
       .references(() => trips.id, { onDelete: "cascade" }),
-    googlePlaceId: text("google_place_id").notNull(),
+    // 카카오 장소면 null(#287).
+    googlePlaceId: text("google_place_id"),
+    // 카카오 장소 id(#287). 카카오에서 저장하는 값은 id·이름·좌표·coords_fetched_at 뿐이다(주소·전화번호·place_url 은 저장하지 않는다).
+    // 카카오 운영정책은 받은 데이터를 캐시하면 "최신 데이터로 유지" 하라고 하므로 좌표와 이름을 새로 받는다.
+    kakaoPlaceId: text("kakao_place_id"),
+    // 카카오가 준 장소 이름. label 은 사용자가 고칠 수 있어 좌표를 새로 받을 때 검색어로 쓸 수 없어 따로 둔다(설계 '장소').
+    kakaoName: text("kakao_name"),
     label: text("label").notNull(),
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
@@ -234,6 +248,7 @@ export const places = pgTable(
   },
   (t) => [
     uniqueIndex("places_trip_google_place_idx").on(t.tripId, t.googlePlaceId),
+    uniqueIndex("places_trip_kakao_place_idx").on(t.tripId, t.kakaoPlaceId),
     index("places_trip_id_idx").on(t.tripId),
     check(
       "places_category_check",
@@ -242,6 +257,16 @@ export const places = pgTable(
     check(
       "places_region_source_check",
       sql`${t.regionSource} in ('google', 'user')`,
+    ),
+    // 장소는 Google 과 카카오 중 정확히 하나에서 온다(#287).
+    check(
+      "places_one_source_check",
+      sql`(${t.googlePlaceId} IS NULL) <> (${t.kakaoPlaceId} IS NULL)`,
+    ),
+    // 카카오 이름은 카카오 장소에만, 그리고 늘 함께 있다.
+    check(
+      "places_kakao_name_check",
+      sql`(${t.kakaoPlaceId} IS NULL) = (${t.kakaoName} IS NULL)`,
     ),
   ],
 );
@@ -281,6 +306,8 @@ export const scheduleItems = pgTable(
     // 잔뼈의 장소(§5.7). 잔뼈는 모두의 places 를 잇지 않고(place_id 없음) 값을 여기에 둔다. 이름표는 place 칸.
     // Google 값 저장 규칙은 places 와 같다(Place ID 무기한, 좌표 30일 = place_coords_fetched_at 기준).
     placeGoogleId: text("place_google_id"),
+    // 잔뼈의 카카오 장소 id(#287). place_google_id 와 함께 있지 않는다.
+    placeKakaoId: text("place_kakao_id"),
     placeLat: doublePrecision("place_lat"),
     placeLng: doublePrecision("place_lng"),
     placeCoordsFetchedAt: timestamp("place_coords_fetched_at", {
@@ -307,7 +334,12 @@ export const scheduleItems = pgTable(
     // 척추는 잔뼈 장소 칸을 쓰지 않는다.
     check(
       "schedule_items_spine_no_bone_place_check",
-      sql`${t.forUserId} IS NOT NULL OR (${t.placeGoogleId} IS NULL AND ${t.placeLat} IS NULL AND ${t.placeLng} IS NULL AND ${t.placeCoordsFetchedAt} IS NULL)`,
+      sql`${t.forUserId} IS NOT NULL OR (${t.placeGoogleId} IS NULL AND ${t.placeKakaoId} IS NULL AND ${t.placeLat} IS NULL AND ${t.placeLng} IS NULL AND ${t.placeCoordsFetchedAt} IS NULL)`,
+    ),
+    // 잔뼈 장소는 Google 과 카카오 중 하나만(#287).
+    check(
+      "schedule_items_bone_one_source_check",
+      sql`${t.placeGoogleId} IS NULL OR ${t.placeKakaoId} IS NULL`,
     ),
     // 좌표는 위도·경도가 함께 있고, 있으면 받은 시각도 있다. Google 에 물었는데 좌표가 없으면 받은 시각만 있다(places 와 같은 뜻).
     check(

@@ -15,7 +15,9 @@ export type TripInput = {
   notes: string | null;
 };
 
-export type TripFieldErrors = Partial<Record<keyof TripFields, string>>;
+export type TripFieldErrors = Partial<Record<keyof TripFields, string>> & {
+  kind?: string;
+};
 
 export type TripInputResult =
   | { ok: true; value: TripInput }
@@ -23,6 +25,8 @@ export type TripInputResult =
 
 export type TripFormState = {
   values: TripFields;
+  // 오류로 양식이 다시 그려져도 고른 종류가 남게 돌려준다(없으면 고르지 않은 것).
+  kind?: string;
   errors: TripFieldErrors;
   formError: string | null;
 };
@@ -104,4 +108,21 @@ export function parseTripInput(raw: TripFields): TripInputResult {
       notes: notes || null,
     },
   };
+}
+
+// 여행 종류. 순수 모듈 규칙상 src/lib/trip-kind.ts 의 TRIP_KINDS 값을 여기에 다시 적는다(같은지는 trip-input.test.mjs 가 본다).
+export const KIND_VALUES = ["domestic", "overseas"] as const;
+const KIND_REQUIRED = "국내 여행인지 해외 여행인지 골라 주세요.";
+
+// required 는 카카오 기능이 켜졌는지(종류 칸이 보이는지). 꺼졌으면 보낸 값을 무시하고 null 이다.
+export function parseTripKind(
+  raw: string,
+  required: boolean,
+):
+  | { ok: true; kind: (typeof KIND_VALUES)[number] | null }
+  | { ok: false; error: string } {
+  if (!required) return { ok: true, kind: null };
+  const kind = KIND_VALUES.find((value) => value === raw);
+  if (!kind) return { ok: false, error: KIND_REQUIRED };
+  return { ok: true, kind };
 }
