@@ -5,6 +5,7 @@ import { calendarRange, yearsInRange } from "@/lib/calendar";
 import { getHolidays } from "@/lib/holidays-api";
 import { getCurrentUser } from "@/lib/session";
 import { todayInSeoul } from "@/lib/trip-dates";
+import { isTripKind, TRIP_KIND_LABELS } from "@/lib/trip-kind";
 import { updateTripAction } from "../../actions";
 import { TripForm } from "../../trip-form";
 
@@ -51,6 +52,10 @@ async function EditTripForm({
       }}
       submitLabel="저장"
       cancelHref={`/trips/${trip.id}`}
+      kindChoice={false}
+      kindLabel={
+        isTripKind(trip.kind) ? TRIP_KIND_LABELS[trip.kind] : undefined
+      }
     />
   );
 }

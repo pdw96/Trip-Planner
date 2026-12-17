@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { createTrip, deleteTrip, updateTrip } from "@/db/queries/trips";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
 import { getCurrentUser } from "@/lib/session";
 import {
   parseTripInput,
+  parseTripKind,
   type TripFields,
   type TripFormState,
 } from "@/lib/trip-input";
@@ -33,14 +35,27 @@ export async function createTripAction(
   if (!user) redirect("/");
 
   const values = readTripFields(formData);
+  const rawKind = formData.get("kind");
+  const kindValue = typeof rawKind === "string" ? rawKind : "";
   const parsed = parseTripInput(values);
-  if (!parsed.ok) return { values, errors: parsed.errors, formError: null };
+  const kind = parseTripKind(kindValue, kakaoMapsEnabled());
+  if (!parsed.ok || !kind.ok) {
+    return {
+      values,
+      kind: kindValue,
+      errors: {
+        ...(parsed.ok ? {} : parsed.errors),
+        ...(kind.ok ? {} : { kind: kind.error }),
+      },
+      formError: null,
+    };
+  }
 
   let id: string;
   try {
-    id = await createTrip(user.id, parsed.value);
+    id = await createTrip(user.id, parsed.value, kind.kind);
   } catch {
-    return { values, errors: {}, formError: SAVE_FAILED };
+    return { values, kind: kindValue, errors: {}, formError: SAVE_FAILED };
   }
 
   revalidatePath("/", "layout");

@@ -5,6 +5,7 @@ import {
   isValidIsoDate,
   lastAllowedEnd,
   parseTripInput,
+  parseTripKind,
 } from "./trip-input.ts";
 
 const valid = {
@@ -147,4 +148,27 @@ test("parseTripInput rejects 366 days", () => {
   });
   assert.equal(r.ok, false);
   assert.equal(r.errors.endDate, "여행 기간은 최대 365일이에요.");
+});
+
+const KIND_ERROR = "국내 여행인지 해외 여행인지 골라 주세요.";
+
+test("parseTripKind requires a valid kind when required", () => {
+  assert.deepEqual(parseTripKind("", true), { ok: false, error: KIND_ERROR });
+  assert.deepEqual(parseTripKind("both", true), {
+    ok: false,
+    error: KIND_ERROR,
+  });
+  assert.deepEqual(parseTripKind("domestic", true), {
+    ok: true,
+    kind: "domestic",
+  });
+  assert.deepEqual(parseTripKind("overseas", true), {
+    ok: true,
+    kind: "overseas",
+  });
+});
+
+test("parseTripKind ignores the value when not required", () => {
+  assert.deepEqual(parseTripKind("domestic", false), { ok: true, kind: null });
+  assert.deepEqual(parseTripKind("", false), { ok: true, kind: null });
 });

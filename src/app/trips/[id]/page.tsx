@@ -7,6 +7,7 @@ import { getTrip } from "@/db/queries/trips";
 import { tripDays } from "@/lib/schedule";
 import { getCurrentUser } from "@/lib/session";
 import { formatLongRange, stayLength, todayInSeoul } from "@/lib/trip-dates";
+import { isTripKind, TRIP_KIND_LABELS } from "@/lib/trip-kind";
 import { companionsLine, recordNotice } from "@/lib/trip-records";
 import { DeleteTripButton } from "../delete-trip-button";
 import { BackLink } from "./back-link";
@@ -71,6 +72,9 @@ async function TripDetail({
         </div>
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-bold break-words">{trip.title}</h1>
+          {isTripKind(trip.kind) && (
+            <p className="text-xs text-sub">{TRIP_KIND_LABELS[trip.kind]}</p>
+          )}
           <p className="text-sub break-words">
             <Suspense fallback={null}>
               <RegionLine userId={user.id} tripId={trip.id} />

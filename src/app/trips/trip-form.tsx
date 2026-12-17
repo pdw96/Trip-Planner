@@ -21,6 +21,10 @@ type TripFormProps = {
   today: string;
   range: CalendarRange;
   holidays: Promise<string[]>;
+  // 참이면 국내/해외 라디오를 그린다(새 여행 + 카카오 기능이 켜졌을 때만).
+  kindChoice: boolean;
+  // 고치기 화면이 글자로만 보이는 종류(바꿀 수 없다). 없으면 그리지 않는다.
+  kindLabel?: string;
 };
 
 // 만들기·고치기가 같이 쓰는 양식. 검증은 서버에서 하고, 오류와 입력값을 action 상태로 돌려받는다.
@@ -40,6 +44,8 @@ function TripFormFields({
   today,
   range,
   holidays,
+  kindChoice,
+  kindLabel,
 }: TripFormProps) {
   const [state, formAction, pending] = useActionState(action, {
     values: initialValues,
@@ -81,6 +87,12 @@ function TripFormFields({
         holidays={holidays}
         error={errors.startDate ?? errors.endDate}
       />
+      {kindChoice && <KindChoice value={state.kind} error={errors.kind} />}
+      {!kindChoice && kindLabel && (
+        <p className="text-[13px] text-sub">
+          {kindLabel} · 만든 뒤에는 바꿀 수 없어요.
+        </p>
+      )}
       <Field label="메모 (선택)" name="notes" error={errors.notes}>
         {(props) => (
           <textarea
@@ -152,5 +164,53 @@ function Field({
         </p>
       )}
     </div>
+  );
+}
+
+function KindChoice({
+  value,
+  error,
+}: {
+  value: string | undefined;
+  error: string | undefined;
+}) {
+  const errorId = "trip-kind-error";
+  return (
+    <fieldset
+      className="flex flex-col gap-1.5"
+      aria-invalid={Boolean(error)}
+      aria-describedby={`trip-kind-hint${error ? ` ${errorId}` : ""}`}
+    >
+      <legend className="mb-1.5 text-[13px] font-semibold">여행 종류</legend>
+      <div className="flex gap-4">
+        {(
+          [
+            ["domestic", "국내"],
+            ["overseas", "해외"],
+          ] as const
+        ).map(([kind, label]) => (
+          <label key={kind} className="flex items-center gap-1.5 text-sm">
+            <input
+              type="radio"
+              name="kind"
+              value={kind}
+              defaultChecked={value === kind}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <p id="trip-kind-hint" className="text-[13px] text-sub">
+        국내 여행은 카카오맵, 해외 여행은 Google 지도로 장소를 찾고 길을
+        안내해요.
+        <br />
+        만든 뒤에는 바꿀 수 없어요.
+      </p>
+      {error && (
+        <p id={errorId} role="alert" className={errorTextClass}>
+          {error}
+        </p>
+      )}
+    </fieldset>
   );
 }

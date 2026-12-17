@@ -20,6 +20,7 @@ import {
 } from "@/db/schema";
 import { isUuid } from "@/lib/ids";
 import type { TripInput } from "@/lib/trip-input";
+import type { TripKind } from "@/lib/trip-kind";
 import { detachMembersCtes } from "./trip-records";
 
 // 이 사용자가 보고 고칠 수 있는 여행의 조건: 주인이거나 함께하는 사람(#15). 여행·일정·장소·기준점·예산의 모든 쿼리가 이것을 거친다.
@@ -150,10 +151,11 @@ export async function getTrip(
 export async function createTrip(
   userId: string,
   input: TripInput,
+  kind: TripKind | null,
 ): Promise<string> {
   const [row] = await db
     .insert(trips)
-    .values({ ...input, userId })
+    .values({ ...input, kind, userId })
     .returning({ id: trips.id });
   return row.id;
 }
