@@ -56,8 +56,11 @@ async function fetchPage(
   page: number,
 ): Promise<{ results: Result[]; isEnd: boolean } | null> {
   try {
-    const params = new URLSearchParams({ q: query, page: String(page) });
-    const res = await fetch(`/trips/${tripId}/kakao-places?${params}`, {
+    // 검색어는 주소가 아니라 본문으로 보낸다(요청 로그에 남지 않게).
+    const res = await fetch(`/trips/${tripId}/kakao-places`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ q: query, page }),
       cache: "no-store",
     });
     const body = (await res.json()) as KakaoPlacesResponse;
