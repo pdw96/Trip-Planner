@@ -710,3 +710,8 @@ test("boneRoutePlaceId: 같은 번호라도 Google 과 카카오 열쇠는 다�
   );
   assert.equal(boneRoutePlaceId("b1", "gA"), "item:b1:gA");
 });
+
+test("boneRoutePlaceId: Google·카카오 장소가 둘 다 없으면 열쇠 없음(null)", () => {
+  assert.equal(boneRoutePlaceId("b1", null), null);
+  assert.equal(boneRoutePlaceId("b1", null, null), null);
+});

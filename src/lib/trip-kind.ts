@@ -15,6 +15,19 @@ export function placeProvider(kind: TripKind | null): PlaceProvider {
   return kind === "domestic" ? "kakao" : "google";
 }
 
+// 보낸 장소의 공급자가 이 여행의 공급자와 맞는지(#287). 낡은 화면·꾸민 요청이 국내 여행에 Google 장소를,
+// 해외·기존 여행에 카카오 장소를 보내면 "mismatch". 카카오 장소가 함께 오면 카카오 장소로 판단한다.
+// 고른 장소가 없으면(직접 적은 장소·"가 볼 곳" 장소) "ok". 카카오 켜짐 확인은 부르는 Action 이 한다.
+export function placeSourceFit(
+  provider: PlaceProvider,
+  hasKakaoPick: boolean,
+  hasGooglePick: boolean,
+): "ok" | "mismatch" {
+  if (hasKakaoPick) return provider === "kakao" ? "ok" : "mismatch";
+  if (hasGooglePick && provider === "kakao") return "mismatch";
+  return "ok";
+}
+
 // 네이버 링크는 종류 없는 기존 여행에만 붙는다(국내는 카카오, 해외는 붙이지 않는다).
 export function showsNaverLinks(kind: TripKind | null): boolean {
   return kind === null;

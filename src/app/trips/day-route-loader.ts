@@ -26,7 +26,7 @@ import {
 } from "@/lib/leg-display";
 import { ROUTES_MAX_AHEAD_DAYS, requestInstant } from "@/lib/route-time";
 import { isValidIsoDate } from "@/lib/trip-input";
-import { isTripKind, placeProvider } from "@/lib/trip-kind";
+import { isTripKind, type PlaceProvider, placeProvider } from "@/lib/trip-kind";
 
 // 하루 동선의 구간 이동 정보를 묻는다. 부르는 곳은 Route Handler(./[id]/day-route/route.ts) 하나다.
 // Server Action 으로 두면 Next 가 클라이언트의 Server Action 을 하나씩 차례로 보내므로,
@@ -47,7 +47,8 @@ export type LegView = {
   text: string;
   straightMeters: number;
   distanceText: string;
-  // 카카오 장소(#287)가 낀 구간은 Google 지도 링크가 없다(null).
+  // 길찾기 링크(#287). 카카오 여행(국내)은 카카오맵 링크(도착 장소에 좌표가 없으면 null),
+  // Google 여행(해외·기존)은 Google 지도 링크(구간 장소에 Google id 가 없으면 null).
   directionsUrl: string | null;
 };
 
@@ -139,12 +140,12 @@ export async function loadDayRoute(
   let baseRows: Awaited<ReturnType<typeof listTripBases>>;
   let itemRows: Awaited<ReturnType<typeof listScheduleItems>>;
   let tripRange: TripRange;
-  let kakao: boolean;
+  let provider: PlaceProvider;
   try {
     const trip = await getTrip(userId, tripId);
     if (!trip || date < trip.startDate || date > trip.endDate) return null;
     tripRange = { startDate: trip.startDate, endDate: trip.endDate };
-    kakao = placeProvider(isTripKind(trip.kind) ? trip.kind : null) === "kakao";
+    provider = placeProvider(isTripKind(trip.kind) ? trip.kind : null);
     [placeRows, baseRows, itemRows] = await Promise.all([
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
@@ -184,6 +185,7 @@ export async function loadDayRoute(
   // 구간에 나오는 장소마다 나라·시간대를 한 번씩, 병렬로 묻는다(이 요청 안에서만 쓴다).
   const askedLegs = route.legs.slice(0, MAX_LEGS_PER_DAY);
   // 카카오 장소(#287, Google id 없음)는 Google 에 묻지 않는다(나라·시간대 모름).
+  const kakao = provider === "kakao";
   const regionPlaces = new Map<string, string>();
   for (const leg of askedLegs) {
     for (const p of [leg.from, leg.to]) {
@@ -234,11 +236,7 @@ export async function loadDayRoute(
     text: legText(results[i]),
     straightMeters: leg.straightMeters,
     distanceText: formatDistance(leg.straightMeters),
-    directionsUrl: legDirectionsUrl(
-      kakao ? "kakao" : "google",
-      leg.from,
-      leg.to,
-    ),
+    directionsUrl: legDirectionsUrl(provider, leg.from, leg.to),
   }));
 
   const seen = new Set<Notice>();

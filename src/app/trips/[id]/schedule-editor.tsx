@@ -629,14 +629,17 @@ export function ScheduleItemRow({
   // 이어진 장소가 목록에 있으면 그 장소의 Google 지도 링크(장소 id 포함), 잔뼈의 Google 장소면 그 id 로,
   // 아니면 글자로 검색. 한국 장소는 네이버 지도 검색(#36, 이름표만).
   // 카카오 장소(#287, 이어진 장소의 카카오 id 또는 잔뼈의 카카오 id)는 카카오맵 장소 링크.
+  const listedPlace =
+    item.placeId !== null
+      ? places.find((place) => place.id === item.placeId)
+      : undefined;
   const kakaoPlaceId =
     item.placeId !== null
-      ? (places.find((place) => place.id === item.placeId)?.kakaoPlaceId ??
-        null)
+      ? (listedPlace?.kakaoPlaceId ?? null)
       : item.placeKakaoId;
   const linkedPlace =
     item.placeId !== null
-      ? places.find((place) => place.id === item.placeId)
+      ? listedPlace
       : item.placeGoogleId !== null && item.place
         ? { label: item.place, googlePlaceId: item.placeGoogleId }
         : undefined;

@@ -231,7 +231,6 @@ export async function MapSection({
             ? firstDayBase
             : null
         }
-        provider={kakao ? "kakao" : "google"}
         maps={maps}
         naverMap={naverMap}
         readOnly={!trip.canEdit}

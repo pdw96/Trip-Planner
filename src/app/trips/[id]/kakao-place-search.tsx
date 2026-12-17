@@ -42,6 +42,8 @@ type Search =
       results: Result[];
       page: number;
       isEnd: boolean;
+      // [더 보기] 가 실패했다. 이미 보인 결과는 그대로 두고 그 아래 실패 글자를 보인다.
+      moreFailed: boolean;
     }
   | { state: "failed" };
 
@@ -100,7 +102,20 @@ export function KakaoPlaceSearch({
     const got = await fetchPage(tripId, query, page);
     if (mine !== seq.current) return;
     if (!got) {
-      setSearch({ state: "failed" });
+      // 첫 검색이 실패하면 실패 글자만. [더 보기] 가 실패하면 앞 쪽까지의 결과를 두고 [더 보기] 로 다시 해 볼 수 있다
+      // ([더 보기] 는 앞 쪽이 끝이 아니었을 때만 보이므로 isEnd 는 false).
+      setSearch(
+        page === 1
+          ? { state: "failed" }
+          : {
+              state: "done",
+              query,
+              results: before,
+              page: page - 1,
+              isEnd: false,
+              moreFailed: true,
+            },
+      );
       return;
     }
     // 쪽이 바뀌는 사이 결과 순서가 바뀌면 같은 장소가 두 번 올 수 있어 앞에 나온 것만 둔다.
@@ -114,6 +129,7 @@ export function KakaoPlaceSearch({
       ],
       page,
       isEnd: got.isEnd,
+      moreFailed: false,
     });
   }
 
@@ -137,6 +153,16 @@ export function KakaoPlaceSearch({
 
   const shown =
     search.state === "done" || search.state === "loading" ? search : null;
+  const failed =
+    search.state === "failed" || (search.state === "done" && search.moreFailed);
+  // 화면 읽기 프로그램에는 이 한 줄만 읽힌다(결과 목록 전체를 읽지 않게, 실패를 두 번 읽지 않게).
+  const status = failed
+    ? PLACE_SEARCH_UNAVAILABLE
+    : search.state === "loading"
+      ? "찾는 중…"
+      : search.state === "done" && search.results.length === 0
+        ? "검색 결과가 없어요."
+        : "";
 
   return (
     <div className="flex flex-col gap-2">
@@ -165,59 +191,53 @@ export function KakaoPlaceSearch({
           검색
         </button>
       </div>
-      <div id={listId} aria-live="polite" className="flex flex-col gap-2">
-        {search.state === "failed" && (
-          <p role="alert" className={errorTextClass}>
-            {PLACE_SEARCH_UNAVAILABLE}
-          </p>
-        )}
-        {shown && (
-          <>
-            {shown.results.length > 0 ? (
-              <ul className="flex flex-col divide-y divide-rule">
-                {shown.results.map((result) => (
-                  <li key={result.kakaoPlaceId}>
-                    <button
-                      type="button"
-                      onClick={() => pick(result, shown.query)}
-                      className="flex w-full flex-col items-start gap-0.5 rounded-[8px] px-2 py-2 text-left hover:bg-surface"
-                    >
-                      <span className="font-medium break-words">
-                        {result.name}
-                      </span>
-                      <span className="text-sm break-words text-sub">
-                        {[categoryLabel(result.category), result.address]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              shown.state === "done" && (
-                <p className="text-sm text-sub">검색 결과가 없어요.</p>
-              )
-            )}
-            {shown.state === "loading" && (
-              <p className="text-sm text-sub">찾는 중…</p>
-            )}
-            {shown.state === "done" &&
-              !shown.isEnd &&
-              shown.page < KAKAO_PAGE_MAX && (
+      <div id={listId} className="flex flex-col gap-2">
+        {shown && shown.results.length > 0 && (
+          <ul className="flex flex-col divide-y divide-rule">
+            {shown.results.map((result) => (
+              <li key={result.kakaoPlaceId}>
                 <button
                   type="button"
-                  onClick={() =>
-                    void load(shown.query, shown.page + 1, shown.results)
-                  }
-                  className={`${secondaryButtonClass} self-start`}
+                  onClick={() => pick(result, shown.query)}
+                  className="flex w-full flex-col items-start gap-0.5 rounded-[8px] px-2 py-2 text-left hover:bg-surface"
                 >
-                  더 보기
+                  <span className="font-medium break-words">{result.name}</span>
+                  <span className="text-sm break-words text-sub">
+                    {[categoryLabel(result.category), result.address]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
                 </button>
-              )}
-            <p className="text-xs text-sub">검색 결과 제공: 카카오</p>
-          </>
+              </li>
+            ))}
+          </ul>
         )}
+        <p
+          aria-live="polite"
+          className={
+            status === ""
+              ? "sr-only"
+              : failed
+                ? errorTextClass
+                : "text-sm text-sub"
+          }
+        >
+          {status}
+        </p>
+        {shown?.state === "done" &&
+          !shown.isEnd &&
+          shown.page < KAKAO_PAGE_MAX && (
+            <button
+              type="button"
+              onClick={() =>
+                void load(shown.query, shown.page + 1, shown.results)
+              }
+              className={`${secondaryButtonClass} self-start`}
+            >
+              더 보기
+            </button>
+          )}
+        {shown && <p className="text-xs text-sub">검색 결과 제공: 카카오</p>}
       </div>
     </div>
   );

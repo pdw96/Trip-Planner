@@ -4,6 +4,7 @@ import {
   isTripKind,
   kakaoMapsEnabledFor,
   placeProvider,
+  placeSourceFit,
   showsNaverLinks,
   TRIP_KIND_LABELS,
 } from "./trip-kind.ts";
@@ -57,4 +58,24 @@ test("kakaoMapsEnabledFor: 프로덕션은 표지만, 그 밖은 개발 플래�
     f({ vercelEnv: undefined, devFlag: "0", policyActive: false }),
     false,
   );
+});
+
+test("placeSourceFit: 카카오 장소는 카카오 여행(국내)에만 맞는다", () => {
+  assert.equal(placeSourceFit("kakao", true, false), "ok");
+  assert.equal(placeSourceFit("google", true, false), "mismatch");
+});
+
+test("placeSourceFit: Google 장소는 카카오 여행(국내)에 맞지 않는다", () => {
+  assert.equal(placeSourceFit("kakao", false, true), "mismatch");
+  assert.equal(placeSourceFit("google", false, true), "ok");
+});
+
+test("placeSourceFit: 고른 장소가 없으면 어느 여행이든 맞다(직접 적은 장소)", () => {
+  assert.equal(placeSourceFit("kakao", false, false), "ok");
+  assert.equal(placeSourceFit("google", false, false), "ok");
+});
+
+test("placeSourceFit: 둘 다 오면 카카오 장소로 판단한다(일정 입력 검사가 카카오를 먼저 본다)", () => {
+  assert.equal(placeSourceFit("kakao", true, true), "ok");
+  assert.equal(placeSourceFit("google", true, true), "mismatch");
 });

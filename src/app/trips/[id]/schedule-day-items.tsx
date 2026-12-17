@@ -31,7 +31,12 @@ import {
 import { errorTextClass } from "@/app/ui/styles";
 import { legText, NOTICES, naverOrigin, opensNaver } from "@/lib/leg-display";
 import { hangBones, keepsTimeOrder } from "@/lib/schedule-order";
-import { type LineLeg, placeTravelLines } from "@/lib/travel-lines";
+import {
+  type LineLeg,
+  placeTravelLines,
+  type TravelLinePart,
+  travelLineParts,
+} from "@/lib/travel-lines";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
 import { useDayRoute } from "./day-route-store";
@@ -368,60 +373,47 @@ function TravelLine({
   const naverLabel =
     line.toLabel && opensNaver(rule, line.toPlaceId) ? line.toLabel : null;
   const kakao = usePlaceProvider().provider === "kakao";
-  const parts: { key: string; node: React.ReactNode }[] = [];
-  if (caption) {
-    parts.push({
-      key: "caption",
-      node: <span className="text-sub">{caption}</span>,
-    });
-  }
-  if (line.text !== "") {
-    parts.push({
-      key: "text",
-      node: (
-        <>
-          <span className="font-medium">{line.text}</span>
-          {line.failed && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="ml-2 text-sub underline"
-            >
-              다시
-            </button>
-          )}
-        </>
-      ),
-    });
-  }
-  if (line.directionsUrl !== null) {
-    parts.push({
-      key: "directions",
-      node: (
-        <a
-          href={line.directionsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="whitespace-nowrap text-sub hover:underline"
-        >
-          {kakao ? "카카오맵 ↗" : "길찾기 ↗"}
-        </a>
-      ),
-    });
-  }
-  if (naverLabel) {
-    parts.push({
-      key: "naver",
-      node: (
-        <NaverLink
-          rule={rule}
-          placeId={line.toPlaceId}
-          label={naverLabel}
-          from={naverOrigin(rule, line.fromPlaceId, line.fromLabel)}
-        />
-      ),
-    });
-  }
+  const nodes: Record<TravelLinePart, () => React.ReactNode> = {
+    caption: () => <span className="text-sub">{caption}</span>,
+    text: () => (
+      <>
+        <span className="font-medium">{line.text}</span>
+        {line.failed && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="ml-2 text-sub underline"
+          >
+            다시
+          </button>
+        )}
+      </>
+    ),
+    directions: () => (
+      <a
+        href={line.directionsUrl ?? undefined}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="whitespace-nowrap text-sub hover:underline"
+      >
+        {kakao ? "카카오맵 ↗" : "길찾기 ↗"}
+      </a>
+    ),
+    naver: () => (
+      <NaverLink
+        rule={rule}
+        placeId={line.toPlaceId}
+        label={naverLabel ?? ""}
+        from={naverOrigin(rule, line.fromPlaceId, line.fromLabel)}
+      />
+    ),
+  };
+  const parts = travelLineParts({
+    caption,
+    text: line.text,
+    directionsUrl: line.directionsUrl,
+    naverLabel,
+  });
   return (
     <li
       aria-hidden={concealed || undefined}
@@ -434,9 +426,9 @@ function TravelLine({
       <span className="min-w-0 py-1.5 text-sm break-words">
         {/* 있는 조각만 " · " 로 잇는다(앞뒤·겹침 없이). */}
         {parts.map((part, i) => (
-          <Fragment key={part.key}>
+          <Fragment key={part}>
             {i > 0 && <span className="text-sub"> · </span>}
-            {part.node}
+            {nodes[part]()}
           </Fragment>
         ))}
       </span>

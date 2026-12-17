@@ -42,7 +42,7 @@ import {
 import { newPlaceRegionPick, readRegionPick } from "@/lib/region-pick";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
-import { isTripKind, placeProvider } from "@/lib/trip-kind";
+import { isTripKind, placeProvider, placeSourceFit } from "@/lib/trip-kind";
 import {
   PLACE_DUPLICATE,
   PLACE_LIMIT,
@@ -182,11 +182,20 @@ export async function createPlaceAction(
 
   // 여행 종류로 장소 공급자를 가른다(#287). 국내 여행은 카카오만, 해외·기존 여행은 Google 만 받는다.
   const provider = placeProvider(isTripKind(trip.kind) ? trip.kind : null);
-  if (provider === "kakao") {
-    // 카카오가 꺼졌으면(처리방침 표지 전) 국내 여행 장소 넣기는 없는 것과 같다. Google 은 부르지 않는다.
-    if (!kakaoMapsEnabled()) notFound();
-    if (input.source !== "kakao") return failed(PLACE_NOT_FOUND);
-
+  // 카카오가 꺼졌으면(처리방침 표지 전) 국내 여행 장소 넣기는 없는 것과 같다. Google 은 부르지 않는다.
+  if (provider === "kakao" && !kakaoMapsEnabled()) notFound();
+  // 여행과 맞지 않는 공급자의 장소(국내 여행에 Google, 해외·기존 여행에 카카오: 낡은 화면·꾸민 요청)는 받지 않는다.
+  // 이 검사를 지나면 input.source 가 곧 provider 다.
+  if (
+    placeSourceFit(
+      provider,
+      input.source === "kakao",
+      input.source === "google",
+    ) === "mismatch"
+  ) {
+    return failed(PLACE_NOT_FOUND);
+  }
+  if (input.source === "kakao") {
     // 같은 검색을 다시 불러 고른 id 가 그 결과에 있을 때만 그 좌표·이름을 쓴다. 없으면 다른 장소를 저장하지 않는다.
     const search = await searchKakaoKeyword(input.pick.query, input.pick.page);
     if (!search.ok) return failed(SAVE_FAILED);
@@ -210,9 +219,6 @@ export async function createPlaceAction(
       notFound();
     }
   } else {
-    // 해외·기존 여행에 카카오 장소가 오면(낡은 화면·꾸민 요청) 받지 않는다.
-    if (input.source !== "google") return failed(PLACE_NOT_FOUND);
-
     const coords = await fetchPlaceCoords(input.place.googlePlaceId);
     if (!coords.ok) {
       return failed(coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED);

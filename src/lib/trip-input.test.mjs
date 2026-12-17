@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   EMPTY_TRIP_FIELDS,
   isValidIsoDate,
+  KIND_VALUES,
   lastAllowedEnd,
   parseTripInput,
   parseTripKind,
 } from "./trip-input.ts";
+import { TRIP_KINDS } from "./trip-kind.ts";
 
 const valid = {
   title: "겨울 휴가",
@@ -171,4 +173,8 @@ test("parseTripKind requires a valid kind when required", () => {
 test("parseTripKind ignores the value when not required", () => {
   assert.deepEqual(parseTripKind("domestic", false), { ok: true, kind: null });
   assert.deepEqual(parseTripKind("", false), { ok: true, kind: null });
+});
+
+test("KIND_VALUES 는 trip-kind.ts 의 TRIP_KINDS 와 같다(순수 모듈이라 다시 적은 목록)", () => {
+  assert.deepEqual([...KIND_VALUES], [...TRIP_KINDS]);
 });

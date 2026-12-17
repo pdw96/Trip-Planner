@@ -73,7 +73,7 @@ import {
 } from "@/lib/schedule-order";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
-import { isTripKind, placeProvider } from "@/lib/trip-kind";
+import { isTripKind, placeProvider, placeSourceFit } from "@/lib/trip-kind";
 import { moneyParsers, resolveActualRate } from "./budget-rate";
 import {
   MONEY_SAVE_FAILED,
@@ -363,12 +363,13 @@ function placeSourceError(
   input: ScheduleInput,
 ): string | null {
   const provider = placeProvider(isTripKind(kind) ? kind : null);
-  if (input.kakao !== null) {
-    if (provider !== "kakao") return PLACE_NOT_FOUND;
-    if (!kakaoMapsEnabled()) notFound();
-    return null;
-  }
-  if (input.google !== null && provider === "kakao") return PLACE_NOT_FOUND;
+  const fit = placeSourceFit(
+    provider,
+    input.kakao !== null,
+    input.google !== null,
+  );
+  if (fit === "mismatch") return PLACE_NOT_FOUND;
+  if (input.kakao !== null && !kakaoMapsEnabled()) notFound();
   return null;
 }
 
@@ -818,8 +819,9 @@ export async function createScheduleItemAction(
   // 여행 종류와 맞지 않는 공급자의 장소는 Google·카카오를 부르기 전에 거절한다(#287).
   const sourceError = placeSourceError(trip.kind, parsed.value);
   if (sourceError) {
+    // 맞지 않는 공급자의 고른 장소(꾸민 Google 장소 등)를 양식에 다시 그리지 않는다.
     return {
-      values,
+      values: withoutPicked(values),
       errors: { place: sourceError },
       formError: null,
       savedAt: prev.savedAt,
@@ -1071,8 +1073,9 @@ export async function updateScheduleItemAction(
   // 여행 종류와 맞지 않는 공급자의 장소는 Google·카카오를 부르기 전에 거절한다(#287).
   const sourceError = placeSourceError(trip.kind, parsed.value);
   if (sourceError) {
+    // 맞지 않는 공급자의 고른 장소(꾸민 Google 장소 등)를 양식에 다시 그리지 않는다.
     return {
-      values,
+      values: withoutPicked(values),
       errors: { place: sourceError },
       formError: null,
       savedAt: prev.savedAt,

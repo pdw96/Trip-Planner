@@ -110,8 +110,8 @@ export function parseTripInput(raw: TripFields): TripInputResult {
   };
 }
 
-// 여행 종류. 순수 모듈 규칙상 src/lib/trip-kind.ts 의 TRIP_KINDS 값을 여기에 다시 적는다.
-const KIND_VALUES = ["domestic", "overseas"] as const;
+// 여행 종류. 순수 모듈 규칙상 src/lib/trip-kind.ts 의 TRIP_KINDS 값을 여기에 다시 적는다(같은지는 trip-input.test.mjs 가 본다).
+export const KIND_VALUES = ["domestic", "overseas"] as const;
 const KIND_REQUIRED = "국내 여행인지 해외 여행인지 골라 주세요.";
 
 // required 는 카카오 기능이 켜졌는지(종류 칸이 보이는지). 꺼졌으면 보낸 값을 무시하고 null 이다.

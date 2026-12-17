@@ -140,3 +140,46 @@ test("scheduleDaysByPlace: 카카오 장소는 척추 place_id 와 같은 카카
     { k1: [1, 2], k2: [2] },
   );
 });
+
+test("scheduleDaysByPlace: 카카오 장소가 섞여도 Google 장소의 일차는 그대로(#287)", () => {
+  const googlePlaces = [
+    { id: "g1", googlePlaceId: "G1", kakaoPlaceId: null },
+    { id: "g2", googlePlaceId: "G2", kakaoPlaceId: null },
+  ];
+  const kakaoPlace = { id: "k1", googlePlaceId: null, kakaoPlaceId: "111" };
+  const dayNumberOf = new Map([
+    ["2026-12-31", 1],
+    ["2027-01-01", 2],
+    ["2027-01-02", 3],
+  ]);
+  const item = (date, o) => ({
+    date,
+    placeId: null,
+    forUserId: null,
+    placeGoogleId: null,
+    placeKakaoId: null,
+    ...o,
+  });
+  const googleItems = [
+    item("2026-12-31", { placeId: "g1" }),
+    item("2027-01-02", { forUserId: "u1", placeGoogleId: "G1" }),
+    item("2027-01-01", { forUserId: "u2", placeGoogleId: "G2" }),
+  ];
+  const kakaoItems = [
+    // 척추는 place_id, 잔뼈는 place_kakao_id 로 센다.
+    item("2027-01-01", { placeId: "k1" }),
+    item("2027-01-02", { forUserId: "u1", placeKakaoId: "111" }),
+  ];
+  const googleOnly = Object.fromEntries(
+    scheduleDaysByPlace(googleItems, googlePlaces, dayNumberOf),
+  );
+  assert.deepEqual(googleOnly, { g1: [1, 3], g2: [2] });
+  const mixed = Object.fromEntries(
+    scheduleDaysByPlace(
+      [...kakaoItems, ...googleItems],
+      [kakaoPlace, ...googlePlaces],
+      dayNumberOf,
+    ),
+  );
+  assert.deepEqual(mixed, { ...googleOnly, k1: [2, 3] });
+});

@@ -66,15 +66,7 @@ export async function loadNaverRule(
   kind: TripKind | null,
 ): Promise<NaverRule> {
   // 네이버 링크는 종류 없는 기존 여행에만(#287). 국내(카카오)·해외는 빈 규칙: 어느 장소도 네이버로 열지 않는다.
-  if (!showsNaverLinks(kind)) {
-    return {
-      krPlaceIds: [],
-      otherPlaceIds: [],
-      fallback: false,
-      hints: {},
-      directionsTripId: null,
-    };
-  }
+  if (!showsNaverLinks(kind)) return naverRule([], null);
   const { mainCountryCode } = await loadTripRegions(userId, tripId);
   return naverRule(
     places.map((p) => {

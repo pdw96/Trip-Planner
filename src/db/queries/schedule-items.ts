@@ -37,7 +37,7 @@ import {
   spineWritableSql,
   visibleItem,
 } from "./item-access";
-import { accessibleTrips, editableTrips } from "./trips";
+import { accessibleTrips, editableTrips, notDomesticTrip } from "./trips";
 
 // 일정 쿼리. 일정 권한(볼 수 있나·고칠 수 있나)은 item-access.ts 두 규칙만 쓴다.
 // 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(공유 #15 가 그것만 바꾸도록).
@@ -459,6 +459,7 @@ function chosenPlaceCtes(
 // (spineWritableSql 을 t 에 넣음) 아무것도 넣지 않고 null. 척추만 넣는다.
 // 좌표는 서버가 Google 에서 받은 값만 받는다.
 // 기록 여행(#103)과 보기만(#104)은 모두의 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip, Action 이 먼저 막고 SQL 이 한 번 더).
 export async function createScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -474,6 +475,7 @@ export async function createScheduleItemWithNewPlace(
       and(
         eq(trips.id, tripId),
         editableTrips(userId),
+        notDomesticTrip(),
         spineWritableSql(userId, tripId),
       ),
     )
@@ -491,6 +493,7 @@ export async function createScheduleItemWithNewPlace(
 // 장소 넣기(같은 것이 있으면 그것) + 일정 고치기. t 에 "이 일정이 이 여행의 척추이고 고칠 수 있음"(editableItemSql)을
 // 넣어, 안 맞으면 장소도 들어가지 않는다. 바뀐 행이 없으면 false. 일정의 for_user_id 는 바꾸지 않는다.
 // 기록 여행(#103)과 보기만(#104)은 모두의 장소를 새로 만들지 않으므로 이 경로 전체를 막는다(editableTrips, 설계 §5.5).
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip).
 export async function updateScheduleItemWithNewPlace(
   userId: string,
   tripId: string,
@@ -507,6 +510,7 @@ export async function updateScheduleItemWithNewPlace(
       and(
         eq(trips.id, tripId),
         editableTrips(userId),
+        notDomesticTrip(),
         sql`exists (select 1 from ${scheduleItems} where ${scheduleItems.id} = ${itemId}::uuid and ${scheduleItems.tripId} = ${trips.id} and ${scheduleItems.forUserId} is null and ${editableItemSql("schedule_items", userId, tripId)})`,
       ),
     )

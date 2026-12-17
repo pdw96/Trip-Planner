@@ -39,6 +39,7 @@ import {
   type PanelPlace,
 } from "./map-types";
 import { PlaceAddForm } from "./place-add-form";
+import { usePlaceProvider } from "./place-provider";
 import { PlaceRow } from "./place-row";
 import { useSelectedDay } from "./selected-day";
 import { type MapLine, type MapPin, TripMapCanvas } from "./trip-map-canvas";
@@ -56,8 +57,6 @@ type Props = {
   days: PanelDay[];
   overviewBaseIds: string[];
   defaultOverviewBaseId: string | null;
-  // 장소 공급자(#287). 국내 여행(kakao)은 Google 지도·스크립트를 쓰지 않는다(maps 는 null).
-  provider: PlaceProvider;
   // 없으면 지도·장소 검색 대신 "지도를 쓸 수 없어요"(§3.3). 카카오면 늘 null.
   maps: Maps | null;
   // 장소마다 네이버 지도로 열지(#36, #134).
@@ -73,9 +72,11 @@ const ERROR_VISIBLE_MS = 4000;
 type BaseChoice = { value: string | null; saving: boolean };
 
 export function TripMapPanel(props: Props) {
-  const body = <PanelBody {...props} />;
-  // 국내 여행(카카오)은 Google 지도 스크립트를 불러오지 않는다.
-  if (props.provider === "kakao" || !props.maps) return body;
+  // 장소 공급자(#287)는 여행 화면 위쪽의 PlaceProviderScope(page.tsx)에서 읽는다.
+  const { provider } = usePlaceProvider();
+  const body = <PanelBody {...props} provider={provider} />;
+  // 국내 여행(카카오)은 Google 지도 스크립트를 불러오지 않는다(map-section 도 maps 를 null 로 넘긴다).
+  if (provider === "kakao" || !props.maps) return body;
   return (
     <APIProvider apiKey={props.maps.browserKey} language="ko">
       {body}
@@ -93,7 +94,7 @@ function PanelBody({
   maps,
   naverMap,
   readOnly,
-}: Props) {
+}: Props & { provider: PlaceProvider }) {
   const { selected, reselectCount } = useSelectedDay();
   const [overviewBaseId, setOverviewBaseId] = useState(defaultOverviewBaseId);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);

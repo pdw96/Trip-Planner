@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/ids";
 import type { PlaceCategory, PlaceInput } from "@/lib/place-input";
 import type { SeenRegion } from "@/lib/region-confirm";
 import type { FetchedRegion, RegionIds } from "@/lib/region-ids";
-import { accessibleTrips, editableTrips } from "./trips";
+import { accessibleTrips, editableTrips, notDomesticTrip } from "./trips";
 
 // 장소 쿼리. 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(schedule-items.ts 와 같은 방식).
 // 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
@@ -153,9 +153,75 @@ export async function findPlaceIdByGoogleId(
   return row?.id ?? null;
 }
 
+// 새 장소 행(insert … select 의 열). drizzle 은 insert … select 의 열을 테이블 정의 순서대로 모두 받으므로
+// 순서는 schema.ts 의 places 와 같게 둔다. places 에 칸을 더하면 여기 한 곳에 더한다(createPlace·createKakaoPlace 가 함께 쓴다).
+type RegionValues = {
+  countryPlaceId: string | null;
+  regionPlaceId: string | null;
+  cityPlaceId: string | null;
+  regionSource: string | null;
+  regionCheckedAt: Date | null;
+};
+
+const NO_REGION: RegionValues = {
+  countryPlaceId: null,
+  regionPlaceId: null,
+  cityPlaceId: null,
+  regionSource: null,
+  regionCheckedAt: null,
+};
+
+function insertedPlaceRow(v: {
+  googlePlaceId: string | null;
+  kakaoPlaceId: string | null;
+  kakaoName: string | null;
+  label: string;
+  category: PlaceCategory;
+  memo: string | null;
+  coords: Coords;
+  region: RegionValues;
+}) {
+  return {
+    id: sql<string>`gen_random_uuid()`.as("id"),
+    tripId: trips.id,
+    googlePlaceId: sql<string | null>`${v.googlePlaceId}::text`.as(
+      "google_place_id",
+    ),
+    kakaoPlaceId: sql<string | null>`${v.kakaoPlaceId}::text`.as(
+      "kakao_place_id",
+    ),
+    kakaoName: sql<string | null>`${v.kakaoName}::text`.as("kakao_name"),
+    label: sql<string>`${v.label}::text`.as("label"),
+    lat: sql<number>`${v.coords.lat}::double precision`.as("lat"),
+    lng: sql<number>`${v.coords.lng}::double precision`.as("lng"),
+    coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
+    category: sql<string>`${v.category}::text`.as("category"),
+    memo: sql<string | null>`${v.memo}::text`.as("memo"),
+    countryPlaceId: sql<string | null>`${v.region.countryPlaceId}::text`.as(
+      "country_place_id",
+    ),
+    regionPlaceId: sql<string | null>`${v.region.regionPlaceId}::text`.as(
+      "region_place_id",
+    ),
+    cityPlaceId: sql<string | null>`${v.region.cityPlaceId}::text`.as(
+      "city_place_id",
+    ),
+    regionSource: sql<string | null>`${v.region.regionSource}::text`.as(
+      "region_source",
+    ),
+    regionCheckedAt:
+      sql<Date | null>`${v.region.regionCheckedAt?.toISOString() ?? null}::timestamptz`.as(
+        "region_checked_at",
+      ),
+    createdAt: sql<Date>`now()`.as("created_at"),
+    updatedAt: sql<Date>`now()`.as("updated_at"),
+  };
+}
+
 // 모두의 것을 고칠 수 있는 여행(editableTrips)일 때만 넣는다. 권한 확인과 넣기를 한 문(insert … select)으로 해,
 // 확인 직후 보기만으로 바뀐 사람의 요청이 넣지 못하게 한다(#104). 좌표는 서버가 Google 에서 받은 값만 받는다.
 // 기록 여행(#103)과 보기만(#104)은 장소를 넣지 않는다(0행 → "not_found").
+// 국내 여행(#287)에는 Google 장소를 넣지 않는다(notDomesticTrip, 0행 → "not_found". Action 이 먼저 막고 SQL 이 한 번 더).
 export async function createPlace(
   userId: string,
   tripId: string,
@@ -166,48 +232,27 @@ export async function createPlace(
   { ok: true; id: string } | { ok: false; reason: "not_found" | "duplicate" }
 > {
   if (!validIds(tripId)) return { ok: false, reason: "not_found" };
-  const r = regionColumns(region);
   try {
     const [row] = await db
       .insert(places)
       .select(
         db
-          .select({
-            id: sql<string>`gen_random_uuid()`.as("id"),
-            tripId: trips.id,
-            googlePlaceId: sql<string>`${input.googlePlaceId}::text`.as(
-              "google_place_id",
-            ),
-            // drizzle 은 insert … select 의 열을 테이블 정의 순서대로 모두 받는다(#287 카카오 칸).
-            kakaoPlaceId: sql<string | null>`null::text`.as("kakao_place_id"),
-            kakaoName: sql<string | null>`null::text`.as("kakao_name"),
-            label: sql<string>`${input.label}::text`.as("label"),
-            lat: sql<number>`${coords.lat}::double precision`.as("lat"),
-            lng: sql<number>`${coords.lng}::double precision`.as("lng"),
-            coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
-            category: sql<string>`${input.category}::text`.as("category"),
-            memo: sql<string | null>`${input.memo}::text`.as("memo"),
-            countryPlaceId: sql<string | null>`${r.countryPlaceId}::text`.as(
-              "country_place_id",
-            ),
-            regionPlaceId: sql<string | null>`${r.regionPlaceId}::text`.as(
-              "region_place_id",
-            ),
-            cityPlaceId: sql<string | null>`${r.cityPlaceId}::text`.as(
-              "city_place_id",
-            ),
-            regionSource: sql<string | null>`${r.regionSource}::text`.as(
-              "region_source",
-            ),
-            regionCheckedAt:
-              sql<Date | null>`${r.regionCheckedAt?.toISOString() ?? null}::timestamptz`.as(
-                "region_checked_at",
-              ),
-            createdAt: sql<Date>`now()`.as("created_at"),
-            updatedAt: sql<Date>`now()`.as("updated_at"),
-          })
+          .select(
+            insertedPlaceRow({
+              googlePlaceId: input.googlePlaceId,
+              kakaoPlaceId: null,
+              kakaoName: null,
+              label: input.label,
+              category: input.category,
+              memo: input.memo,
+              coords,
+              region: regionColumns(region),
+            }),
+          )
           .from(trips)
-          .where(and(eq(trips.id, tripId), editableTrips(userId))),
+          .where(
+            and(eq(trips.id, tripId), editableTrips(userId), notDomesticTrip()),
+          ),
       )
       .returning({ id: places.id });
     if (!row) return { ok: false, reason: "not_found" };
@@ -257,32 +302,18 @@ export async function createKakaoPlace(
       .insert(places)
       .select(
         db
-          .select({
-            id: sql<string>`gen_random_uuid()`.as("id"),
-            tripId: trips.id,
-            googlePlaceId: sql<string | null>`null::text`.as("google_place_id"),
-            kakaoPlaceId: sql<string>`${kakao.kakaoPlaceId}::text`.as(
-              "kakao_place_id",
-            ),
-            kakaoName: sql<string>`${kakao.kakaoName}::text`.as("kakao_name"),
-            label: sql<string>`${input.label}::text`.as("label"),
-            lat: sql<number>`${coords.lat}::double precision`.as("lat"),
-            lng: sql<number>`${coords.lng}::double precision`.as("lng"),
-            coordsFetchedAt: sql<Date>`now()`.as("coords_fetched_at"),
-            category: sql<string>`${input.category}::text`.as("category"),
-            memo: sql<string | null>`${input.memo}::text`.as("memo"),
-            countryPlaceId: sql<string | null>`null::text`.as(
-              "country_place_id",
-            ),
-            regionPlaceId: sql<string | null>`null::text`.as("region_place_id"),
-            cityPlaceId: sql<string | null>`null::text`.as("city_place_id"),
-            regionSource: sql<string | null>`null::text`.as("region_source"),
-            regionCheckedAt: sql<Date | null>`null::timestamptz`.as(
-              "region_checked_at",
-            ),
-            createdAt: sql<Date>`now()`.as("created_at"),
-            updatedAt: sql<Date>`now()`.as("updated_at"),
-          })
+          .select(
+            insertedPlaceRow({
+              googlePlaceId: null,
+              kakaoPlaceId: kakao.kakaoPlaceId,
+              kakaoName: kakao.kakaoName,
+              label: input.label,
+              category: input.category,
+              memo: input.memo,
+              coords,
+              region: NO_REGION,
+            }),
+          )
           .from(trips)
           .where(
             and(
