@@ -31,6 +31,9 @@ type PrivacyVersionEntry = {
   // 이 판이 시행되는 동안 앱 안 문의(#144)를 받는다. 이 판의 본문이 문의 항목(앱에서 보낸 내용·고른 여행·답)을 적는다.
   // 뒤 판이 표지를 빼면 문의 보내기가 꺼진다(이미 받은 문의와 답 보기는 남는다).
   appInquiry?: true;
+  // 이 판이 시행되는 동안 국내 여행(#287)이 서버에서 카카오 로컬 검색에 검색어를 보내고, 브라우저가 카카오맵 링크를 연다.
+  // 이 판의 본문이 그 사실을 적는다. 뒤 판이 표지를 빼면 기능이 꺼진다(본문에서도 문단을 뺀다).
+  kakaoMaps?: true;
 };
 
 export type PrivacyEffective = (typeof PRIVACY_VERSIONS)[number]["effective"];
@@ -92,6 +95,15 @@ export function appInquiryActiveIn(
 ): boolean {
   const v = privacyVersionAtIn(list, now);
   return v.appInquiry === true && v.effective <= kstDate(now);
+}
+
+// 시행일 이후만 켠다(memberAccessLogActiveIn 과 같은 규칙).
+export function kakaoMapsActiveIn(
+  list: readonly PrivacyVersionEntry[],
+  now: Date,
+): boolean {
+  const v = privacyVersionAtIn(list, now);
+  return v.kakaoMaps === true && v.effective <= kstDate(now);
 }
 
 // 접속 파일의 보관 기간(버킷 보존 정책·자동 삭제 93일, 설계 §5.5).
@@ -196,4 +208,8 @@ export function naverLocalSearchActive(now: Date): boolean {
 
 export function appInquiryActive(now: Date): boolean {
   return appInquiryActiveIn(PRIVACY_VERSIONS, now);
+}
+
+export function kakaoMapsActive(now: Date = new Date()): boolean {
+  return kakaoMapsActiveIn(PRIVACY_VERSIONS, now);
 }
