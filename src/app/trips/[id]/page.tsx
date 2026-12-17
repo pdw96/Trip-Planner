@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { buttonClass } from "@/app/ui/styles";
 import { listRecordCompanions } from "@/db/queries/trip-records";
 import { getTrip } from "@/db/queries/trips";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
 import { tripDays } from "@/lib/schedule";
 import { getCurrentUser } from "@/lib/session";
 import { formatLongRange, stayLength, todayInSeoul } from "@/lib/trip-dates";
@@ -113,10 +114,12 @@ async function TripDetail({
           </Suspense>
         )}
       </header>
-      {/* 장소 공급자(#287): 국내 여행은 카카오, 그 밖은 Google. 지도 칸·일정 칸의 검색칸·장소 줄이 읽는다. */}
+      {/* 장소 공급자(#287): 국내 여행은 카카오, 그 밖은 Google. 지도 칸·일정 칸의 검색칸·장소 줄이 읽는다.
+          카카오 기능이 꺼졌으면(kakaoSearch) 국내 여행은 검색칸 없이 장소·일정·카카오맵 링크만 보인다. */}
       <PlaceProviderScope
         provider={placeProvider(isTripKind(trip.kind) ? trip.kind : null)}
         tripId={trip.id}
+        kakaoSearch={kakaoMapsEnabled()}
       >
         {/* 지도 N일차 탭과 일정표(#37)가 구간 이동 정보를 함께 쓴다. */}
         <DayRouteProvider key={trip.id} tripId={trip.id}>

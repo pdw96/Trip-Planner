@@ -271,7 +271,26 @@ export async function updatePlaceAction(
     };
   }
 
-  const region = readRegionPick(formData);
+  let region = readRegionPick(formData);
+  if (region !== undefined) {
+    // 국내 여행(#287)은 지역 칸이 없다(지역은 ③ 에서 카카오로 정한다). 낡은 화면·꾸민 요청이 보낸 지역은 검사하지도
+    // 쓰지도 않는다. 지역을 보낸 때만 여행을 읽는다(고칠 권한은 아래 updatePlace 가 같은 문에서 본다).
+    let trip: Awaited<ReturnType<typeof getTrip>>;
+    try {
+      trip = await getTrip(user.id, tripId);
+    } catch {
+      return {
+        values,
+        errors: {},
+        formError: SAVE_FAILED,
+        savedAt: prev.savedAt,
+      };
+    }
+    if (!trip) notFound();
+    if (placeProvider(isTripKind(trip.kind) ? trip.kind : null) === "kakao") {
+      region = undefined;
+    }
+  }
   if (region !== undefined && !isValidPick(region)) {
     return {
       values,

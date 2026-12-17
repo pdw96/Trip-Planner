@@ -6,10 +6,13 @@ import {
   fieldClass,
   secondaryButtonClass,
 } from "@/app/ui/styles";
-import { KAKAO_PAGE_MAX, KAKAO_QUERY_MAX } from "@/lib/kakao-local";
+import {
+  KAKAO_PAGE_MAX,
+  KAKAO_QUERY_MAX,
+  type KakaoPlacesResponse,
+} from "@/lib/kakao-local";
 import type { PlaceCategory } from "@/lib/place-input";
 import { PLACE_SEARCH_UNAVAILABLE } from "../messages";
-import type { KakaoPlacesResponse } from "./kakao-places/route";
 import { categoryLabel, toCategory } from "./map-types";
 
 // 국내 여행(#287)의 카카오 장소 검색칸. 브라우저는 카카오를 직접 부르지 않고 우리 Route Handler(./kakao-places)로 검색한다.

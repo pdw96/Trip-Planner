@@ -4,6 +4,7 @@ import {
   isTripKind,
   kakaoMapsEnabledFor,
   placeProvider,
+  placeSearchAvailable,
   placeSourceFit,
   showsNaverLinks,
   TRIP_KIND_LABELS,
@@ -78,4 +79,27 @@ test("placeSourceFit: 고른 장소가 없으면 어느 여행이든 맞다(직�
 test("placeSourceFit: 둘 다 오면 카카오 장소로 판단한다(일정 입력 검사가 카카오를 먼저 본다)", () => {
   assert.equal(placeSourceFit("kakao", true, true), "ok");
   assert.equal(placeSourceFit("google", true, true), "mismatch");
+});
+
+test("placeSearchAvailable: 카카오는 켜짐만, Google 은 브라우저 키만 본다", () => {
+  for (const googleKey of [true, false]) {
+    assert.equal(
+      placeSearchAvailable("kakao", { kakaoSearch: true, googleKey }),
+      true,
+    );
+    assert.equal(
+      placeSearchAvailable("kakao", { kakaoSearch: false, googleKey }),
+      false,
+    );
+  }
+  for (const kakaoSearch of [true, false]) {
+    assert.equal(
+      placeSearchAvailable("google", { kakaoSearch, googleKey: true }),
+      true,
+    );
+    assert.equal(
+      placeSearchAvailable("google", { kakaoSearch, googleKey: false }),
+      false,
+    );
+  }
 });

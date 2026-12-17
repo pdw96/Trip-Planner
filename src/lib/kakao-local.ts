@@ -14,6 +14,21 @@ export type KakaoPlace = {
   lng: number;
 };
 
+// 검색 Route Handler(GET /trips/<id>/kakao-places)의 응답. 브라우저 검색칸도 이 모양으로 읽는다.
+// 좌표는 보내지 않는다(넣을 때 서버가 같은 검색을 다시 불러 받는다).
+export type KakaoPlacesResponse =
+  | {
+      ok: true;
+      places: {
+        kakaoPlaceId: string;
+        name: string;
+        address: string;
+        category: string;
+      }[];
+      isEnd: boolean;
+    }
+  | { ok: false };
+
 export const KAKAO_PAGE_SIZE = 15;
 export const KAKAO_PAGE_MAX = 45;
 export const KAKAO_QUERY_MAX = 100;

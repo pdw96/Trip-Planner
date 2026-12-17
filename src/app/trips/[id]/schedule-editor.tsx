@@ -34,6 +34,7 @@ import {
   EMPTY_SCHEDULE_FIELDS,
   type ScheduleFormState,
 } from "@/lib/schedule-input";
+import { placeSearchAvailable } from "@/lib/trip-kind";
 import { setScheduleItemActualAction } from "../budget-actions";
 import { SAVE_FAILED } from "../messages";
 import {
@@ -136,8 +137,8 @@ export const RAIL = "absolute left-1/2 w-1.5 -translate-x-1/2 bg-(--line)";
 // "mine-actual:<일정 id>"(완료를 누를 수 없는 줄에서 여는 내 돈 실제 칸, #104 §5.6),
 // "money:<일정 id>"(내 돈 양식: 기록의 모두 일정 사본 #103, 남이 더해 준 잔뼈 #104).
 // places: 이 여행의 장소(숙소 먼저). 양식의 장소 고르기와 이어진 장소의 링크에 쓴다.
-// searchEnabled: 장소 칸에서 검색을 보일지. Google 은 브라우저 키가 있을 때(#35), 카카오(국내 여행 #287)는 서버가 검색하므로 늘.
-// 떼어 낸 기록(#103)은 어느 쪽이든 끈다.
+// searchEnabled: 장소 칸에서 검색을 보일지. Google 은 브라우저 키가 있을 때(#35), 카카오(국내 여행 #287)는 카카오 기능이
+// 켜졌을 때(placeSearchAvailable). 떼어 낸 기록(#103)은 어느 쪽이든 끈다. 끄면 장소 고르기와 직접 적기만.
 // budget: 예산 설정의 두 통화(#14). 없으면 null(금액 칸 대신 안내).
 type OpenState = {
   openKey: string | null;
@@ -193,14 +194,19 @@ export function ScheduleEditorProvider({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [moved, setMoved] = useState<OpenState["moved"]>(null);
   useLayoutEffect(() => () => setOpenKey(null), []);
-  const kakao = usePlaceProvider().provider === "kakao";
+  const { provider, kakaoSearch } = usePlaceProvider();
+  const kakao = provider === "kakao";
   const body = (
     <OpenContext
       value={{
         openKey,
         setOpenKey,
         places,
-        searchEnabled: (kakao || browserKey !== null) && !record,
+        searchEnabled:
+          placeSearchAvailable(provider, {
+            kakaoSearch,
+            googleKey: browserKey !== null,
+          }) && !record,
         budget,
         companions,
         naverMap,

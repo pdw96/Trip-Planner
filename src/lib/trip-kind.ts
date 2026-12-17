@@ -28,6 +28,15 @@ export function placeSourceFit(
   return "ok";
 }
 
+// 장소 검색칸을 보일지(#287). 카카오(국내 여행)는 카카오 기능이 켜졌을 때만(꺼지면 검색 Route Handler·넣기 Action 이
+// 404 라 검색칸을 두지 않는다. 장소·일정·카카오맵 링크는 그대로 보인다), Google 은 브라우저 키가 있을 때(#35).
+export function placeSearchAvailable(
+  provider: PlaceProvider,
+  o: { kakaoSearch: boolean; googleKey: boolean },
+): boolean {
+  return provider === "kakao" ? o.kakaoSearch : o.googleKey;
+}
+
 // 네이버 링크는 종류 없는 기존 여행에만 붙는다(국내는 카카오, 해외는 붙이지 않는다).
 export function showsNaverLinks(kind: TripKind | null): boolean {
   return kind === null;

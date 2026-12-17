@@ -753,6 +753,16 @@ export type BonePlace = {
   fetchedAt: Date;
 };
 
+// 잔뼈에 적을 장소 id 가 여행 종류와 맞는지(#287). 국내 여행에는 카카오 id 만, 해외·기존 여행에는 Google id 만.
+// Action 이 placeSourceFit 으로 먼저 막고 SQL 이 한 번 더 막는다. 적는 id 가 없으면(글자만·장소 지우기) 조건 없음.
+// notDomesticTrip 과 같은 제약: trips 를 별칭 없이 FROM 에 둔 문(또는 하위 쿼리)에서만 쓴다.
+function boneProviderFits(place: BonePlace): SQL | undefined {
+  return and(
+    place.googlePlaceId !== null ? notDomesticTrip() : undefined,
+    place.kakaoPlaceId !== null ? eq(trips.kind, "domestic") : undefined,
+  );
+}
+
 // 잔뼈에 더할 수 있는 사람 수 상한(여행 사람 상한 21명 - 주인).
 export const MAX_SCHEDULE_ITEM_PEOPLE = 20;
 
@@ -779,13 +789,18 @@ export async function createBoneItem(
         ? sql`${place.label}::text, ${place.googlePlaceId}::text, ${place.kakaoPlaceId}::text, ${place.lat}::double precision,
             ${place.lng}::double precision, ${place.fetchedAt.toISOString()}::timestamptz`
         : sql`${input.place}::text, NULL::text, NULL::text, NULL::double precision, NULL::double precision, NULL::timestamptz`;
+  // 고른 장소 id 를 적을 때만 여행 종류를 함께 본다(복사는 이 여행의 장소라 이미 맞다).
+  const fits =
+    copyFromPlaceId === null && place !== null
+      ? boneProviderFits(place)
+      : undefined;
   const result = await db.execute<{ id: string }>(sql`
     INSERT INTO schedule_items (trip_id, date, time, title, memo, place_id, position, for_user_id,
       place, place_google_id, place_kakao_id, place_lat, place_lng, place_coords_fetched_at)
     SELECT ${trips.id}, ${input.date}::date, ${input.time}::time, ${input.title}::text, ${input.memo}::text,
       NULL::uuid, NULL::integer, ${userId}::text, ${placeValues}
     FROM ${source}
-    WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}
+    WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}${fits ? sql` AND ${fits}` : sql``}
     RETURNING id`);
   return result.rows[0]?.id ?? null;
 }
@@ -858,10 +873,23 @@ export async function updateBoneItem(
             placeLng: place.lng,
             placeCoordsFetchedAt: place.fetchedAt,
           };
+  // 고른 장소 id 를 적을 때만 여행 종류를 함께 본다(UPDATE 에 trips 가 없어 하위 쿼리로).
+  const fits =
+    place !== "keep" && place !== null ? boneProviderFits(place) : undefined;
   const rows = await db
     .update(scheduleItems)
     .set({ ...base, ...placeColumns })
-    .where(target)
+    .where(
+      fits
+        ? and(
+            target,
+            inArray(
+              scheduleItems.tripId,
+              db.select({ id: trips.id }).from(trips).where(fits),
+            ),
+          )
+        : target,
+    )
     .returning({ id: scheduleItems.id });
   return rows.length > 0;
 }

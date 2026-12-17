@@ -25,7 +25,7 @@ import {
 } from "@/lib/leg-display";
 import { lodgingStartDays } from "@/lib/lodging-days";
 import { splitByScheduled } from "@/lib/place-groups";
-import type { PlaceProvider } from "@/lib/trip-kind";
+import { type PlaceProvider, placeSearchAvailable } from "@/lib/trip-kind";
 import type { DayRouteResult } from "../day-route-loader";
 import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
@@ -73,8 +73,15 @@ type BaseChoice = { value: string | null; saving: boolean };
 
 export function TripMapPanel(props: Props) {
   // 장소 공급자(#287)는 여행 화면 위쪽의 PlaceProviderScope(page.tsx)에서 읽는다.
-  const { provider } = usePlaceProvider();
-  const body = <PanelBody {...props} provider={provider} />;
+  const { provider, kakaoSearch } = usePlaceProvider();
+  // 장소 넣기는 검색으로만 고르므로 검색을 쓸 수 없으면(카카오 꺼짐, Google 브라우저 키 없음) 넣기 칸을 그리지 않는다.
+  const searchable = placeSearchAvailable(provider, {
+    kakaoSearch,
+    googleKey: props.maps !== null,
+  });
+  const body = (
+    <PanelBody {...props} provider={provider} searchable={searchable} />
+  );
   // 국내 여행(카카오)은 Google 지도 스크립트를 불러오지 않는다(map-section 도 maps 를 null 로 넘긴다).
   if (provider === "kakao" || !props.maps) return body;
   return (
@@ -91,10 +98,11 @@ function PanelBody({
   overviewBaseIds,
   defaultOverviewBaseId,
   provider,
+  searchable,
   maps,
   naverMap,
   readOnly,
-}: Props & { provider: PlaceProvider }) {
+}: Props & { provider: PlaceProvider; searchable: boolean }) {
   const { selected, reselectCount } = useSelectedDay();
   const [overviewBaseId, setOverviewBaseId] = useState(defaultOverviewBaseId);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -413,9 +421,7 @@ function PanelBody({
         <h2 id="places-heading" className={sectionTitleClass}>
           가 볼 곳
         </h2>
-        {(provider === "kakao" || maps) && !readOnly && (
-          <PlaceAddForm tripId={tripId} />
-        )}
+        {searchable && !readOnly && <PlaceAddForm tripId={tripId} />}
         {listed.length === 0 ? (
           <div className={emptyStateClass}>
             <p className="text-sm text-sub">아직 넣은 장소가 없어요</p>
