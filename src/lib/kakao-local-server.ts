@@ -75,8 +75,10 @@ export type KakaoKeywordResult =
   | { ok: true; places: KakaoPlace[]; isEnd: boolean }
   | { ok: false; reason: "no-key" | "failed" };
 
-// near: 이 점 주변(반경 m)에서 가까운 순으로 찾는다(좌표 새로 받기, ③). 공식 문서의 x·y·radius(최대 20000)·sort=distance —
-// 정확도순이면 같은 이름의 체인점이 많을 때 그 장소가 첫 쪽에 오지 않아 못 찾은 것으로 세진다.
+// near: 이 점 주변(반경 m)에서 찾는다(좌표 새로 받기, ③). 공식 문서의 x·y·radius(최대 20000). 정렬은 기본(정확도순)이다 —
+// 2026-12-18 실제 응답으로 10곳(시장·역·관광지·체인점)의 좌표를 0~550m 틀리게 두고 다시 찾으면 정확도순은 모두 1번째,
+// 거리순(sort=distance)은 큰 장소(기장시장·서울역 등)를 이름이 들어간 근처 가게 15곳에 밀려 못 찾았다. 체인점은 카카오 이름에
+// 지점명이 붙어("스타벅스 강남서초초교점") 정확도순으로도 1번째다.
 export async function searchKakaoKeyword(
   query: string,
   page: number,
@@ -93,7 +95,6 @@ export async function searchKakaoKeyword(
     params.set("x", String(near.lng));
     params.set("y", String(near.lat));
     params.set("radius", String(Math.min(20000, Math.max(0, near.radius))));
-    params.set("sort", "distance");
   }
   const res = await kakaoGet("장소 검색", key, `${KEYWORD_URL}?${params}`);
   if (!res) return { ok: false, reason: "failed" };
