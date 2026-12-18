@@ -7,6 +7,11 @@ test("sidoName: 12(전남광주)는 시군구로 나눈다", () => {
   assert.equal(sidoName("12", "12710"), "전라남도");
 });
 
+test("sidoName: 통합 전 옛 코드(29 광주, 46 전남)", () => {
+  assert.equal(sidoName("29", "29110"), "광주");
+  assert.equal(sidoName("46", "46110"), "전라남도");
+});
+
 test("sidoName: 공식 이름", () => {
   assert.equal(sidoName("51", "51150"), "강원특별자치도");
 });

@@ -5,6 +5,7 @@ import {
   count,
   eq,
   inArray,
+  isNotNull,
   isNull,
   or,
   type SQL,
@@ -191,6 +192,9 @@ function insertedPlaceRow(v: {
       "kakao_place_id",
     ),
     kakaoName: sql<string | null>`${v.kakaoName}::text`.as("kakao_name"),
+    // 시군구 코드·못 찾은 횟수(#287 ③)는 넣을 때 비운다(지도 칸 로더가 채운다).
+    krSggCode: sql<string | null>`NULL::text`.as("kr_sgg_code"),
+    kakaoMisses: sql<number | null>`NULL::smallint`.as("kakao_misses"),
     label: sql<string>`${v.label}::text`.as("label"),
     lat: sql<number>`${v.coords.lat}::double precision`.as("lat"),
     lng: sql<number>`${v.coords.lng}::double precision`.as("lng"),
@@ -498,16 +502,94 @@ export async function setPlaceCoords(
     .where(placeCondition(userId, tripId, placeId));
 }
 
+// 카카오 좌표 새로 받기(#287 ③, 지도 칸 로더의 시스템 동작 — setPlaceCoords 와 같은 조건). 조회한 카카오 장소가 지금도 그 행의
+// 장소일 때만 쓴다. 찾음: 좌표·카카오 이름·받은 시각, 못 찾은 횟수를 0 으로. 좌표가 바뀌었으면(moved) 시군구도 비워 다시 묻게 한다.
+// 못 찾음: 좌표는 두고 횟수 + 1, 받은 시각(하루 뒤 다시). 실패: 받은 시각만.
+export async function setKakaoPlaceRefresh(
+  userId: string,
+  tripId: string,
+  placeId: string,
+  kakaoPlaceId: string,
+  update:
+    | {
+        kind: "found";
+        name: string;
+        lat: number;
+        lng: number;
+        moved: boolean;
+        fetchedAt: Date;
+      }
+    | { kind: "miss" | "failed"; fetchedAt: Date },
+): Promise<void> {
+  if (!validIds(tripId, placeId)) return;
+  const set =
+    update.kind === "found"
+      ? {
+          kakaoName: update.name,
+          lat: update.lat,
+          lng: update.lng,
+          coordsFetchedAt: update.fetchedAt,
+          kakaoMisses: null,
+          ...(update.moved ? { krSggCode: null, regionCheckedAt: null } : {}),
+        }
+      : update.kind === "miss"
+        ? {
+            coordsFetchedAt: update.fetchedAt,
+            kakaoMisses: sql`coalesce(${places.kakaoMisses}, 0) + 1`,
+          }
+        : { coordsFetchedAt: update.fetchedAt };
+  await db
+    .update(places)
+    .set(set)
+    .where(
+      and(
+        placeCondition(userId, tripId, placeId),
+        eq(places.kakaoPlaceId, kakaoPlaceId),
+      ),
+    );
+}
+
+// 카카오 장소의 시군구 코드(#287 ③, 지도 칸 로더의 after()). sggCode undefined = 묻기 실패라 물은 시각만 쓴다(하루 뒤 다시).
+// null = 행정구역 없음(바다 등). 좌표를 물은 뒤 좌표가 바뀐 행(새로 받기와 겹침)은 쓰지 않는다.
+export async function setPlaceKrSggCode(
+  userId: string,
+  tripId: string,
+  placeId: string,
+  at: { lat: number; lng: number },
+  sggCode: string | null | undefined,
+  checkedAt: Date,
+): Promise<void> {
+  if (!validIds(tripId, placeId)) return;
+  await db
+    .update(places)
+    .set(
+      sggCode === undefined
+        ? { regionCheckedAt: checkedAt }
+        : { krSggCode: sggCode, regionCheckedAt: checkedAt },
+    )
+    .where(
+      and(
+        placeCondition(userId, tripId, placeId),
+        isNotNull(places.kakaoPlaceId),
+        eq(places.lat, at.lat),
+        eq(places.lng, at.lng),
+      ),
+    );
+}
+
 // 여행 한 줄(#134)이 세는 장소. 모두의 일정(for_user_id IS NULL, 장소 있음, 날짜가 여행 기간 안)과
 // 밤 숙소(start_date 가 기간 안이거나 첫날에 걸리는 행. 단 효력 날짜가 끝날 이상이면 밤이 아니므로 뺀다 —
 // day-route.ts basesForDay 가 마지막 날 끝점 숙소를 두지 않는 것과 같다. 하루짜리 여행은 숙소를 세지 않는다). 잔뼈·'가 볼 곳'만 있는 장소는 세지 않는다.
 // 숙소의 "첫날에 걸리는 행"은 place_id 가 NULL 인 행까지 포함해 첫날 이하 최대 start_date 를 고른 뒤 장소가 있을 때만 센다
 // (NULL 행 = 이날부터 숙소 없음). 숙소 행의 date 는 greatest(start_date, 여행 start_date).
+// 카카오 장소(#287 ③)는 Google 지역 칸이 비어 있고 kr_sgg_code 로 센다(trip-regions.ts 의 toStop → placeRegionIds).
 export type CountedPlaceRow = {
   tripId: string;
   date: string;
   lodging: boolean;
   placeId: string;
+  kakaoPlaceId: string | null;
+  krSggCode: string | null;
 } & RegionIds;
 
 type RawRow = {
@@ -518,6 +600,8 @@ type RawRow = {
   country_place_id: string | null;
   region_place_id: string | null;
   city_place_id: string | null;
+  kakao_place_id: string | null;
+  kr_sgg_code: string | null;
 };
 
 // 정렬: 여행 → 날짜 → 일정 먼저(숙소 뒤) → position NULLS LAST → time NULLS LAST → created_at → id.
@@ -533,10 +617,11 @@ export async function listCountedPlaces(
     sql`, `,
   );
   const result = await db.execute<RawRow>(sql`
-    SELECT trip_id, date, lodging, place_id, country_place_id, region_place_id, city_place_id
+    SELECT trip_id, date, lodging, place_id, country_place_id, region_place_id, city_place_id,
+      kakao_place_id, kr_sgg_code
     FROM (
       SELECT trips.id AS trip_id, si.date::text AS date, false AS lodging, p.id AS place_id,
-        p.country_place_id, p.region_place_id, p.city_place_id,
+        p.country_place_id, p.region_place_id, p.city_place_id, p.kakao_place_id, p.kr_sgg_code,
         si.date AS sort_date, si.position AS sort_position, si.time AS sort_time,
         si.created_at AS sort_created, si.id AS sort_id
       FROM trips
@@ -547,7 +632,7 @@ export async function listCountedPlaces(
       WHERE trips.id IN (${idList}) AND ${accessibleTrips(userId)}
       UNION ALL
       SELECT trips.id, greatest(tb.start_date, trips.start_date)::text, true, p.id,
-        p.country_place_id, p.region_place_id, p.city_place_id,
+        p.country_place_id, p.region_place_id, p.city_place_id, p.kakao_place_id, p.kr_sgg_code,
         greatest(tb.start_date, trips.start_date), NULL::int, NULL::time,
         tb.created_at, NULL::uuid
       FROM trips
@@ -569,5 +654,7 @@ export async function listCountedPlaces(
     countryPlaceId: r.country_place_id,
     regionPlaceId: r.region_place_id,
     cityPlaceId: r.city_place_id,
+    kakaoPlaceId: r.kakao_place_id,
+    krSggCode: r.kr_sgg_code,
   }));
 }

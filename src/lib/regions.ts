@@ -499,3 +499,43 @@ export function visitedPlaces(
     unknownIds: unique(unknownIds),
   };
 }
+
+// --- 카카오 장소의 지역(#287 ③) ---
+// 카카오 장소는 Google 지역 Place ID 를 저장하지 않고 시군구 코드(kr_sgg_code)만 둔다. 셀 때 시군구 표(region-sgg.ts)로
+// 지역 표의 열쇠(도·광역시 ID, 시군 ID)로 바꾼다. 카카오 장소는 늘 한국이다(검색 결과를 한국 좌표로만 받는다).
+export type SggRow = readonly [
+  sggCode: string,
+  regionPlaceId: string,
+  cityPlaceId: string | null,
+];
+export type SggIndex = ReadonlyMap<
+  string,
+  { regionPlaceId: string; cityPlaceId: string | null }
+>;
+
+export function indexSggRegions(rows: readonly SggRow[]): SggIndex {
+  return new Map(
+    rows.map(([code, regionPlaceId, cityPlaceId]) => [
+      code,
+      { regionPlaceId, cityPlaceId },
+    ]),
+  );
+}
+
+// code 가 null 이면(아직 받지 못함, 바다) 나라만: "한국 · 지역 모름" 으로 국내로 센다.
+// unknown = 코드가 있는데 표에 없음(행정구역 개편 신호, 부르는 쪽이 로그한다).
+export function sggRegionIds(
+  index: SggIndex,
+  krCountryPlaceId: string,
+  code: string | null,
+): { ids: RegionIds; unknown: boolean } {
+  const hit = code === null ? undefined : index.get(code);
+  return {
+    ids: {
+      countryPlaceId: krCountryPlaceId,
+      regionPlaceId: hit?.regionPlaceId ?? null,
+      cityPlaceId: hit?.cityPlaceId ?? null,
+    },
+    unknown: code !== null && hit === undefined,
+  };
+}

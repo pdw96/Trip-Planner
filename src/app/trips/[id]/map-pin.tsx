@@ -17,7 +17,7 @@ export type MapPin = {
   dayNumber: number | null;
 };
 
-// route: 경로 선(실선). Google 은 인코딩 폴리라인(encodedPath)을 그린다. straight: 직선 점선(직선 구간·실패·기다리는 중).
+// route: 경로 선(실선). 인코딩 폴리라인(encodedPath)을 그린다(Google 은 Routes 의 것, 카카오는 대중교통 좌표를 인코딩한 것, #287 ③). straight: 직선 점선(직선 구간·실패·기다리는 중).
 // faint: 전체 보기에서 기준점 → 각 장소의 옅은 직선.
 export type MapLine = {
   key: string;

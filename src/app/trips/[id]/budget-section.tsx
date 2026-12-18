@@ -24,7 +24,11 @@ export async function BudgetSection({
   // 현지 통화는 여행 일정 장소의 주 나라로 정한다(#134). 로더는 캐시라 같은 요청의 다른 칸과 쿼리를 나눈다.
   let startValues: ReturnType<typeof startValuesFor> | null = null;
   if (!budget && trip.canEdit) {
-    const main = (await loadTripRegions(userId, trip.id)).mainCountryCode;
+    // 국내 여행(#287)은 장소가 없어도 한국(원화)이다.
+    const main =
+      trip.kind === "domestic"
+        ? "KR"
+        : (await loadTripRegions(userId, trip.id)).mainCountryCode;
     startValues = startValuesFor(main, today);
   }
   const todayInTrip = today >= trip.startDate && today <= trip.endDate;

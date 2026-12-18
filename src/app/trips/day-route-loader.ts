@@ -3,6 +3,7 @@ import { listPlaces } from "@/db/queries/places";
 import { listScheduleItems } from "@/db/queries/schedule-items";
 import { listTripBases } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
+import { mapWithLimit } from "@/lib/concurrency";
 import {
   type DayLeg,
   type RoutePlace,
@@ -16,6 +17,8 @@ import {
   fetchTransit,
   fetchWalk,
 } from "@/lib/google-maps-server";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
+import { fetchKakaoTransit } from "@/lib/kakao-local-server";
 import {
   decideLeg,
   fallbackRule,
@@ -58,12 +61,14 @@ export type DayRouteResult =
 
 type Region = { countryCode: string | null; timeZone: string | null };
 
-const NOTICE_ORDER: Notice[] = ["kr", "jp", "other"];
+const NOTICE_ORDER: Notice[] = ["kr", "jp", "other", "kakao"];
 
 // 한 번에 Google 에 묻는 구간 수 상한(호출 비용 상한). 한 날 구간은 많아야 십여 개다(§5.3).
 // 넘는 구간은 Google 을 부르지 않고 직선 거리만(안내 문구 없이) 보인다. 나라·시간대도 앞 구간들의 장소만 묻는다.
 const MAX_LEGS_PER_DAY = 20;
 const STRAIGHT_ONLY: LegResult = { kind: "straight", notice: null };
+// 카카오 대중교통(#287 ③)을 한 번에 묻는 수. 구간은 많아야 MAX_LEGS_PER_DAY 개다.
+const KAKAO_CONCURRENCY = 5;
 
 function coordsOf(place: RoutePlace): LatLng | null {
   return place.lat === null || place.lng === null
@@ -193,7 +198,7 @@ export async function loadDayRoute(
         regionPlaces.set(p.id, p.googlePlaceId);
     }
   }
-  // 국내 여행(카카오)은 Google 을 부르지 않는다(③ 에서 카카오 대중교통으로 바꾼다).
+  // 국내 여행(카카오)은 Google 을 부르지 않는다(구간은 카카오 대중교통, resolveKakaoLegs).
   const regions = new Map<string, Region | null>(
     await Promise.all(
       [...regionPlaces].map(
@@ -204,28 +209,9 @@ export async function loadDayRoute(
   );
 
   // 구간은 병렬로 묻고, 이 요청 안에서 같은 구간(장소 쌍·시각)이 또 나오면 한 번만 묻는다.
-  const now = new Date();
-  const pending = new Map<string, Promise<LegResult>>();
-  const results = await Promise.all(
-    route.legs.map((leg, i) => {
-      if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
-      // 카카오 장소(#287)가 낀 구간은 Google Routes 를 부르지 않고 직선 거리만 보인다.
-      if (
-        kakao ||
-        leg.from.googlePlaceId === null ||
-        leg.to.googlePlaceId === null
-      ) {
-        return STRAIGHT_ONLY;
-      }
-      const key = `${leg.from.id}>${leg.to.id}|${leg.timing.kind}|${leg.timing.time}`;
-      let result = pending.get(key);
-      if (!result) {
-        result = resolveLeg(date, leg, regions, now);
-        pending.set(key, result);
-      }
-      return result;
-    }),
-  );
+  const results = kakao
+    ? await resolveKakaoLegs(route.legs)
+    : await resolveGoogleLegs(date, route.legs, regions);
 
   const legs: LegView[] = route.legs.map((leg, i) => ({
     fromId: leg.from.id,
@@ -248,7 +234,66 @@ export async function loadDayRoute(
       seen.add(result.notice);
     }
   }
+  // 카카오 대중교통은 출발 시각을 받지 않는다는 안내(#287 ③). 시간이 보이는 구간이 있을 때만.
+  if (kakao && results.some((r) => r.kind === "transit" || r.kind === "walk")) {
+    seen.add("kakao");
+  }
   const notices = NOTICE_ORDER.filter((n) => seen.has(n));
 
   return { ok: true, legs, notices };
+}
+
+// Google 여행(해외·기존). 카카오 장소가 낀 구간(Google id 없음)은 Routes 를 부르지 않고 직선 거리만.
+async function resolveGoogleLegs(
+  date: string,
+  legs: DayLeg[],
+  regions: Map<string, Region | null>,
+): Promise<LegResult[]> {
+  const now = new Date();
+  const pending = new Map<string, Promise<LegResult>>();
+  return Promise.all(
+    legs.map((leg, i) => {
+      if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
+      if (leg.from.googlePlaceId === null || leg.to.googlePlaceId === null) {
+        return STRAIGHT_ONLY;
+      }
+      const key = `${leg.from.id}>${leg.to.id}|${leg.timing.kind}|${leg.timing.time}`;
+      let result = pending.get(key);
+      if (!result) {
+        result = resolveLeg(date, leg, regions, now);
+        pending.set(key, result);
+      }
+      return result;
+    }),
+  );
+}
+
+// 국내 여행(#287 ③). 카카오 기능이 켜졌을 때만 카카오 대중교통을 묻는다(꺼져 있으면 처리방침 판 전이라 카카오로 보내지 않고
+// 직선 거리만). 출발 시각 인자가 없는 API 라 같은 장소 쌍은 한 요청에 한 번 묻는다. 좌표가 없거나 호출이 실패하면 failed.
+// 결과는 저장하지 않는다(브라우저의 day-route-store 가 같은 날을 다시 묻지 않는다).
+async function resolveKakaoLegs(legs: DayLeg[]): Promise<LegResult[]> {
+  if (!kakaoMapsEnabled()) return legs.map(() => STRAIGHT_ONLY);
+  const asked = legs.slice(0, MAX_LEGS_PER_DAY);
+  const pairs = new Map<string, { from: LatLng; to: LatLng }>();
+  const keyOf = (leg: DayLeg): string | null => {
+    const from = coordsOf(leg.from);
+    const to = coordsOf(leg.to);
+    if (!from || !to) return null;
+    const key = `${from.lat},${from.lng}>${to.lat},${to.lng}`;
+    pairs.set(key, { from, to });
+    return key;
+  };
+  const keys = asked.map(keyOf);
+  const answers = new Map<string, LegResult>();
+  await mapWithLimit([...pairs], KAKAO_CONCURRENCY, async ([key, pair]) => {
+    const res = await fetchKakaoTransit(pair.from, pair.to);
+    answers.set(key, res.ok ? res.result : { kind: "failed" });
+  });
+  return legs.map((_, i) => {
+    if (i >= MAX_LEGS_PER_DAY) return STRAIGHT_ONLY;
+    const key = keys[i];
+    return key === null
+      ? { kind: "failed" }
+      : (answers.get(key) ?? { kind: "failed" });
+  });
 }

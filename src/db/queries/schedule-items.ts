@@ -185,6 +185,33 @@ export async function setBoneCoords(
   `);
 }
 
+// 잔뼈의 카카오 장소 좌표 새로 받기(#287 ③, setBoneCoords 와 같은 조건). coords 가 null 이면(못 찾음·실패) 좌표는 그대로 두고
+// 받은 시각만 쓴다(카카오는 id 로 다시 물을 방법이 없어 비우지 않는다). 조회한 카카오 장소가 지금도 그 일정의 장소일 때만 쓴다.
+export async function setKakaoBoneCoords(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  kakaoPlaceId: string,
+  coords: { lat: number; lng: number } | null,
+  fetchedAt: Date,
+): Promise<void> {
+  if (!validIds(tripId, itemId)) return;
+  const coordsSet = coords
+    ? sql`place_lat = ${coords.lat}::double precision, place_lng = ${coords.lng}::double precision,`
+    : sql``;
+  await db.execute(sql`
+    UPDATE schedule_items SET
+      ${coordsSet}
+      place_coords_fetched_at = ${fetchedAt.toISOString()}::timestamptz
+    WHERE ${and(
+      itemCondition(userId, tripId, itemId),
+      isNotNull(scheduleItems.forUserId),
+      eq(scheduleItems.placeKakaoId, kakaoPlaceId),
+      visibleItem(userId),
+    )}
+  `);
+}
+
 // 그날 척추의 지금 순서(id·시각). 순서 저장 검증과 넣기·고치기 뒤 자리 계산에 쓴다. 잔뼈는 순서가 없어 읽지 않는다(#104).
 export async function listDayOrder(
   userId: string,

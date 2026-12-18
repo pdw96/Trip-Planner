@@ -669,3 +669,58 @@ test("visited: 횟수가 같으면 이름 순(해외)", () => {
     ["사가현", "후쿠오카현"],
   );
 });
+
+// --- 카카오 장소의 지역(#287 ③) ---
+import { SGG_REGION_ROWS } from "./region-sgg.ts";
+import { indexSggRegions, sggRegionIds } from "./regions.ts";
+
+test("sggRegionIds: 표에 있는 코드는 도·시군", () => {
+  const index = indexSggRegions([
+    ["26710", "busan", "gijang"],
+    ["26350", "busan", null],
+  ]);
+  assert.deepEqual(sggRegionIds(index, "kr", "26710"), {
+    ids: {
+      countryPlaceId: "kr",
+      regionPlaceId: "busan",
+      cityPlaceId: "gijang",
+    },
+    unknown: false,
+  });
+  assert.deepEqual(sggRegionIds(index, "kr", "26350").ids, {
+    countryPlaceId: "kr",
+    regionPlaceId: "busan",
+    cityPlaceId: null,
+  });
+});
+
+test("sggRegionIds: 코드 없음은 한국만(모름 아님), 표에 없는 코드는 unknown", () => {
+  const index = indexSggRegions([]);
+  assert.deepEqual(sggRegionIds(index, "kr", null), {
+    ids: { countryPlaceId: "kr", regionPlaceId: null, cityPlaceId: null },
+    unknown: false,
+  });
+  assert.equal(sggRegionIds(index, "kr", "99999").unknown, true);
+});
+
+test("sggRegionIds + 실제 표: 카카오 장소만 있는 국내 여행 한 줄", () => {
+  const index = indexRegions(REGION_ROWS);
+  const kr = REGION_ROWS.find((r) => r[1] === "country" && r[2] === "KR")[0];
+  const sgg = indexSggRegions(SGG_REGION_ROWS);
+  const stop = (placeId, code) => ({
+    placeId,
+    date: "2026-12-31",
+    lodging: false,
+    ids: sggRegionIds(sgg, kr, code).ids,
+  });
+  const summary = tripRegionSummary(index, [
+    stop("a", "26350"),
+    stop("b", "26710"),
+  ]);
+  assert.equal(summary.full, "부산 · 기장");
+  assert.equal(summary.mainCountryCode, "KR");
+  assert.equal(
+    tripRegionSummary(index, [stop("a", null), stop("b", null)]).full,
+    "한국",
+  );
+});

@@ -26,6 +26,7 @@ import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
 import { kakaoMapConfig } from "@/lib/kakao-map";
+import { needsKakaoRegionCheck } from "@/lib/kakao-refresh";
 import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
@@ -33,11 +34,20 @@ import {
   type SeenRegion,
 } from "@/lib/region-confirm";
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
-import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
+import {
+  placeNaverHint,
+  placeRegionIds,
+  placeRegionLabel,
+} from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { logServerError } from "@/lib/server-error";
 import { isTripKind, placeProvider } from "@/lib/trip-kind";
 import { loadNaverRule } from "../trip-regions";
+import {
+  fillKakaoRegions,
+  refreshKakaoBones,
+  refreshKakaoPlaces,
+} from "./kakao-refresh";
 import { type PanelDay, type PanelPlace, toCategory } from "./map-types";
 import { RegionConfirmBar } from "./region-confirm-bar";
 import { TripMapPanel } from "./trip-map-panel";
@@ -64,23 +74,38 @@ export async function MapSection({
       listScheduleItems(userId, trip.id),
       listPlaceIdsInHiddenBones(userId, trip.id, tripRange),
     ]);
-  // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7). 카카오 좌표 새로 받기는 ③ 에서 더한다.
-  const [placesNow, itemRows] = kakao
-    ? [placeRows, listedItems]
-    : await Promise.all([
-        refreshStaleCoords(userId, placeRows),
-        refreshStaleBoneCoords(userId, listedItems),
-      ]);
-  // 지역 Place ID(#133)가 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
+  // 장소와 잔뼈 장소의 30일 지난 좌표를 함께 갱신한다(§5.7). 국내 여행(#287 ③)은 카카오에서 새로 받는다 — 카카오 기능이 꺼져 있으면
+  // (처리방침 판 전) 카카오로 보내지 않고 저장한 값 그대로 그린다.
   const now = new Date();
-  // 카카오 장소(#287, google_place_id 없음)는 Google 에 묻지 않는다.
-  const missing = kakao
-    ? []
-    : placesNow.filter(
-        (p) => p.googlePlaceId !== null && needsRegionCheck(p, now),
-      );
-  if (missing.length > 0) {
-    after(() => fillMissingRegions(userId, missing, now));
+  const kakaoOn = kakao && kakaoMapsEnabled();
+  let placesNow: Place[];
+  let itemRows: ScheduleItem[];
+  if (!kakao) {
+    [placesNow, itemRows] = await Promise.all([
+      refreshStaleCoords(userId, placeRows),
+      refreshStaleBoneCoords(userId, listedItems),
+    ]);
+  } else if (kakaoOn) {
+    // 잔뼈는 같은 카카오 장소의 새 좌표를 쓰므로 장소 다음에.
+    placesNow = await refreshKakaoPlaces(userId, placeRows, now);
+    itemRows = await refreshKakaoBones(userId, listedItems, placesNow, now);
+  } else {
+    [placesNow, itemRows] = [placeRows, listedItems];
+  }
+  // 지역이 없는 장소는 응답을 보낸 뒤 채운다(화면은 기다리지 않는다, 채운 값은 다음 방문에 보인다).
+  // Google 장소는 지역 Place ID(#133), 카카오 장소는 시군구 코드(#287 ③). 국내 여행은 Google 에 묻지 않는다.
+  if (!kakao) {
+    const missing = placesNow.filter(
+      (p) => p.googlePlaceId !== null && needsRegionCheck(p, now),
+    );
+    if (missing.length > 0) {
+      after(() => fillMissingRegions(userId, missing, now));
+    }
+  } else if (kakaoOn) {
+    const missing = placesNow.filter((p) => needsKakaoRegionCheck(p, now));
+    if (missing.length > 0) {
+      after(() => fillKakaoRegions(userId, missing, now));
+    }
   }
 
   const days = tripDays(trip.startDate, trip.endDate);
@@ -380,12 +405,9 @@ async function refreshStaleBoneCoords(
 
 const BONE_COORDS_CONCURRENCY = 10;
 
+// 카카오 장소(#287 ③)는 시군구 코드로 지역 표의 열쇠를 찾는다(국내 여행에는 지역 칸이 없어 이름만 보인다).
 function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
-  const region = {
-    countryPlaceId: p.countryPlaceId,
-    regionPlaceId: p.regionPlaceId,
-    cityPlaceId: p.cityPlaceId,
-  };
+  const region = placeRegionIds(p);
   return { regionLabel: placeRegionLabel(region).label, region };
 }
 
