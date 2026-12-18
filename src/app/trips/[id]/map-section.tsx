@@ -24,6 +24,8 @@ import {
 } from "@/lib/day-route";
 import { distanceMeters, formatDistance } from "@/lib/geo";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
+import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
+import { kakaoMapConfig } from "@/lib/kakao-map";
 import { scheduleDaysByPlace } from "@/lib/place-groups";
 import {
   MAX_SEEN_REGIONS,
@@ -200,6 +202,13 @@ export async function MapSection({
   const browserKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY ?? "";
   const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID ?? "";
   const maps = !kakao && browserKey && mapId ? { browserKey, mapId } : null;
+  // 국내 여행의 카카오 지도(#287 ②). 처리방침 판이 시행돼 카카오 기능이 켜졌을 때만 브라우저가 카카오 SDK 를 부른다.
+  const kakaoMap = kakao
+    ? kakaoMapConfig({
+        enabled: kakaoMapsEnabled(),
+        jsKey: process.env.NEXT_PUBLIC_KAKAO_MAP_JS_KEY,
+      })
+    : null;
 
   // 네이버 링크는 종류 없는 기존 여행에만 붙는다(그 밖은 빈 규칙).
   const naverMap = await loadNaverRule(
@@ -232,6 +241,7 @@ export async function MapSection({
             : null
         }
         maps={maps}
+        kakaoMap={kakaoMap}
         naverMap={naverMap}
         readOnly={!trip.canEdit}
       />
