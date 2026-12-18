@@ -5,6 +5,7 @@ import {
   count,
   eq,
   inArray,
+  isNotNull,
   isNull,
   or,
   type SQL,
@@ -496,6 +497,81 @@ export async function setPlaceCoords(
       coordsFetchedAt: fetchedAt,
     })
     .where(placeCondition(userId, tripId, placeId));
+}
+
+// 카카오 좌표 새로 받기(#287 ③, 지도 칸 로더의 시스템 동작 — setPlaceCoords 와 같은 조건). 조회한 카카오 장소가 지금도 그 행의
+// 장소일 때만 쓴다. 찾음: 좌표·카카오 이름·받은 시각, 못 찾은 횟수를 0 으로. 좌표가 바뀌었으면(moved) 시군구도 비워 다시 묻게 한다.
+// 못 찾음: 좌표는 두고 횟수 + 1, 받은 시각(하루 뒤 다시). 실패: 받은 시각만.
+export async function setKakaoPlaceRefresh(
+  userId: string,
+  tripId: string,
+  placeId: string,
+  kakaoPlaceId: string,
+  update:
+    | {
+        kind: "found";
+        name: string;
+        lat: number;
+        lng: number;
+        moved: boolean;
+        fetchedAt: Date;
+      }
+    | { kind: "miss" | "failed"; fetchedAt: Date },
+): Promise<void> {
+  if (!validIds(tripId, placeId)) return;
+  const set =
+    update.kind === "found"
+      ? {
+          kakaoName: update.name,
+          lat: update.lat,
+          lng: update.lng,
+          coordsFetchedAt: update.fetchedAt,
+          kakaoMisses: null,
+          ...(update.moved ? { krSggCode: null, regionCheckedAt: null } : {}),
+        }
+      : update.kind === "miss"
+        ? {
+            coordsFetchedAt: update.fetchedAt,
+            kakaoMisses: sql`coalesce(${places.kakaoMisses}, 0) + 1`,
+          }
+        : { coordsFetchedAt: update.fetchedAt };
+  await db
+    .update(places)
+    .set(set)
+    .where(
+      and(
+        placeCondition(userId, tripId, placeId),
+        eq(places.kakaoPlaceId, kakaoPlaceId),
+      ),
+    );
+}
+
+// 카카오 장소의 시군구 코드(#287 ③, 지도 칸 로더의 after()). sggCode undefined = 묻기 실패라 물은 시각만 쓴다(하루 뒤 다시).
+// null = 행정구역 없음(바다 등). 좌표를 물은 뒤 좌표가 바뀐 행(새로 받기와 겹침)은 쓰지 않는다.
+export async function setPlaceKrSggCode(
+  userId: string,
+  tripId: string,
+  placeId: string,
+  at: { lat: number; lng: number },
+  sggCode: string | null | undefined,
+  checkedAt: Date,
+): Promise<void> {
+  if (!validIds(tripId, placeId)) return;
+  await db
+    .update(places)
+    .set(
+      sggCode === undefined
+        ? { regionCheckedAt: checkedAt }
+        : { krSggCode: sggCode, regionCheckedAt: checkedAt },
+    )
+    .where(
+      and(
+        placeCondition(userId, tripId, placeId),
+        isNotNull(places.kakaoPlaceId),
+        eq(places.lat, at.lat),
+        eq(places.lng, at.lng),
+      ),
+    );
 }
 
 // 여행 한 줄(#134)이 세는 장소. 모두의 일정(for_user_id IS NULL, 장소 있음, 날짜가 여행 기간 안)과
