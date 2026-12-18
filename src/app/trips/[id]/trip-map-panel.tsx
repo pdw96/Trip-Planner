@@ -31,6 +31,8 @@ import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
 import { DayLegs, type LegRow } from "./day-legs";
 import { useDayRoute } from "./day-route-store";
+import { KakaoMapCanvas } from "./kakao-map-canvas";
+import type { MapLine, MapPin } from "./map-pin";
 import {
   CATEGORY_ICONS,
   circled,
@@ -42,7 +44,7 @@ import { PlaceAddForm } from "./place-add-form";
 import { usePlaceProvider } from "./place-provider";
 import { PlaceRow } from "./place-row";
 import { useSelectedDay } from "./selected-day";
-import { type MapLine, type MapPin, TripMapCanvas } from "./trip-map-canvas";
+import { TripMapCanvas } from "./trip-map-canvas";
 
 // 여행 화면의 지도 칸과 "가 볼 곳"(§5.1). 고른 날([전체] + N일차, 날짜 줄이 정함 ./selected-day), 기준점, 구간 목록, 장소 목록을 묶는다.
 // 데이터는 map-section(서버)이 준비한다. 구간 이동 정보는 N일차 탭을 열 때만 페이지 저장소(./day-route-store)로 묻고
@@ -59,6 +61,8 @@ type Props = {
   defaultOverviewBaseId: string | null;
   // 없으면 지도·장소 검색 대신 "지도를 쓸 수 없어요"(§3.3). 카카오면 늘 null.
   maps: Maps | null;
+  // 국내 여행(카카오)의 지도(#287 ②). 카카오 기능이 꺼졌거나 JavaScript 키가 없으면 null("지도를 쓸 수 없어요"). Google 여행은 늘 null.
+  kakaoMap: { jsKey: string } | null;
   // 장소마다 네이버 지도로 열지(#36, #134).
   naverMap: NaverRule;
   // 모두의 것을 고칠 수 없음(= !trip.canEdit: 떼어 낸 기록 #103 은 장소·기준점이 사본, 보기만 #104 는 권한이 없음).
@@ -100,6 +104,7 @@ function PanelBody({
   provider,
   searchable,
   maps,
+  kakaoMap,
   naverMap,
   readOnly,
 }: Props & { provider: PlaceProvider; searchable: boolean }) {
@@ -306,7 +311,11 @@ function PanelBody({
             onCloseEdit={() =>
               setEditingId((current) => (current === place.id ? null : current))
             }
-            onShowOnMap={maps ? () => showOnMap(place.id) : null}
+            onShowOnMap={
+              (provider === "kakao" ? kakaoMap : maps)
+                ? () => showOnMap(place.id)
+                : null
+            }
             naverMap={naverMap}
             readOnly={readOnly}
           />
@@ -322,8 +331,25 @@ function PanelBody({
           지도
         </h2>
         {provider === "kakao" ? (
-          // 카카오 지도는 ② 에서 이 자리에 그린다.
-          <p className="text-sm text-sub">지도는 준비 중이에요</p>
+          kakaoMap ? (
+            <div
+              ref={mapRef}
+              className="flex scroll-mt-24 scroll-mb-24 flex-col gap-2"
+            >
+              <KakaoMapCanvas
+                appKey={kakaoMap.jsKey}
+                pins={view.pins}
+                lines={view.lines}
+                fitKey={fitKey}
+                highlightedId={highlightedId}
+                focus={focus}
+                onPinClick={onPinClick}
+              />
+              <KakaoSourceLine />
+            </div>
+          ) : (
+            <p className="text-sm text-sub">지도를 쓸 수 없어요.</p>
+          )
         ) : maps ? (
           <div
             ref={mapRef}
@@ -695,6 +721,11 @@ function GoogleTermsLine() {
       </a>
     </p>
   );
+}
+
+// 카카오 지도는 지도 위에 카카오 로고·저작권 표시를 스스로 그린다. 그 아래에 Google 칸처럼 출처 한 줄을 둔다.
+function KakaoSourceLine() {
+  return <p className="text-xs text-sub">지도·장소 정보: 카카오맵</p>;
 }
 
 const selectClass = `${fieldClass} h-8 w-auto max-w-full text-sm`;
