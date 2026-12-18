@@ -94,7 +94,7 @@ Google 로그인 버튼은 시험 서버에서 그리지 않는다. 시험 서�
   2. `STAGING_LOGIN_PASSWORD` 가 32자 이상.
   3. `CLOUD_SQL_DATABASE` 가 `_staging` 으로 끝남.
 - 비밀번호는 상수 시간으로 비교(`stats-guard.ts` 와 같은 방식). 틀리면 401 과 한국어 문구, `logServerError` 없이(비밀번호를 로그에 남기지 않는다).
-- 바깥 문은 Vercel 로그인 보호다(Claude 판단, 지금 설정 그대로). 프로젝트 설정이 Standard Protection(`all_except_custom_domains`)이라 프로덕션이 아닌 환경에 붙인 `*.vercel.app` 주소는 Vercel 로그인을 거친다 — 만드는 사람이 첫 배포에서 비로그인 브라우저로 열어 확인하고 README 에 적는다. 보호가 걸리지 않으면 시험 서버를 쓰기 전에 멈추고 사용자에게 알린다(그때는 로그인 시도 제한을 더하는 설계가 필요하다). 보호 설정은 프로젝트 전체라 이 PR 은 바꾸지 않는다.
+- 바깥 문은 Vercel 로그인 보호다(Claude 판단, 지금 설정 그대로). 프로젝트 설정이 Standard Protection(`all_except_custom_domains`)이라 프로덕션이 아닌 환경에 붙인 `*.vercel.app` 주소는 Vercel 로그인을 거친다 — 만드는 사람이 첫 배포에서 비로그인 브라우저로 열어 확인하고 README 에 적는다. 프로젝트 값 `all_except_custom_domains` 는 이름 그대로면 프로젝트에 붙인 주소(시험 고정 주소 포함)를 막지 않을 수도 있다 — 확인 전. 그래서 **바깥 문 없이도 안전해야 한다**: 시험 비밀번호는 32자 이상 무작위(약 190비트)라 시도 횟수 제한 없이도 맞힐 수 없다. 보호가 걸리지 않으면 사용자의 Vercel 로그인 단계만 빠진다. 보호 설정은 프로젝트 전체라 이 PR 은 바꾸지 않는다.
 - 맞으면 그 시험 계정(id 가 `staging-test-` 로 시작하는 두 계정만)의 Better Auth 세션을 만들고 세션 쿠키를 심는다. 방법(Better Auth 의 내부 어댑터로 세션 만들기 + 서명 쿠키)은 만드는 사람이 Better Auth 문서로 정한다. 만든 세션의 IP·User-Agent 는 지금 훅대로 비운다.
 - 첫 화면(`src/app/(tabs)/page.tsx` 의 비로그인 화면)은 서버에서 `isStaging` 이면 Google 버튼 대신 §4 의 양식을 그린다. 양식은 말단 클라이언트 컴포넌트.
 - 시험 서버에는 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 을 주지 않는다. 누가 Better Auth 의 Google 로그인 주소를 직접 불러도 Google 이 거절한다 — 진짜 계정이 생길 길이 없다.
@@ -112,6 +112,7 @@ Google 로그인 버튼은 시험 서버에서 그리지 않는다. 시험 서�
   - IAM DB 사용자(서비스 계정형).
   - 같은 Workload Identity 풀(`vercel`)에 **새 provider** `vercel-staging`: 조건 `assertion.sub == 'owner:<팀>:project:<프로젝트>:environment:staging'`. 프로덕션 provider 는 건드리지 않는다. 사용자 지정 환경 토큰의 `sub` 마지막 칸이 환경 이름인지 id 인지는 **만드는 사람이 첫 배포에서 확인**한다(문서에 예시가 없다). 틀리면 빌드가 DB 연결 실패(`migrate:` 줄의 code)로 멈추고 프로덕션에는 영향이 없다.
   - 서비스 계정에 `workloadIdentityUser`(그 subject 만).
+- **프로덕션 루트 `infra/logging.tf` 한 곳은 고친다**(검토에서 찾음): 운영자 접속기록 싱크(`access-log`, 400일 잠금)는 앱 서비스 계정의 IAM 로그인·`postgres.log` 접속 줄만 뺀다. 그대로 두면 시험 서비스 계정이 콜드 스타트마다 붙는 기록이 잠근 버킷에 쌓인다(지울 수 없고 운영자 접속 검토 `docs/access-log-review.md` 를 가린다). 시험 서비스 계정·DB 사용자도 같은 이유(사람 접속이 아님, 회원 DB 에 못 들어감)로 뺀다. 이 필터는 프로덕션 루트에 있어 시험 루트보다 **먼저** 적용한다. 이름은 고정 규칙(`trip-planner-staging@<프로젝트>.iam.gserviceaccount.com`)이라 프로덕션 루트가 시험 루트를 참조하지 않고 문자열로 적는다. WIF 토큰 교환은 같은 풀이라 이미 빠진다.
 - Vercel(이미 있는 프로젝트는 id 로 가리키기만, `vercel_project` 자원으로 가져오지 않음):
   - `vercel_custom_environment` `staging`, `branch_tracking = { type = "equals", pattern = "staging" }`.
   - `vercel_project_domain` 고정 주소(예: `trip-planner-staging.vercel.app` — 쓸 수 있는 이름은 적용 때 정한다), `custom_environment_id`.
@@ -119,7 +120,7 @@ Google 로그인 버튼은 시험 서버에서 그리지 않는다. 시험 서�
     - 비밀 아님(`sensitive = false`, 값이 상태에 있어도 됨): `DB_CONNECTION=cloudsql`, `CLOUD_SQL_INSTANCE`, `CLOUD_SQL_DATABASE=trip_planner_staging`, `CLOUD_SQL_IAM_USER`, `GCP_WIF_AUDIENCE`(새 provider), `GCP_SERVICE_ACCOUNT_EMAIL`, `KAKAO_MAPS_DEV=1`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`(시험 키, 아래), `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID`.
     - 비밀(`sensitive = true`, `value_wo` + `value_wo_version`, 값은 적용 때 ephemeral 변수 `TF_VAR_…` 로 입력): `BETTER_AUTH_SECRET`(시험 전용 새 값 — ephemeral `random_password` 로 만들어도 된다), `STAGING_LOGIN_PASSWORD`(운영자가 정해 비밀번호 관리자에 둔다), `KAKAO_REST_API_KEY`, `GOOGLE_MAPS_SERVER_KEY`, `NAVER_SEARCH_CLIENT_ID`·`SECRET`, `DATA_GO_KR_SERVICE_KEY`(프로덕션과 같은 값 — 무료량을 나눠 쓴다).
     - 주지 않는 것: `GOOGLE_CLIENT_ID`·`SECRET`, `OPERATOR_EMAIL`, `STATS_API_KEY`, `CRON_SECRET`, `MEMBER_ACCESS_BUCKET`.
-- Google 지도 브라우저 키: 프로덕션 키를 가져오지 않고 **시험 전용 브라우저 키**를 `google_apikeys_key` 로 만든다(허용 주소 = 시험 주소 하나, API = Maps JavaScript·Places (New)). 브라우저 키는 어차피 브라우저로 나가는 공개 값이라 상태에 있어도 된다(Claude 해석). 서버 키는 상태에 남는 `key_string` 때문에 Terraform 으로 만들지 않고 프로덕션 키 값을 쓴다.
+- Google 지도 키: 지도 키·지도 ID·Google 로그인은 **DB 와 다른 GCP 프로젝트**에 있다(2026-12-03 결정, `2026-12-02-access-log-seoul-db-design.md` §범위 — 지도 키와 회원 DB 를 떼어 두려고). 시험 루트가 그 프로젝트를 다루면 그 분리가 깨지므로 Terraform 으로 만들지 않는다. 운영자가 지도 프로젝트 콘솔에서 **시험 전용 키 둘**을 만든다: 브라우저 키(허용 주소 = 시험 주소 하나, Maps JavaScript·Places (New)), 서버 키(Routes·Places (New)·Geocoding). 서버 키를 따로 두는 이유(검토에서 찾음): 시험 서버는 리뷰 전 코드를 돌리므로, 잘못된 반복 호출이 생기면 그 키만 지워 끊을 수 있게. 할당량·요금은 프로젝트 단위라 나눠 쓴다. 값은 브라우저 키(공개)는 Terraform 변수로, 서버 키는 쓰기 전용으로 넣는다.
 - Terraform 밖(콘솔, `infra/README.md` 에 절차):
   - 카카오 앱의 JavaScript SDK 도메인에 시험 주소 등록(provider 없음).
   - Cloud SQL Studio 에서 `postgres` 로 DB 권한 SQL(아래).
@@ -129,6 +130,9 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 - `trip_planner_staging` 의 소유자·`public` 스키마 소유자를 시험 사용자로.
 - **Postgres 는 기본으로 PUBLIC 에 모든 DB 의 CONNECT 를 준다.** `REVOKE CONNECT ON DATABASE trip_planner FROM PUBLIC` 하고, 앱 사용자(소유자라 이미 가능)·운영자 IAM 사용자에게는 `GRANT CONNECT` 를 명시한다. `postgres` DB 도 같게. 확인: 시험 사용자로 `trip_planner` 접속이 거부되는지 Studio 에서(운영자가 할 수 있는 방법은 만드는 사람이 README 에 적는다). 순서를 틀리면 운영자 접속이 잠깐 끊긴다 — GRANT 를 먼저.
 - 시험 사용자에게 `pgaudit.log` 는 두지 않는다(회원 데이터 없음).
+- 같은 인스턴스(`db-f1-micro`, 공유 코어, 연결 약 25개)라 시험 코드의 잘못(연결 새기, 긴 쿼리)이 프로덕션을 멈출 수 있다(검토에서 찾음). 시험 사용자에게 `ALTER ROLE … CONNECTION LIMIT 5`, `SET statement_timeout = '15s'` 를 건다.
+- `trip_planner_staging` 도 새 DB 기본값으로 PUBLIC 에 CONNECT 가 열린다. 프로덕션 앱이 붙을 이유가 없으니 같은 방식으로 거둔다(대칭, 필수는 아님).
+- 남는 것(받아들임): 시험 사용자도 인스턴스의 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(Postgres 카탈로그). 회원 데이터는 아니다.
 
 ## 7. 세션이 `staging` 브랜치에 올리기
 
@@ -136,11 +140,13 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 - 세션의 git 프록시가 작업 브랜치 밖 push 를 기술적으로 막을 수 있다(확인 전). 구현 첫 단계에서 확인한다(사용자 지정 환경을 만든 뒤 — 그 전에 `staging` 브랜치를 만들면 보통 미리보기가 하나 생긴다). 막히면 GitHub API 로 브랜치 머리를 옮긴다(`gh api -X PATCH repos/<저장소>/git/refs/heads/staging -f sha=<커밋> -F force=true`, 없으면 `POST …/git/refs`). 둘 다 막히면 멈추고 사용자에게 묻는다(라벨로 도는 Action 같은 새 장치는 위험 경로라 따로 설계).
 - 절차는 스킬 `.claude/skills/staging/SKILL.md`(새): 올리기 전 다른 세션이 올린 PR 이 있는지(`staging` 머리 커밋이 어느 PR 인지) 보고 덮어쓸 때 사용자에게 알림 → `git push --force origin HEAD:staging` → Vercel MCP 로 `staging` 환경 배포 READY·빌드 로그의 `migrate:` 줄 확인 → 사용자에게 주소와 써 볼 것.
 - `vercel.json` 은 고치지 않는다(`staging` 은 끈 목록에 없다). `scripts/ignore-build.sh` 는 문서만 바뀐 올리기를 건너뛴다 — 그래도 되는지(시험 DB 리셋이 필요 없는 경우) 만드는 사람이 본다.
-- GitHub 에서 `staging` 브랜치는 보호하지 않는다(덮어쓰는 브랜치). main 루울셋은 그대로.
+- GitHub 에서 `staging` 브랜치는 보호하지 않는다(덮어쓰는 브랜치). 저장소 루울셋은 기본 브랜치(main)에만 걸려 있어(2026-12-18 확인) force push 를 막지 않는다.
+- **세션이 시험 서버를 열 길**(검토에서 찾음): 세션 네트워크는 `*.vercel.app` 을 막고 프로덕션 도메인만 연다. 세션이 §10-5 의 확인(브라우저로 시험 계정 로그인·카카오 지도)을 하려면 사용자가 클라우드 환경 설정에서 ① 시험 주소를 허용 호스트에 더하고 ② Vercel 보호가 걸려 있으면 'Protection Bypass for Automation' 값을 그 호스트의 네트워크 시크릿(`x-vercel-protection-bypass` 머리글)으로 넣는다. 시험 비밀번호는 세션에 주지 않는다 — 로그인 Route Handler 가 비밀번호를 머리글 `x-staging-login-key` 로도 받게 해, 사용자가 같은 호스트의 네트워크 시크릿으로 넣는다(한 호스트에 머리글 둘을 넣을 수 있는지는 구현 첫 단계에서 본다. 안 되면 사용자에게 묻는다). 시험 서버에는 회원 데이터가 없어 권한 기록 대상이 아니다.
 
 ## 8. 권한 기록·처리방침
 
 - `docs/access-rights.md`: 시험 서비스 계정이 **프로덕션 인스턴스에 접속**할 수 있게 된다(DB 는 `trip_planner_staging` 만, `trip_planner` CONNECT 회수). 운영자 접속 권한을 명시 GRANT 로 바꾼다. 적용용 Vercel API 토큰(팀 전체 — 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠, 적용 때만). 같은 PR 에 "지금 권한" 표·"변경 내역" 줄.
+- 접속기록 싱크 필터 변경(시험 서비스 계정 제외)도 같은 표에 적는다 — 무엇이 기록에서 빠지는지가 바뀌기 때문이다.
 - `docs/production-access.md`: 시험 서버 줄(회원 데이터 없음, 같은 인스턴스, 막는 장치).
 - 처리방침: 시험 서버에는 시험 계정만 있고 회원 데이터가 없어 고치지 않는다(Claude 해석). 시험 서버가 지도·장소 API 에 보내는 것은 운영자가 친 검색어뿐이다.
 
@@ -148,8 +154,9 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 
 - Vercel: `staging` 에 올릴 때마다 빌드 1회(Pro, 하루 배포 한도 6000). 시험 서버 함수 실행은 사용자 한 명 분량.
 - Cloud SQL: 같은 인스턴스(`db-f1-micro`), 저장 공간 조금. 연결 수가 늘어난다(함수당 최대 2) — 한 사람 분량이라 문제없다고 본다. 프로덕션 백업에 시험 DB 도 들어간다(무시할 크기).
+- 카카오 REST 키는 시험용을 따로 만들 수 없다(무료량이 첫 앱에만). 리뷰 전 코드의 잘못된 반복 호출이 그날 프로덕션의 카카오 무료량을 다 쓸 수 있다(요금은 없고 실패만, 비즈월렛 미연결). 받아들인다 — 나오면 시험 서버 환경 변수에서 키를 빼 끊는다.
 - 무료량을 프로덕션과 나눠 쓴다: 카카오(키워드 검색 하루 100,000, 대중교통 1,000, JS SDK 300,000), Google(지도 로드 하루 300 — 프로젝트 단위 할당량), 네이버, 공휴일.
-- Vercel 예약 작업(만료 세션 정리)은 프로덕션 배포에서만 돈다 — 만드는 사람이 Vercel 문서로 확인하고 README 에 적는다. 정리 주소는 `CRON_SECRET` 이 없어 시험 서버에서 404 다.
+- Vercel 예약 작업(만료 세션 정리): 기본은 프로덕션에서만 돌지만 사용자 지정 환경에서도 켤 수 있는 기능이 있다(Vercel CLI `schedules --environment`). 어느 쪽이든 시험 서버에는 `CRON_SECRET` 이 없어 정리 주소가 404 라 해가 없다.
 - 오류 알림(#263) 모니터가 시험 서버 5xx 로 운영자에게 알리지 않게 환경을 production 으로 거르는지 확인한다(사용자가 Vercel 콘솔에서, 결과를 README 에).
 
 ## 10. 순서 (사용자 결정: 머지 전에 세운다)
@@ -157,9 +164,9 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 이 PR 이 시험 서버에 처음 올라가는 PR 이다. 확인된 것만 프로덕션에 낸다는 원칙을 이 PR 부터 따른다.
 
 1. 세션: 코드·`infra/staging/`·문서를 PR 에 올리고 단위 시험·로컬 확인·`/code-review`·`/security-review`.
-2. 사용자: 위험 경로 승인(`human-approved`)은 아직 붙이지 않는다(붙이면 자동 머지가 켜질 수 있다). 대신 PR 브랜치로 Cloud Shell 에서 `infra/staging` plan → 세션이 요약 확인 → apply. 비밀 값은 이때 입력한다.
+2. 사용자: 위험 경로 승인(`human-approved`)은 아직 붙이지 않는다(붙이면 자동 머지가 켜질 수 있다). 대신 PR 브랜치로 Cloud Shell 에서 **먼저 프로덕션 루트 `infra/`**(접속기록 필터만 바뀌는지 plan 요약으로 확인) → 그다음 `infra/staging` plan → 세션이 요약 확인 → apply. 비밀 값은 이때 입력한다. 지도 프로젝트 콘솔에서 시험 키 둘을 먼저 만든다.
 3. 사용자: Cloud SQL Studio 에서 DB 권한 SQL(GRANT 먼저, REVOKE 나중). 바꾸기 전 권한(`\l` 의 접근 권한 칸)을 먼저 남긴다. 되돌리기: `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC`.
-4. 사용자: 카카오 JS SDK 도메인에 시험 주소 등록, 오류 알림 모니터의 환경 거름 확인.
+4. 사용자: 카카오 JS SDK 도메인에 시험 주소 등록, 오류 알림 모니터의 환경 거름 확인, 세션 환경에 시험 주소 허용·네트워크 시크릿(§7).
 5. 세션: 이 PR 을 `staging` 에 올린다(§7 의 push 확인도 여기서). READY·`migrate:` 줄·시험 계정 로그인·카카오 지도·비로그인 브라우저로 Vercel 보호 확인. 문제가 나오면 같은 PR 에서 고치고 다시 올린다.
 6. 사용자: 휴대폰으로 시험 서버를 열어 본다(#117 에 항목). 괜찮으면 `human-approved` → 리뷰 종료 기준대로 머지.
 
