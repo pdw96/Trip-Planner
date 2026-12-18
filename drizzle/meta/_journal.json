@@ -176,6 +176,13 @@
       "when": 1797497972607,
       "tag": "0024_great_jocasta",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797577921931,
+      "tag": "0025_greedy_the_liberteens",
+      "breakpoints": true
     }
   ]
 }

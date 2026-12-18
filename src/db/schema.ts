@@ -11,6 +11,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   time,
   timestamp,
@@ -221,6 +222,12 @@ export const places = pgTable(
     kakaoPlaceId: text("kakao_place_id"),
     // 카카오가 준 장소 이름. label 은 사용자가 고칠 수 있어 좌표를 새로 받을 때 검색어로 쓸 수 없어 따로 둔다(설계 '장소').
     kakaoName: text("kakao_name"),
+    // 카카오 장소의 시군구 코드(#287 ③, 카카오 좌표 → 행정구역 변환의 행정기관코드 앞 5자리). 다녀온 곳·여행 한 줄·통계가
+    // src/lib/region-sgg.ts 로 지역 표의 도·시군에 잇는다. 카카오 행에는 Google 지역 Place ID 를 두지 않는다.
+    // 물은 시각은 region_checked_at 을 함께 쓴다(못 받으면 하루 뒤 다시).
+    krSggCode: text("kr_sgg_code"),
+    // 카카오 좌표 새로 받기(#287 ③)에서 같은 장소를 연달아 찾지 못한 횟수. null = 0. 7번이면 더 묻지 않는다.
+    kakaoMisses: smallint("kakao_misses"),
     label: text("label").notNull(),
     lat: doublePrecision("lat"),
     lng: doublePrecision("lng"),
@@ -267,6 +274,14 @@ export const places = pgTable(
     check(
       "places_kakao_name_check",
       sql`(${t.kakaoPlaceId} IS NULL) = (${t.kakaoName} IS NULL)`,
+    ),
+    check(
+      "places_kr_sgg_code_check",
+      sql`${t.krSggCode} IS NULL OR (${t.kakaoPlaceId} IS NOT NULL AND ${t.krSggCode} ~ '^[0-9]{5}$')`,
+    ),
+    check(
+      "places_kakao_misses_check",
+      sql`${t.kakaoMisses} IS NULL OR (${t.kakaoPlaceId} IS NOT NULL AND ${t.kakaoMisses} >= 0)`,
     ),
   ],
 );
