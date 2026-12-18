@@ -151,9 +151,11 @@ export function detachMembersCtes(
     ),
     new_places AS (
       INSERT INTO places (trip_id, google_place_id, kakao_place_id, kakao_name, label, lat, lng, coords_fetched_at,
-        category, memo, created_at, country_place_id, region_place_id, city_place_id, region_source, region_checked_at)
+        category, memo, created_at, country_place_id, region_place_id, city_place_id, region_source, region_checked_at,
+        kr_sgg_code, kakao_misses)
       SELECT rec.id, p.google_place_id, p.kakao_place_id, p.kakao_name, p.label, p.lat, p.lng, p.coords_fetched_at,
-        p.category, p.memo, p.created_at, p.country_place_id, p.region_place_id, p.city_place_id, p.region_source, p.region_checked_at
+        p.category, p.memo, p.created_at, p.country_place_id, p.region_place_id, p.city_place_id, p.region_source, p.region_checked_at,
+        p.kr_sgg_code, p.kakao_misses
       FROM records rec
       JOIN places p ON p.trip_id = rec.from_trip_id
       RETURNING id, trip_id, google_place_id, kakao_place_id

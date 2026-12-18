@@ -22,6 +22,23 @@ import { logServerError } from "@/lib/server-error";
 
 const CONCURRENCY = 5;
 const REGION_FILLS_PER_VISIT = 20;
+// 한 방문에 새로 받는 장소·잔뼈 수(각각). 화면이 카카오를 기다리므로 묶는다(카카오가 느리면 20/5 × 5초).
+// 나머지는 저장한 좌표로 그리고 다음 방문에 받는다(카카오는 좌표를 비우지 않는다).
+const REFRESHES_PER_VISIT = 20;
+
+// 조건에 맞는 앞쪽 limit 개의 id.
+function firstIds<T extends { id: string }>(
+  rows: T[],
+  wanted: (row: T) => boolean,
+  limit: number,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (ids.size >= limit) break;
+    if (wanted(row)) ids.add(row.id);
+  }
+  return ids;
+}
 
 // 30일 지난 카카오 장소의 좌표·이름을 새로 받는다. 화면은 새 값으로 그린다.
 export async function refreshKakaoPlaces(
@@ -29,8 +46,13 @@ export async function refreshKakaoPlaces(
   rows: Place[],
   now: Date,
 ): Promise<Place[]> {
+  const due = firstIds(
+    rows,
+    (p) => needsKakaoRefresh(p, now),
+    REFRESHES_PER_VISIT,
+  );
   return mapWithLimit(rows, CONCURRENCY, async (place) => {
-    if (!needsKakaoRefresh(place, now)) return place;
+    if (!due.has(place.id)) return place;
     // needsKakaoRefresh 가 id·이름·좌표가 있음을 확인했다.
     const kakaoPlaceId = place.kakaoPlaceId as string;
     const search = await searchKakaoKeyword(place.kakaoName as string, 1, {
@@ -90,10 +112,13 @@ export async function refreshKakaoBones(
   const placeByKakaoId = new Map(
     places.flatMap((p) => (p.kakaoPlaceId ? [[p.kakaoPlaceId, p]] : [])),
   );
+  const due = firstIds(
+    rows,
+    (item) => item.forUserId !== null && needsKakaoBoneRefresh(item, now),
+    REFRESHES_PER_VISIT,
+  );
   return mapWithLimit(rows, CONCURRENCY, async (item) => {
-    if (item.forUserId === null || !needsKakaoBoneRefresh(item, now)) {
-      return item;
-    }
+    if (!due.has(item.id)) return item;
     const kakaoPlaceId = item.placeKakaoId as string;
     const same = placeByKakaoId.get(kakaoPlaceId);
     let coords: { lat: number; lng: number } | null = null;

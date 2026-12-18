@@ -75,7 +75,8 @@ export type KakaoKeywordResult =
   | { ok: true; places: KakaoPlace[]; isEnd: boolean }
   | { ok: false; reason: "no-key" | "failed" };
 
-// near: 이 점 주변(반경 m)에서 찾는다(좌표 새로 받기, ③). 공식 문서의 x·y·radius(최대 20000).
+// near: 이 점 주변(반경 m)에서 가까운 순으로 찾는다(좌표 새로 받기, ③). 공식 문서의 x·y·radius(최대 20000)·sort=distance —
+// 정확도순이면 같은 이름의 체인점이 많을 때 그 장소가 첫 쪽에 오지 않아 못 찾은 것으로 세진다.
 export async function searchKakaoKeyword(
   query: string,
   page: number,
@@ -92,6 +93,7 @@ export async function searchKakaoKeyword(
     params.set("x", String(near.lng));
     params.set("y", String(near.lat));
     params.set("radius", String(Math.min(20000, Math.max(0, near.radius))));
+    params.set("sort", "distance");
   }
   const res = await kakaoGet("장소 검색", key, `${KEYWORD_URL}?${params}`);
   if (!res) return { ok: false, reason: "failed" };

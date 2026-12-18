@@ -192,6 +192,9 @@ function insertedPlaceRow(v: {
       "kakao_place_id",
     ),
     kakaoName: sql<string | null>`${v.kakaoName}::text`.as("kakao_name"),
+    // 시군구 코드·못 찾은 횟수(#287 ③)는 넣을 때 비운다(지도 칸 로더가 채운다).
+    krSggCode: sql<string | null>`NULL::text`.as("kr_sgg_code"),
+    kakaoMisses: sql<number | null>`NULL::smallint`.as("kakao_misses"),
     label: sql<string>`${v.label}::text`.as("label"),
     lat: sql<number>`${v.coords.lat}::double precision`.as("lat"),
     lng: sql<number>`${v.coords.lng}::double precision`.as("lng"),
