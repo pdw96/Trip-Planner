@@ -14,7 +14,8 @@ export type WalkSummary = {
   polyline: string | null;
 };
 
-export type Notice = "kr" | "jp" | "other";
+// kakao: 국내 여행(#287 ③)의 카카오 대중교통은 출발 시각을 받지 않는다는 안내.
+export type Notice = "kr" | "jp" | "other" | "kakao";
 
 export type FallbackRule = { askWalk: boolean; notice: Notice | null };
 
@@ -33,6 +34,7 @@ export const NOTICES: Record<Notice, string> = {
   kr: "국내에서는 대중교통 길찾기만 돼요. Google 지도의 국내 도보·자동차 길찾기는 지도 데이터 반출 규제로 막혀 있다가 2026년 11월 규제가 풀렸고, Google 이 아직 출시하지 않았어요.",
   jp: "일본은 Google 이 앱에 대중교통 정보를 주지 않아요. Google 지도에서는 볼 수 있어요.",
   other: "이 지역은 Google 이 대중교통 정보를 주지 않아요.",
+  kakao: "카카오 대중교통 기준이에요. 출발 시각은 반영하지 않아요.",
 };
 
 const FAILED_TEXT = "이동 정보를 불러오지 못했어요.";
