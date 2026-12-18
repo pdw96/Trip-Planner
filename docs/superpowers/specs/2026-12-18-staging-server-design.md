@@ -1,6 +1,6 @@
 # 시험 서버(스테이징) 설계 — #292
 
-2026-12-18. 사용자와 브레인스토밍으로 정했다. 상태: 사용자 승인 대기.
+2026-12-18. 사용자와 브레인스토밍으로 정했다. 상태: 사용자 승인 대기. 시험 서버는 이 PR 머지 전에 세운다(§10).
 
 ## 1. 왜
 
@@ -152,7 +152,20 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 - Vercel 예약 작업(만료 세션 정리)은 프로덕션 배포에서만 돈다 — 만드는 사람이 Vercel 문서로 확인하고 README 에 적는다. 정리 주소는 `CRON_SECRET` 이 없어 시험 서버에서 404 다.
 - 오류 알림(#263) 모니터가 시험 서버 5xx 로 운영자에게 알리지 않게 환경을 production 으로 거르는지 확인한다(사용자가 Vercel 콘솔에서, 결과를 README 에).
 
-## 10. 위험 경로와 확인
+## 10. 순서 (사용자 결정: 머지 전에 세운다)
+
+이 PR 이 시험 서버에 처음 올라가는 PR 이다. 확인된 것만 프로덕션에 낸다는 원칙을 이 PR 부터 따른다.
+
+1. 세션: 코드·`infra/staging/`·문서를 PR 에 올리고 단위 시험·로컬 확인·`/code-review`·`/security-review`.
+2. 사용자: 위험 경로 승인(`human-approved`)은 아직 붙이지 않는다(붙이면 자동 머지가 켜질 수 있다). 대신 PR 브랜치로 Cloud Shell 에서 `infra/staging` plan → 세션이 요약 확인 → apply. 비밀 값은 이때 입력한다.
+3. 사용자: Cloud SQL Studio 에서 DB 권한 SQL(GRANT 먼저, REVOKE 나중). 바꾸기 전 권한(`\l` 의 접근 권한 칸)을 먼저 남긴다. 되돌리기: `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC`.
+4. 사용자: 카카오 JS SDK 도메인에 시험 주소 등록, 오류 알림 모니터의 환경 거름 확인.
+5. 세션: 이 PR 을 `staging` 에 올린다(§7 의 push 확인도 여기서). READY·`migrate:` 줄·시험 계정 로그인·카카오 지도·비로그인 브라우저로 Vercel 보호 확인. 문제가 나오면 같은 PR 에서 고치고 다시 올린다.
+6. 사용자: 휴대폰으로 시험 서버를 열어 본다(#117 에 항목). 괜찮으면 `human-approved` → 리뷰 종료 기준대로 머지.
+
+`docs/access-rights.md` 줄은 이 PR 에 넣고, 실제 적용 날짜는 3 이 끝난 뒤 같은 PR 에서 채운다.
+
+## 11. 위험 경로와 확인
 
 위험 경로를 많이 건드린다: `src/lib/db-target.ts`, `scripts/migrate.mjs`, `src/app/api/auth/staging-login/`, `infra/staging/`, `.github/`(CI·`human-gate` 의 `RISKY_FILES` 에 `src/lib/staging.ts`), `CLAUDE.md`, `.claude/`, `.env.example`. `human-approved` 가 필요하다.
 
@@ -162,7 +175,7 @@ DB 권한 SQL(초기 한 번, 프로덕션 루트의 'DB 초기 설정' 과 같�
 - 적용 뒤: 첫 `staging` 배포 READY, `migrate:` 줄, 휴대폰 너비로 시험 서버 첫 화면·카카오 지도. 사용자가 휴대폰으로 열어 보는 것은 #117.
 - `/code-review`, `/security-review`(인증 코드).
 
-## 11. 만드는 사람에게 맡기는 것
+## 12. 만드는 사람에게 맡기는 것
 
 - 시험 서버 표지의 모양, 로그인 양식의 문구 세부.
 - Better Auth 로 세션을 만드는 정확한 방법(공식 문서로).
