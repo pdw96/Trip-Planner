@@ -8,6 +8,8 @@ export const PRIVACY_VERSIONS = [
     memberAccessLog: true,
     naverLocalSearch: true,
     appInquiry: true,
+    // 시행 전에 더함(#287, 사용자 결정 2026-12-18). 이 판의 8번이 카카오를 적는다.
+    kakaoMaps: true,
   },
   {
     effective: "2026-12-13",
