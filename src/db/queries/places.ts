@@ -503,11 +503,14 @@ export async function setPlaceCoords(
 // day-route.ts basesForDay 가 마지막 날 끝점 숙소를 두지 않는 것과 같다. 하루짜리 여행은 숙소를 세지 않는다). 잔뼈·'가 볼 곳'만 있는 장소는 세지 않는다.
 // 숙소의 "첫날에 걸리는 행"은 place_id 가 NULL 인 행까지 포함해 첫날 이하 최대 start_date 를 고른 뒤 장소가 있을 때만 센다
 // (NULL 행 = 이날부터 숙소 없음). 숙소 행의 date 는 greatest(start_date, 여행 start_date).
+// 카카오 장소(#287 ③)는 Google 지역 칸이 비어 있고 kr_sgg_code 로 센다(trip-regions.ts 의 toStop → placeRegionIds).
 export type CountedPlaceRow = {
   tripId: string;
   date: string;
   lodging: boolean;
   placeId: string;
+  kakaoPlaceId: string | null;
+  krSggCode: string | null;
 } & RegionIds;
 
 type RawRow = {
@@ -518,6 +521,8 @@ type RawRow = {
   country_place_id: string | null;
   region_place_id: string | null;
   city_place_id: string | null;
+  kakao_place_id: string | null;
+  kr_sgg_code: string | null;
 };
 
 // 정렬: 여행 → 날짜 → 일정 먼저(숙소 뒤) → position NULLS LAST → time NULLS LAST → created_at → id.
@@ -533,10 +538,11 @@ export async function listCountedPlaces(
     sql`, `,
   );
   const result = await db.execute<RawRow>(sql`
-    SELECT trip_id, date, lodging, place_id, country_place_id, region_place_id, city_place_id
+    SELECT trip_id, date, lodging, place_id, country_place_id, region_place_id, city_place_id,
+      kakao_place_id, kr_sgg_code
     FROM (
       SELECT trips.id AS trip_id, si.date::text AS date, false AS lodging, p.id AS place_id,
-        p.country_place_id, p.region_place_id, p.city_place_id,
+        p.country_place_id, p.region_place_id, p.city_place_id, p.kakao_place_id, p.kr_sgg_code,
         si.date AS sort_date, si.position AS sort_position, si.time AS sort_time,
         si.created_at AS sort_created, si.id AS sort_id
       FROM trips
@@ -547,7 +553,7 @@ export async function listCountedPlaces(
       WHERE trips.id IN (${idList}) AND ${accessibleTrips(userId)}
       UNION ALL
       SELECT trips.id, greatest(tb.start_date, trips.start_date)::text, true, p.id,
-        p.country_place_id, p.region_place_id, p.city_place_id,
+        p.country_place_id, p.region_place_id, p.city_place_id, p.kakao_place_id, p.kr_sgg_code,
         greatest(tb.start_date, trips.start_date), NULL::int, NULL::time,
         tb.created_at, NULL::uuid
       FROM trips
@@ -569,5 +575,7 @@ export async function listCountedPlaces(
     countryPlaceId: r.country_place_id,
     regionPlaceId: r.region_place_id,
     cityPlaceId: r.city_place_id,
+    kakaoPlaceId: r.kakao_place_id,
+    krSggCode: r.kr_sgg_code,
   }));
 }

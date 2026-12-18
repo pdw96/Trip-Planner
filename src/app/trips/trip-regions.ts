@@ -5,6 +5,7 @@ import { type NaverRule, naverRule } from "@/lib/leg-display";
 import { naverLocalSearchActive } from "@/lib/privacy-versions";
 import {
   placeNaverHint,
+  placeRegionIds,
   placeRegionLabel,
   tripRegions,
 } from "@/lib/region-lookup";
@@ -26,11 +27,8 @@ export function toStop(r: CountedPlaceRow): TripStop {
     placeId: r.placeId,
     date: r.date,
     lodging: r.lodging,
-    ids: {
-      countryPlaceId: r.countryPlaceId,
-      regionPlaceId: r.regionPlaceId,
-      cityPlaceId: r.cityPlaceId,
-    },
+    // 카카오 장소(#287 ③)는 시군구 코드로 지역 표의 열쇠를 찾는다.
+    ids: placeRegionIds(r),
   };
 }
 

@@ -2,7 +2,11 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { KR_COUNTRY_PLACE_ID, regionCountryTables } from "@/lib/region-lookup";
+import {
+  KR_COUNTRY_PLACE_ID,
+  regionCountryTables,
+  sggRegionTables,
+} from "@/lib/region-lookup";
 import type { StatsRaw } from "@/lib/stats-shape";
 
 // 통계 주소의 원재료. 집계는 이 SQL 안에서 끝나고 개수·분포만 나온다(사람별 행을 앱으로 가져오지 않는다).
@@ -19,7 +23,8 @@ import type { StatsRaw } from "@/lib/stats-shape";
 //   한국 규칙(src/lib/regions.ts 의 countsKorea): 나라를 아는 세는 장소가 모두 한국이거나, 한국 숙소가 있거나, 어느 날
 //   (숙소 아닌 장소, 같은 장소 한 번) 모두 한국이고 2곳 이상이면 한국을 세고, 아니면 한국 장소를 뺀다. 나라를 아는 장소가 없는
 //   여행은 null 로 한 번. 장소의 나라는 regionLabel 처럼 정한다: country_place_id 가 표의 나라 ID 면 그것, 아니면 region_place_id 가 표의 도·광역시면 그 나라,
-//   아니면 모름(무시). 코드가 같은 나라 ID 는 shapeStats 가 합친다.
+//   아니면 모름(무시). 코드가 같은 나라 ID 는 shapeStats 가 합친다. 카카오 장소(#287 ③, kakao_place_id 있음)는 Google 지역 칸이
+//   비어 있어 나라 = 한국, 도 = 시군구 코드(kr_sgg_code)를 시군구 표(src/lib/region-sgg.ts)로 바꾼 도·광역시다(여행 한 줄과 같다).
 // - 숙소 = 장소가 정해진 trip_bases 행(place_id NULL 은 "이날부터 숙소 없음" 표시라 세지 않는다).
 // - 주는 월요일 시작(한국 시간), 퍼널은 가입한 달(한국 시간) 코호트.
 // - user.created_at·session.created_at·session.updated_at 은 시간대 없는 칸이라 UTC 로 읽는다.
@@ -29,6 +34,9 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
   const countryIds = JSON.stringify(tables.countryIds);
   const regionIds = JSON.stringify(tables.regionIds);
   const regionCountryIds = JSON.stringify(tables.regionCountryIds);
+  const sgg = sggRegionTables();
+  const sggCodes = JSON.stringify(sgg.codes);
+  const sggRegionIds = JSON.stringify(sgg.regionIds);
   const result = await db.execute<{ stats: StatsRaw }>(sql`
     WITH c AS (
       SELECT (${asOfDate}::date::timestamp AT TIME ZONE 'Asia/Seoul') AS cutoff
@@ -46,6 +54,19 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
       FROM jsonb_array_elements_text(${regionIds}::jsonb) WITH ORDINALITY AS r(value, n)
       JOIN jsonb_array_elements_text(${regionCountryIds}::jsonb) WITH ORDINALITY AS c(value, n) USING (n)
     ),
+    sr AS (
+      SELECT s.value AS sgg_code, r.value AS region_id
+      FROM jsonb_array_elements_text(${sggCodes}::jsonb) WITH ORDINALITY AS s(value, n)
+      JOIN jsonb_array_elements_text(${sggRegionIds}::jsonb) WITH ORDINALITY AS r(value, n) USING (n)
+    ),
+    ep AS (
+      SELECT places.id, places.trip_id, places.category, places.created_at,
+        CASE WHEN places.kakao_place_id IS NULL THEN places.country_place_id
+          ELSE ${KR_COUNTRY_PLACE_ID} END AS country_place_id,
+        CASE WHEN places.kakao_place_id IS NULL THEN places.region_place_id
+          ELSE (SELECT sr.region_id FROM sr WHERE sr.sgg_code = places.kr_sgg_code) END AS region_place_id
+      FROM places
+    ),
     counted AS (
       SELECT lt.id AS trip_id, si.date, false AS lodging, p.id AS place_id,
         p.country_place_id, p.region_place_id
@@ -54,7 +75,7 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
         AND si.for_user_id IS NULL AND si.place_id IS NOT NULL
         AND si.date BETWEEN lt.start_date AND lt.end_date
         AND si.created_at < (SELECT cutoff FROM c)
-      JOIN places p ON p.id = si.place_id AND p.trip_id = lt.id
+      JOIN ep p ON p.id = si.place_id AND p.trip_id = lt.id
         AND p.created_at < (SELECT cutoff FROM c)
       UNION ALL
       SELECT lt.id, greatest(tb.start_date, lt.start_date), true, p.id, p.country_place_id, p.region_place_id
@@ -65,7 +86,7 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
             WHERE b.trip_id = lt.id AND b.start_date <= lt.start_date
               AND b.created_at < (SELECT cutoff FROM c)))
         AND greatest(tb.start_date, lt.start_date) < lt.end_date
-      JOIN places p ON p.id = tb.place_id AND p.trip_id = lt.id
+      JOIN ep p ON p.id = tb.place_id AND p.trip_id = lt.id
         AND p.created_at < (SELECT cutoff FROM c)
     ),
     known AS (
@@ -95,7 +116,7 @@ export async function loadStatsRaw(asOfDate: string): Promise<StatsRaw> {
       SELECT id, NULL FROM lt WHERE id NOT IN (SELECT trip_id FROM known)
     ),
     p AS (
-      SELECT trip_id, category, country_place_id, region_place_id FROM places
+      SELECT trip_id, category, country_place_id, region_place_id FROM ep
       WHERE trip_id IN (SELECT id FROM lt) AND created_at < (SELECT cutoff FROM c)
     ),
     s AS (

@@ -33,7 +33,11 @@ import {
   type SeenRegion,
 } from "@/lib/region-confirm";
 import { EMPTY_REGION_IDS, needsRegionCheck } from "@/lib/region-ids";
-import { placeNaverHint, placeRegionLabel } from "@/lib/region-lookup";
+import {
+  placeNaverHint,
+  placeRegionIds,
+  placeRegionLabel,
+} from "@/lib/region-lookup";
 import { tripDays } from "@/lib/schedule";
 import { logServerError } from "@/lib/server-error";
 import { isTripKind, placeProvider } from "@/lib/trip-kind";
@@ -380,12 +384,9 @@ async function refreshStaleBoneCoords(
 
 const BONE_COORDS_CONCURRENCY = 10;
 
+// 카카오 장소(#287 ③)는 시군구 코드로 지역 표의 열쇠를 찾는다(국내 여행에는 지역 칸이 없어 이름만 보인다).
 function placeRegion(p: Place): Pick<PanelPlace, "regionLabel" | "region"> {
-  const region = {
-    countryPlaceId: p.countryPlaceId,
-    regionPlaceId: p.regionPlaceId,
-    cityPlaceId: p.cityPlaceId,
-  };
+  const region = placeRegionIds(p);
   return { regionLabel: placeRegionLabel(region).label, region };
 }
 

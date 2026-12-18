@@ -1,14 +1,17 @@
 import "server-only";
 import { cache } from "react";
 import type { RegionIds } from "./region-ids";
+import { SGG_REGION_ROWS } from "./region-sgg";
 import { REGION_ROWS } from "./region-table";
 import {
   indexRegions,
+  indexSggRegions,
   isMetroCounty,
   isValidRegionPick,
   naverRegionHint,
   regionLabel,
   regionPickerOptions,
+  sggRegionIds,
   type TripRegionSummary,
   type TripStop,
   tripRegionSummary,
@@ -25,6 +28,8 @@ const index = indexRegions(REGION_ROWS);
 const KR_ROW = REGION_ROWS.find((r) => r[1] === "country" && r[2] === "KR");
 if (!KR_ROW) throw new Error("지역 표에 한국 나라 행이 없다");
 export const KR_COUNTRY_PLACE_ID: string = KR_ROW[0];
+
+const sggIndex = indexSggRegions(SGG_REGION_ROWS);
 
 // 표에 없는 ID 는 요청마다 한 번만 로그에 남긴다(Google ID 라 남겨도 된다, 설계 §6.7).
 const loggedThisRequest = cache(() => new Set<string>());
@@ -145,5 +150,48 @@ export function regionCountryTables(): {
     countryIds,
     regionIds,
     regionCountryIds,
+  };
+}
+
+// 카카오 장소(#287 ③)의 지역 열쇠. 시군구 코드를 표로 바꾼다(나라는 늘 한국). 표에 없는 코드는 요청마다 한 번 로그한다
+// (행정구역 개편 신호 — scripts/region-table/sgg.mjs 로 표를 다시 만든다). 코드는 회원 데이터가 아니라 행정구역 번호다.
+export function kakaoRegionIds(krSggCode: string | null): RegionIds {
+  const { ids, unknown } = sggRegionIds(
+    sggIndex,
+    KR_COUNTRY_PLACE_ID,
+    krSggCode,
+  );
+  if (unknown && krSggCode !== null) {
+    const logged = loggedThisRequest();
+    const key = `sgg:${krSggCode}`;
+    if (!logged.has(key)) {
+      logged.add(key);
+      console.warn(`[regions] 표에 없는 시군구 코드: ${krSggCode}`);
+    }
+  }
+  return ids;
+}
+
+// 장소 행의 지역 열쇠. 카카오 장소는 시군구 코드로, Google 장소는 저장한 지역 Place ID 그대로.
+export function placeRegionIds(p: {
+  kakaoPlaceId: string | null;
+  krSggCode: string | null;
+  countryPlaceId: string | null;
+  regionPlaceId: string | null;
+  cityPlaceId: string | null;
+}): RegionIds {
+  if (p.kakaoPlaceId !== null) return kakaoRegionIds(p.krSggCode);
+  return {
+    countryPlaceId: p.countryPlaceId,
+    regionPlaceId: p.regionPlaceId,
+    cityPlaceId: p.cityPlaceId,
+  };
+}
+
+// 통계 SQL 이 카카오 장소의 도를 정하게 넘기는 표 조각(두 배열은 같은 순서): 시군구 코드와 그 도·광역시 ID.
+export function sggRegionTables(): { codes: string[]; regionIds: string[] } {
+  return {
+    codes: SGG_REGION_ROWS.map((r) => r[0]),
+    regionIds: SGG_REGION_ROWS.map((r) => r[1]),
   };
 }
