@@ -17,7 +17,10 @@ export type WalkSummary = {
 // kakao: 국내 여행(#287 ③)의 카카오 대중교통은 출발 시각을 받지 않는다는 안내.
 export type Notice = "kr" | "jp" | "other" | "kakao";
 
-export type FallbackRule = { askWalk: boolean; notice: Notice | null };
+export type FallbackRule = {
+  askWalk: boolean;
+  notice: Exclude<Notice, "kakao"> | null;
+};
 
 export type LegResult =
   | { kind: "transit"; transit: TransitSummary }

@@ -9,6 +9,7 @@ import {
   KAKAO_SINGLE_PIN_LEVEL,
   kakaoSdkUrl,
 } from "@/lib/kakao-map";
+import { decodePolyline } from "@/lib/polyline";
 import {
   FALLBACK_CENTER,
   type LatLngLiteral,
@@ -295,19 +296,22 @@ function KakaoPin({
 
 // 선 하나 = 폴리라인 하나. 모양·색·좌표가 바뀌면 새로 그린다.
 function KakaoLine({ ready, line }: { ready: Ready; line: MapLine }) {
+  // 경로 선(#287 ③ 카카오 대중교통)은 인코딩 폴리라인을 풀어 그린다. 풀 수 없으면 양 끝 직선.
   // 좌표는 값으로 비교한다(그릴 때마다 새 배열이 와도 같은 선이면 다시 그리지 않는다).
-  const pathKey = line.path.map((p) => `${p.lat},${p.lng}`).join(";");
+  const pathKey = line.encodedPath
+    ? `enc:${line.encodedPath}`
+    : line.path.map((p) => `${p.lat},${p.lng}`).join(";");
   const color =
     line.style === "faint"
       ? FAINT_COLOR
       : lineHex(line.dayNumber ?? 1, "light");
-  const pathRef = useRef(line.path);
-  pathRef.current = line.path;
+  const pathRef = useRef(line);
+  pathRef.current = line;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 좌표는 pathKey 로 비교하고 ref 로 읽는다
   useEffect(() => {
     const polyline = new ready.api.Polyline({
-      path: pathRef.current.map((p) => toLatLng(ready.api, p)),
+      path: linePath(pathRef.current).map((p) => toLatLng(ready.api, p)),
       ...LINE_STYLES[line.style],
       strokeColor: color,
     });
@@ -316,6 +320,12 @@ function KakaoLine({ ready, line }: { ready: Ready; line: MapLine }) {
   }, [ready, pathKey, line.style, color]);
 
   return null;
+}
+
+function linePath(line: MapLine): LatLngLiteral[] {
+  if (line.style !== "route" || !line.encodedPath) return line.path;
+  const decoded = decodePolyline(line.encodedPath);
+  return decoded.length >= 2 ? decoded : line.path;
 }
 
 // 경로 선(③ 의 카카오 대중교통)은 실선, 직선 구간은 점선, 기준점 → 장소는 옅은 선. Google 칸과 같은 굵기·짙기.

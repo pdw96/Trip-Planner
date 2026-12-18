@@ -11,7 +11,10 @@ const step = (type, points, vehicles = []) => ({
 
 const ok = (steps, props = {}) => ({
   status: "OK",
-  properties: { total: 1, landingURL: "https://map.kakao.com/link/by/traffic/x" },
+  properties: {
+    total: 1,
+    landingURL: "https://map.kakao.com/link/by/traffic/x",
+  },
   routes: [
     {
       properties: { type: "BUS", totalTime: 2115, transfers: 0, ...props },
@@ -70,13 +73,9 @@ test("지하철 + 환승: 응답의 환승 횟수", () => {
 
 test("환승 횟수가 없으면 탄 횟수 - 1", () => {
   const result = parse(
-    ok(
-      [
-        step("BUS", [], [{ name: "1" }]),
-        step("BUS", [], [{ name: "2" }]),
-      ],
-      { transfers: undefined },
-    ),
+    ok([step("BUS", [], [{ name: "1" }]), step("BUS", [], [{ name: "2" }])], {
+      transfers: undefined,
+    }),
   );
   assert.equal(result.transit.transfers, 1);
   assert.equal(result.transit.polyline, null);
@@ -115,10 +114,7 @@ test("잘못된 요청·모양 틀림은 실패", () => {
   assert.deepEqual(parse({ status: "INVALID_REQUEST" }), { kind: "failed" });
   assert.deepEqual(parse(null), { kind: "failed" });
   assert.deepEqual(parse({ status: "OK" }), { kind: "failed" });
-  assert.deepEqual(
-    parse(ok([], { totalTime: "12" })),
-    { kind: "failed" },
-  );
+  assert.deepEqual(parse(ok([], { totalTime: "12" })), { kind: "failed" });
 });
 
 test("한국 밖·숫자 아닌 점은 버린다", () => {
