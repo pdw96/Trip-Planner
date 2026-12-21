@@ -502,6 +502,11 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     "CLAUDE.md",
     "AGENTS.md",
     ".mcp.json",
+    // 하위 폴더의 지시 파일도 세션(CLAUDE.md·.claude/skills)과 Codex(AGENTS.md)가 읽는다.
+    "docs/CLAUDE.md",
+    "src/AGENTS.md",
+    "src/.claude/skills/x/SKILL.md",
+    "src/app/.claude/settings.json",
   ])
     assert.equal(isControlPlane(f), true, f);
   for (const f of [
@@ -510,9 +515,13 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     "infra/sql.tf",
     "vercel.json",
     "package.json",
-    "docs/CLAUDE.md",
     "docs/.github/x",
+    "docs/.mcp.json",
     ".claude-notes.md",
+    "src/.claude-notes/x.md",
+    "CLAUDE.md.bak",
+    "notCLAUDE.md",
+    "docs/notAGENTS.md",
   ])
     assert.equal(isControlPlane(f), false, f);
 });
