@@ -198,6 +198,8 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
+   첫 배포 뒤 시험 서버에서 **해외 장소를 하나 넣어** 서버 키를 확인한다. '장소를 찾지 못했어요' 이고 Vercel 로그(Logs → Environment **Preview** — 사용자 지정 환경은 Preview 로 묶여 보인다 → `[places]`)가 `400 INVALID_ARGUMENT` 면 키 문자열이 틀렸다(2026-12-21 실제로 그랬다). 다시 apply 하지 않고 아래 '대시보드에서 환경 변수를 고칠 때' 대로 값만 바꾼다(값은 Terraform 상태에 없어 plan 이 달라지지 않는다).
+
    세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
 
    적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
@@ -321,7 +323,16 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 비로그인 브라우저(시크릿 창, Vercel 에 로그인하지 않은 휴대폰)로 `https://<시험 주소>` 를 연다. Vercel 로그인 화면이 나오면 보호가 막는 것이다 — 사용자는 한 번 Vercel 로그인하면 되고, 세션 확인에는 'Protection Bypass for Automation' 값이 네트워크 시크릿으로 필요하다(위 표). 앱 첫 화면(시험 비밀번호 양식)이 바로 나오면 막지 않는 것이다 — 32자 이상 무작위 비밀번호라 그대로도 안전하다(설계 §8.3). 결과를 이 줄 아래에 적는다.
 
-- 결과: (첫 배포 뒤 채움)
+- 결과(2026-12-21): 막는다 — 프로젝트 보호가 `all_except_custom_domains` 라 `*.vercel.app` 시험 주소에 Vercel 로그인 화면이 나온다. 사용자는 휴대폰에서 Vercel 로그인 한 번으로 쓰고, 세션은 시험 서버 화면을 열지 않기로 했다(사용자 결정 — 'Protection Bypass for Automation' 은 만들지 않음). 세션은 Vercel MCP 로 배포 READY·빌드 로그만 본다.
+
+### 대시보드에서 환경 변수를 고칠 때
+
+2026-12-21 시험 서버 키를 고치다 프로덕션 `GOOGLE_MAPS_SERVER_KEY` 줄을 고쳐 프로덕션 해외 장소 넣기·하루 동선·지역 채우기가 약 1시간 40분 멈췄다(출시 PR #301 본문). 같은 이름의 줄이 환경마다 따로 있다.
+
+- Environment Variables 목록 위 환경 고르기로 **먼저 거른다**(`staging` 또는 Production). 시험 서버 줄은 설명이 "시험 서버(#292, infra/staging)…" 이고, 프로덕션 줄은 설명이 비어 있다. Edit 창에서 환경 체크를 바꾸지 않는다.
+- 지도 키 이름(지도 프로젝트 → 사용자 인증 정보): 프로덕션 서버 키 = **Maps Platform API Key**(앱 제한 없음, API 3개), 프로덕션 브라우저 키 = "trip-planner 운영 브라우저"(HTTP 리퍼러 제한 — 서버 칸에 넣으면 403 `PERMISSION_DENIED`), 시험 서버 키 = `trip-planner-staging-server`, 시험 브라우저 키 = "Trip-Planner staging browser (#292)"(Terraform).
+- 환경 변수는 새 배포부터 들어간다. Redeploy 는 고친 환경의 배포에서 누르고 창의 대상 환경을 본다(시험 서버 = 브랜치 `dev`, 환경 표시가 Production 이 아닌 것).
+- 프로덕션이 깨졌으면 먼저 같은 커밋의 앞 프로덕션 배포로 Instant Rollback 한다(배포는 만들 때의 환경 변수를 품는다. 롤백 금지선 확인). **롤백 뒤에는 새 프로덕션 배포가 자동으로 올라가지 않는다** — 고친 뒤 Redeploy 한 배포를 Promote 해야 프로덕션이 바뀌고 롤백 상태도 풀린다. 어느 배포가 응답하는지는 프로덕션 주소의 캐시 안 되는 경로(없는 페이지)의 응답 안 `dpl_…` 로 본다.
 
 ### 세션이 시험 서버를 여는 길 (설계 §10)
 
