@@ -8,6 +8,8 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    # 업데이트 PR 은 dev 로 받는다(#292).
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -60,6 +62,8 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    # 업데이트 PR 은 dev 로 받는다(#292).
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
