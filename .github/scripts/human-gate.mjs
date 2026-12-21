@@ -7,7 +7,7 @@
 // PR 의 기준 브랜치에 따라 판정한다(gatePolicy).
 // - `main`(출시·급한 수정, release): 바뀐 파일과 상관없이 늘 라벨이 필요하다. 승인은 PR 머리 커밋에 묶인다.
 //   승인 뒤 머리 커밋이 바뀌면(`dev` 에 새 머지 등) 승인이 풀린다. 문구에는 위험 경로 목록을 보인다.
-// - `dev`(control): 통제면(isControlPlane — .github/·.claude/·CLAUDE.md·AGENTS.md(.override.md)·.mcp.json)을 건드렸을 때만 라벨이 필요하다.
+// - `dev`(control): 통제면(isControlPlane — .github/·.claude/·CLAUDE(.local).md·AGENTS(.override).md·.mcp.json)을 건드렸을 때만 라벨이 필요하다.
 //   세션이 기본 브랜치(dev)의 설정·규칙으로 일하고, dev 의 게이트가 다음 dev PR 을 판정하기 때문이다.
 //   그 밖의 위험 경로는 dev 에서는 시험 서버에만 닿으므로 출시 PR 에서 본다.
 // - 그 밖(risky): 위험 경로를 건드렸을 때만 라벨이 필요하다(#292 이전과 같다).
@@ -105,13 +105,15 @@ export function isRisky(file) {
 
 // #292: 통제면 — 세션·리뷰어의 권한·규칙과 게이트 자신. `dev` 로 가는 PR 은 이것만 사람이 본다.
 // 기준은 여기 한 곳이다.
-// - 이름이 CLAUDE.md·AGENTS.md·AGENTS.override.md 인 파일은 깊이와 상관없이: Claude Code 는 하위 폴더의 CLAUDE.md 를,
+// - 이름이 CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md 인 파일은 깊이와 상관없이: Claude Code 는 하위 폴더의 CLAUDE.md 를,
 //   Codex 는 하위 폴더의 AGENTS.md 와, 같은 폴더에서 그보다 먼저 찾는 AGENTS.override.md 를 지시로 읽는다.
 // - 어느 깊이든 `.claude/` 폴더 안: Claude Code 가 하위 폴더의 `.claude/skills/` 등도 찾아 쓴다.
 // - 저장소 루트의 `.github/`(워크플로·게이트 스크립트)와 `.mcp.json`(MCP 서버 설정).
 // 이것들이 사람 확인 없이 dev 에 들어가면 다음 세션이나 다음 dev PR 의 판정을 리뷰 전 코드가 바꿀 수 있다.
 export const CONTROL_PLANE_NAMES = Object.freeze([
   "CLAUDE.md",
+  // Claude Code 가 CLAUDE.md 와 함께 읽는 개인 지시 파일. .gitignore 에 없어 커밋될 수 있다.
+  "CLAUDE.local.md",
   "AGENTS.md",
   "AGENTS.override.md",
 ]);
@@ -333,7 +335,7 @@ const POLICY_NOTE = {
   release: () =>
     "기준 브랜치 `main`: 출시 PR 은 늘 사람 승인이 필요하고, 승인은 머리 커밋에 묶입니다.",
   control: () =>
-    "기준 브랜치 `dev`: 통제면(.github/·.mcp.json, 어느 폴더든 .claude/·CLAUDE.md·AGENTS.md·AGENTS.override.md)을 건드렸을 때만 사람 승인이 필요합니다.",
+    "기준 브랜치 `dev`: 통제면(.github/·.mcp.json, 어느 폴더든 .claude/·CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md)을 건드렸을 때만 사람 승인이 필요합니다.",
   risky: (base) =>
     `기준 브랜치 \`${base}\`: 위험 경로를 건드렸을 때만 사람 승인이 필요합니다.`,
 };

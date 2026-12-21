@@ -177,13 +177,14 @@ export function planMigrations<
   };
 }
 
-// 시험 DB 의 적용 기록이 저장소와 어긋났는지(건너뛴 것이 있거나, 저장소에 없는 기록이 있음). 어긋나면 시험 DB 를 비우고 다시 만든다.
+// 시험 DB 의 적용 기록이 저장소와 어긋났는지(건너뛴 것이 있거나, 저장소에 시각·해시가 모두 같은 마이그레이션이 없는 기록이 있음).
+// 어긋나면 시험 DB 를 비우고 다시 만든다. 시험 DB 기록은 이 스크립트만 쓰므로 시각과 해시가 함께 맞아야 한다:
+// 지우고 db:generate 로 다시 만든 마이그레이션은 SQL 이 같아 해시는 같고 시각만 새것이라, 둘 중 하나만 보면 같은 SQL 을 두 번 적용한다.
 export function migrationsDiverged(
   migrations: readonly { folderMillis: number; hash: string }[],
   appliedRows: readonly { millis: number; hash: string }[],
 ): boolean {
   if (planMigrations(migrations, appliedRows).skipped.length > 0) return true;
-  const millis = new Set(migrations.map((m) => m.folderMillis));
-  const hashes = new Set(migrations.map((m) => m.hash));
-  return appliedRows.some((r) => !millis.has(r.millis) && !hashes.has(r.hash));
+  const known = new Set(migrations.map((m) => `${m.folderMillis}:${m.hash}`));
+  return appliedRows.some((r) => !known.has(`${r.millis}:${r.hash}`));
 }

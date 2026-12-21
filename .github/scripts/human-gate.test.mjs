@@ -512,6 +512,8 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     "src/AGENTS.override.md",
     "src/.claude/skills/x/SKILL.md",
     "src/app/.claude/settings.json",
+    "CLAUDE.local.md",
+    "src/CLAUDE.local.md",
   ])
     assert.equal(isControlPlane(f), true, f);
   for (const f of [
@@ -528,6 +530,7 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     "notCLAUDE.md",
     "docs/notAGENTS.md",
     "AGENTS.override.md.bak",
+    "CLAUDE.local.md.bak",
   ])
     assert.equal(isControlPlane(f), false, f);
 });

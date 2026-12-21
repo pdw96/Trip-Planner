@@ -348,4 +348,20 @@ test("migrationsDiverged", () => {
     ]),
     true,
   );
+  // 다시 만든 마이그레이션: 같은 SQL(해시), 새 시각. 옛 기록 (1, h2) 은 저장소의 (3, h2) 와 다르다.
+  assert.equal(
+    migrationsDiverged(
+      [
+        { folderMillis: 2, hash: "h1" },
+        { folderMillis: 3, hash: "h2" },
+      ],
+      [
+        { millis: 1, hash: "h2" },
+        { millis: 2, hash: "h1" },
+      ],
+    ),
+    true,
+  );
+  // 고친 마이그레이션: 같은 시각, 다른 해시.
+  assert.equal(migrationsDiverged(m, [{ millis: 1, hash: "hx" }]), true);
 });

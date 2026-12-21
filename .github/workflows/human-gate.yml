@@ -1,6 +1,6 @@
 # 사람 확인이 필요한 PR 은 사람이 `human-approved` 라벨을 붙여야 통과합니다. PR 의 기준 브랜치에 따라:
 # - main(출시·급한 수정): 늘 필요. 승인은 PR 머리 커밋에 묶여 머리가 바뀌면 풀립니다.
-# - dev: 통제면(.github/·.claude/·CLAUDE.md·AGENTS.md·AGENTS.override.md·.mcp.json)을 건드렸을 때만.
+# - dev: 통제면(.github/·.claude/·CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md·.mcp.json)을 건드렸을 때만.
 # - 그 밖: 위험 경로(마이그레이션·인증·설정·게이트 자신 등)를 건드렸을 때만.
 # 봇이 붙인 라벨은 승인이 아닙니다. 판정 규칙과 위험 경로·통제면 목록은 .github/scripts/human-gate.mjs 에 있습니다.
 # 설계: docs/superpowers/specs/2026-11-17-ai-native-workflow-design.md (6.4),
