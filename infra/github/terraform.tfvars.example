@@ -1,0 +1,2 @@
+# 이 루트는 tfvars 가 없어도 된다(저장소 이름 기본값 Trip-Planner). 토큰은 GITHUB_TOKEN 환경 변수로만 준다.
+# repository = "Trip-Planner"

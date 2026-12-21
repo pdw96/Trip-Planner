@@ -4,6 +4,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import { stagingLoginEnabled } from "@/lib/staging";
+import { stagingLogin } from "@/lib/staging-login-plugin";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
@@ -27,6 +29,10 @@ export const auth = betterAuth({
       },
     },
   },
+  // 시험 계정 로그인(#292)은 시험 서버 + 긴 비밀번호 + 시험 DB 일 때만 등록한다. 프로덕션에서는 등록되지 않는다(staging.ts).
   // nextCookies 는 항상 마지막 플러그인이어야 합니다.
-  plugins: [nextCookies()],
+  plugins: [
+    ...(stagingLoginEnabled(process.env) ? [stagingLogin()] : []),
+    nextCookies(),
+  ],
 });

@@ -4,6 +4,7 @@
 // 스크립트가 Node 타입 지우기로 직접 import 하므로 지울 수 없는 TS 문법과 server-only 를 쓰지 않는다.
 // 오류 메시지에는 URL 을 넣지 않는다(비밀번호·프로덕션 호스트가 빌드 로그에 남지 않게).
 import { type DbConnection, resolveDbConnection } from "./db-connect.ts";
+import { isStaging, STAGING_DB_SUFFIX } from "./staging.ts";
 
 const LOCAL_HOSTS: readonly string[] = Object.freeze([
   "127.0.0.1",
@@ -52,13 +53,41 @@ function isWellFormedPostgresUrl(url: string): boolean {
 
 export type MigrationTarget =
   | { kind: "skip"; reason: string }
-  | { kind: "apply"; connection: DbConnection; label: string };
+  | {
+      kind: "apply";
+      connection: DbConnection;
+      label: string;
+      // 시험 서버 빌드에서만 붙는다. 프로덕션·dev 결과에는 이 키가 없다.
+      staging?: true;
+    };
 
 export function resolveMigrationTarget(
   env: Record<string, string | undefined>,
   mode: "deploy" | "dev",
 ): MigrationTarget {
   if (mode === "deploy") {
+    if (isStaging(env)) {
+      const db = env.CLOUD_SQL_DATABASE ?? "";
+      if (
+        env.DB_CONNECTION !== "cloudsql" ||
+        !db.endsWith(STAGING_DB_SUFFIX) ||
+        db.length <= STAGING_DB_SUFFIX.length
+      ) {
+        throw new Error(
+          `시험 서버 빌드의 DB 가 시험 DB(…${STAGING_DB_SUFFIX})가 아니라 멈춥니다.`,
+        );
+      }
+      let connection: DbConnection;
+      try {
+        connection = resolveDbConnection(env, "deploy");
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "";
+        throw new Error(
+          `시험 서버 빌드의 DB 연결 설정이 없어 마이그레이션을 적용할 수 없습니다(${detail}).`,
+        );
+      }
+      return { kind: "apply", connection, label: "시험 서버", staging: true };
+    }
     if (env.VERCEL_ENV !== "production") {
       return {
         kind: "skip",
@@ -146,4 +175,16 @@ export function planMigrations<
     pending: migrations.filter((m) => m.folderMillis > last),
     skipped: appliedRows.length < older.length ? unmatched : [],
   };
+}
+
+// 시험 DB 의 적용 기록이 저장소와 어긋났는지(건너뛴 것이 있거나, 저장소에 시각·해시가 모두 같은 마이그레이션이 없는 기록이 있음).
+// 어긋나면 시험 DB 를 비우고 다시 만든다. 시험 DB 기록은 이 스크립트만 쓰므로 시각과 해시가 함께 맞아야 한다:
+// 지우고 db:generate 로 다시 만든 마이그레이션은 SQL 이 같아 해시는 같고 시각만 새것이라, 둘 중 하나만 보면 같은 SQL 을 두 번 적용한다.
+export function migrationsDiverged(
+  migrations: readonly { folderMillis: number; hash: string }[],
+  appliedRows: readonly { millis: number; hash: string }[],
+): boolean {
+  if (planMigrations(migrations, appliedRows).skipped.length > 0) return true;
+  const known = new Set(migrations.map((m) => `${m.folderMillis}:${m.hash}`));
+  return appliedRows.some((r) => !known.has(`${r.millis}:${r.hash}`));
 }

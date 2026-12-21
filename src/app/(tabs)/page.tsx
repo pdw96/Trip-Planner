@@ -6,9 +6,11 @@ import { MiniLine } from "@/app/ui/mini-line";
 import { PrivacyLink } from "@/app/ui/privacy-link";
 import { primaryButtonClass } from "@/app/ui/styles";
 import { getCurrentUser } from "@/lib/session";
+import { isStaging } from "@/lib/staging";
 import { ACCOUNT_DELETED_NOTICE } from "../account/messages";
 import { GoogleSignInButton } from "../auth-buttons";
 import { InAppBrowserNotice } from "../in-app-browser-notice";
+import { StagingSignIn } from "../staging-sign-in";
 import { NextTripSection } from "./next-trip-section";
 
 // `/`: 로그인하지 않았으면 로그인 화면, 로그인했으면 홈(#122). 어느 쪽인지 요청마다 달라 화면 전체를 Suspense 안에서 고른다.
@@ -58,7 +60,8 @@ function SignIn({ deleted }: { deleted: boolean }) {
       {deleted && <p role="status">{ACCOUNT_DELETED_NOTICE}</p>}
       <p className="text-sub">여행 계획을 만들려면 로그인하세요.</p>
       <InAppBrowserNotice />
-      <GoogleSignInButton />
+      {/* 시험 서버(#292)에는 Google 로그인 대신 시험 계정 로그인. */}
+      {isStaging(process.env) ? <StagingSignIn /> : <GoogleSignInButton />}
     </main>
   );
 }
