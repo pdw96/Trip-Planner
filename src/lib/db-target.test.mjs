@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   isLocalDatabase,
   migrationErrorMessage,
+  migrationsDiverged,
   planMigrations,
   resolveMigrationTarget,
 } from "./db-target.ts";
@@ -279,4 +280,72 @@ test("planMigrations does not stop when every older migration has a record", () 
   );
   assert.deepEqual(plan.skipped, []);
   assert.deepEqual(plan.pending, []);
+});
+
+const STAGING = {
+  ...CLOUDSQL,
+  VERCEL_ENV: "preview",
+  VERCEL_TARGET_ENV: "staging",
+  CLOUD_SQL_DATABASE: "trip_planner_staging",
+};
+
+test("deploy on staging targets the staging DB", () => {
+  const t = resolveMigrationTarget(STAGING, "deploy");
+  assert.equal(t.kind, "apply");
+  assert.equal(t.label, "시험 서버");
+  assert.equal(t.staging, true);
+  assert.equal(t.connection.kind, "cloudsql");
+});
+
+test("deploy on staging refuses a non-staging database or url connection", () => {
+  for (const db of ["trip_planner", "trip_planner_staging_x", "", undefined]) {
+    assert.throws(
+      () =>
+        resolveMigrationTarget(
+          { ...STAGING, CLOUD_SQL_DATABASE: db },
+          "deploy",
+        ),
+      String(db),
+    );
+  }
+  assert.throws(() =>
+    resolveMigrationTarget(
+      { ...STAGING, DB_CONNECTION: "url", DATABASE_URL: LOCAL },
+      "deploy",
+    ),
+  );
+});
+
+test("other preview builds still skip", () => {
+  assert.equal(
+    resolveMigrationTarget({ ...CLOUDSQL, VERCEL_ENV: "preview" }, "deploy")
+      .kind,
+    "skip",
+  );
+});
+
+test("production target has no staging flag", () => {
+  const t = resolveMigrationTarget(
+    { ...CLOUDSQL, VERCEL_ENV: "production", VERCEL_TARGET_ENV: "staging" },
+    "deploy",
+  );
+  assert.equal(t.label, "프로덕션");
+  assert.equal("staging" in t, false);
+});
+
+test("migrationsDiverged", () => {
+  const m = [
+    { folderMillis: 1, hash: "h1" },
+    { folderMillis: 2, hash: "h2" },
+  ];
+  assert.equal(migrationsDiverged(m, []), false);
+  assert.equal(migrationsDiverged(m, [{ millis: 1, hash: "h1" }]), false);
+  assert.equal(migrationsDiverged(m, [{ millis: 2, hash: "h2" }]), true);
+  assert.equal(
+    migrationsDiverged(m, [
+      { millis: 1, hash: "h1" },
+      { millis: 3, hash: "hx" },
+    ]),
+    true,
+  );
 });

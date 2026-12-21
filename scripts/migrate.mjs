@@ -13,9 +13,11 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createPool } from "../src/lib/db-connect.ts";
 import {
   migrationErrorMessage,
+  migrationsDiverged,
   planMigrations,
   resolveMigrationTarget,
 } from "../src/lib/db-target.ts";
+import { resetSchemas, seedStagingAccounts } from "./staging-db.mjs";
 
 // pg_advisory_xact_lock 키. 이 앱의 마이그레이션 전용이라 다른 잠금과 겹치지 않을 임의의 고정 값이다.
 const LOCK_KEY = 139_202_612;
@@ -107,6 +109,36 @@ async function applyPending() {
   return pending;
 }
 
+// 시험 서버 전용. 적용 기록이 저장소와 어긋나면 시험 DB 를 비운다. 적용과 같은 잠금을 잡아 동시 빌드와 섞이지 않게 한다.
+async function resetStagingIfDiverged() {
+  if (!migrationsDiverged(migrations, await appliedRows())) return;
+  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  try {
+    await client.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]);
+    await resetSchemas(client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  console.log(
+    "migrate: 시험 DB 를 비우고 다시 만듦(적용 기록이 저장소와 어긋남)",
+  );
+}
+
+async function seedStaging() {
+  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+  try {
+    await client.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]);
+    await seedStagingAccounts(client);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+  console.log("migrate: 시험 계정 A·B 확인");
+}
+
 try {
   pool = createPool(target.connection, {
     max: 1,
@@ -125,6 +157,7 @@ try {
   journal = JSON.parse(
     readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),
   );
+  if (target.staging === true) await resetStagingIfDiverged();
   let applied = null;
   for (let attempt = 1; applied === null; attempt += 1) {
     try {
@@ -143,6 +176,7 @@ try {
       console.log(`migrate: 적용 ${tagOf(migration.folderMillis)}`);
     }
   }
+  if (target.staging === true) await seedStaging();
 } catch (error) {
   if (error instanceof SkippedMigrationsError) {
     console.error(
