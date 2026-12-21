@@ -198,9 +198,9 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
-   세션 확인 뒤 `terraform apply plan.out`. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
+   세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
 
-   적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다. `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다.
+   적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
 
    나중에: 이 루트는 plan 마다 비밀 변수를 넣어야 한다(없으면 묻는다). `secrets_version` 이 그대로면 Vercel 로 보내지 않는다. 비밀 값을 바꿀 때만 `secrets_version` 을 1 올린다 — 그러면 일곱 비밀을 모두 다시 보내고 `BETTER_AUTH_SECRET` 도 새로 만든다(시험 계정이 로그아웃될 뿐이다). 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
 4. **`infra/github/`.** 적용용 GitHub 토큰: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 만료 1일, 권한 Administration·Contents·Issues 읽기·쓰기. 코드 저장소 설정이라 권한 기록 대상이 아니다.
@@ -224,6 +224,8 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
    세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 지금 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없어 적용 뒤 `false` 로 돌아간다(아래 확인) — 필요 승인 수가 0 이라 지금 흐름에는 영향이 없다고 본다(Claude 해석).
 
    확인(세션이 읽기로 본다): `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq .conditions` 가 `refs/heads/main`, `gh api repos/pdw96/Trip-Planner --jq .default_branch` 가 `dev`. 이어서 `terraform plan` 이 `No changes.` 인지 본다.
+
+   Vercel 프로덕션 브랜치도 본다(운영자): Vercel → 프로젝트 → Settings → Environments → Production 의 브랜치 추적(Branch Tracking)이 그대로 `main` 인지. 기본 브랜치를 `dev` 로 바꾼 뒤라 `dev` 로 보이면 `dev` 머지가 바로 프로덕션에 나가니, **곧바로 `main` 으로 되돌리고** 세션에 알린다. 세션도 Vercel MCP 의 `get_project`(읽기 전용)로 `link.productionBranch` 가 `main` 인지 볼 수 있다.
 
    PR 규칙 칸도 본다: `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq '.rules[]|select(.type=="pull_request").parameters'`. `require_extra_approval_for_unattributed_changes` 는 `false` 로 돌아가 있을 것이다 — provider 6.13 이 이 칸을 쓸 수 없어 적용이 기본값으로 덮는다. 다시 켤지는 사용자가 정해 콘솔(Settings → Rules → Rulesets → `main`)에서 켠다. provider 가 모르는 칸이라 켜도 plan 에는 보이지 않지만, 뒤에 `main` 규칙을 바꾸는 적용이 있으면 다시 `false` 가 될 수 있다 — 그때마다 이 확인을 다시 한다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
 
@@ -297,7 +299,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 되돌리기(`postgres` 로, 1·5 의 재설정 절차 안에서): `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC;` — 운영자·`cloudsqlsuperuser` 의 명시 GRANT 는 남아도 해가 없다. 시험 사용자 제한은 `ALTER ROLE "<시험 사용자>" CONNECTION LIMIT -1; ALTER ROLE "<시험 사용자>" RESET statement_timeout;`. 시험 DB 자체는 `infra/staging/` 에서 지운다.
 
-남는 것(받아들임): 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그). 회원 데이터는 아니다.
+남는 것(받아들임): 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그). 회원 데이터는 아니다. 시험 역할의 `statement_timeout` 15초는 시험 빌드의 마이그레이션·잠금 대기에도 걸린다 — 긴 백필이나 시험 빌드 둘이 겹치면 시험 빌드가 실패할 수 있다(시험 서버만). `CONNECTION LIMIT 5` 에 런타임 풀 최대 2라, 시험 서버 인스턴스가 셋 이상 뜨면 연결이 거절될 수 있다.
 
 ### 적용 뒤 `docs/access-rights.md` 에 더할 것 (세션)
 
@@ -305,7 +307,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 - 시험 서비스 계정 `trip-planner-staging`: 프로덕션 Cloud SQL 인스턴스에 IAM DB 사용자로 접속(`cloudsql.client`·`cloudsql.instanceUser`). Vercel `staging` 환경 OIDC 의 새 Workload Identity provider `vercel-staging` 으로만 가장. DB 는 `trip_planner_staging` 만(DB·`public` 소유자, 회원 데이터 없음), `trip_planner` 에는 CONNECT 없음. 연결 5개·`statement_timeout` 15초.
 - PUBLIC CONNECT 회수: 운영자 IAM 사용자와 `cloudsqlsuperuser` 에 `trip_planner` CONNECT 를 **먼저** 명시 GRANT 한 뒤 `trip_planner`·`trip_planner_staging` 의 PUBLIC CONNECT 를 거둠. 바꾸기 전 `datacl`(§7 의 2)을 함께 적는다.
-- `access-log` 싱크(400일 잠금) 필터에서 시험 서비스 계정·시험 DB 사용자를 뺌 — 콜드 스타트마다 붙는 시험 계정 기록이 운영자 접속 검토를 가리지 않게. `infra/` 가 시험 루트보다 먼저 적용됐는지.
+- `access-log` 싱크(400일 잠금) 필터에서 시험 서비스 계정과, 시험 DB 사용자의 `trip_planner_staging` 접속을 뺌(시험 사용자가 `trip_planner` 에 붙으려 한 기록은 남는다) — 콜드 스타트마다 붙는 시험 계정 기록이 운영자 접속 검토를 가리지 않게. `infra/` 가 시험 루트보다 먼저 적용됐는지.
 - 적용용 Vercel 토큰: 팀 전체 범위라 쓰는 동안 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠. 만든 날·지운 날(만료 1일).
 - GitHub 적용 토큰은 코드 저장소 설정이라 적지 않는다.
 
@@ -334,7 +336,7 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
 ### 새 흐름으로 바뀔 때 알아 둘 것
 
 - `pull_request_target` 이라 게이트는 PR 의 **기준 브랜치**에 있는 스크립트로 판정한다. 새 게이트가 `main` 에 들어간 뒤에는 `main` 으로 열려 있던 PR 의 `human-approved` 가 풀린다 — 옛 승인 기록(위험 경로 변경의 해시)이 새 기록(머리 커밋의 해시)과 맞지 않아서다(안전한 쪽으로 틀림). 확인한 뒤 다시 붙이면 된다.
-- 맨 처음 출시 PR(`dev`→`main`)은 아직 `main` 에 있는 **옛 게이트**(위험 경로만 보는)로 판정된다. 그 PR 은 위험 경로를 담고 있어 어차피 `human-approved` 가 필요하다.
+- 맨 처음 출시 PR(`dev`→`main`)은 아직 `main` 에 있는 **옛 게이트**(위험 경로만 보는)로 판정된다. 그 PR 은 위험 경로를 담고 있어 어차피 `human-approved` 가 필요하다. 첫 출시 PR 이 머지될 때까지 `dev` 에 머지하지 않는다(첫 출시 PR 은 `main` 의 옛 게이트로 판정돼 승인이 머리 커밋에 묶이지 않는다). 머지했다면 라벨을 떼고 시험 서버에서 다시 확인한 뒤 붙인다.
 - 비상 절차: 게이트가 고장 나 아무것도 못 낼 때(급한 수정 포함)는 **사용자가** GitHub → Settings → Rules → Rulesets → `main` → Enforcement status 를 Disabled 로 잠시 바꿔 머지한 뒤 곧바로 Active 로 되돌린다. 되돌린 뒤 `infra/github/` 의 `terraform plan` 이 `No changes.` 인지 본다. 세션은 게이트·규칙을 고쳐 통과시키지 않는다.
 
 ## 지키는 것

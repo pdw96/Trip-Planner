@@ -24,7 +24,7 @@ paths:
 
 ## npm·Biome·TypeScript
 
-- lock 은 npm 버전마다 다르게 쓰인다. main 은 npm 11(CI·Dependabot) 결과다. 세션 컨테이너는 npm 10 이라 lock 을 다시 쓸 때는 `npx -y npm@11 install`.
+- lock 은 npm 버전마다 다르게 쓰인다. 기본 브랜치 `dev`(출시로 `main` 에 그대로 간다)의 lock 은 npm 11(CI·Dependabot) 결과다. 세션 컨테이너는 npm 10 이라 lock 을 다시 쓸 때는 `npx -y npm@11 install`.
 - Node 런타임(Vercel `nodeVersion`, CI·`human-gate.yml` 의 `node-version`, 지금 26)을 올릴 때 `dependabot.yml` 의 `@types/node` ignore(`>=27`)도 함께 올린다.
 - Biome 2.6 은 Markdown·YAML·SVG 도 검사한다. Markdown 서식은 꺼 두었고 YAML 은 켜져 있다(`.github/*.yml` 을 고치면 `npm run lint`). `public/` SVG 는 `<title>` 이 있어야 한다. Biome 을 올릴 때마다 `npx biome migrate --write` 로 `$schema` 를 맞춘다(안 맞아도 lint 는 통과해 CI 가 잡지 않는다).
 - TypeScript 7(#74): 전역 타입(`google.maps` 등)은 `tsconfig.json` `types` 에 적어야 들어온다. TS 7 에는 JS 컴파일러 API·`tsserver` 가 없어 Next 는 `tsc` CLI 로 검사한다 — `experimental.useTypeScriptCli` 를 false 로 두지 않는다. tsbuildinfo 는 `types` 에 항목을 **더하는** 변경을 무효화하지 않으니, 더하면 로컬 `tsconfig.tsbuildinfo` 를 지우고 Vercel 에서 옛 오류가 나면 캐시 없이 다시 배포한다.

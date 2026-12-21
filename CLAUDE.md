@@ -22,7 +22,7 @@
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
 - `npm run db:migrate` — 로컬 개발 DB 에 마이그레이션 적용. `DATABASE_URL` 호스트가 `127.0.0.1`·`localhost`·`::1` 이 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
 - `npm run db:reset:dev` — 로컬 개발 DB 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
-- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)는 프로덕션 DB 에, 시험 서버 빌드는 시험 DB(`trip_planner_staging`, 적용 기록이 어긋나면 비우고 다시 만든 뒤 시험 계정 A·B)에 마이그레이션을 적용한 뒤 `next build`. 그 밖의 프리뷰는 건너뛴다. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
+- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)는 프로덕션 DB 에, 시험 서버 빌드는 시험 DB(`trip_planner_staging`, 적용 기록이 저장소와 어긋날 때만 비우고 다시 만든다. 시험 계정 A·B 는 빌드마다 없으면 넣는다)에 마이그레이션을 적용한 뒤 `next build`. 그 밖의 프리뷰는 건너뛴다. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
 - 통계 보기: `curl -s https://trip-planner-beta-pink.vercel.app/api/internal/stats`(프로덕션 도메인. `*-pdw96s-projects.vercel.app` 는 Vercel 로그인 보호가 걸릴 수 있다) — 열쇠 머리글(`x-stats-key`)은 클라우드 환경의 네트워크 시크릿이 넣는다. 운영자는 같은 열쇠를 `-H 'x-stats-key: …'` 로 준다
 
 ## 규칙
@@ -70,7 +70,7 @@
 - `bug`: 바로 진행. 동작이나 화면을 바꾸는 결정이 필요하면 먼저 묻는다.
 - PR 전: `npm run lint`, `npm run typecheck`, UI 변경은 `run` 스킬과 Playwright·next-devtools MCP 로 브라우저 확인(리뷰 지적을 고친 커밋이 화면 동작을 바꾸면 다시 확인한다, #250), `/code-review`. 인증·소유권 코드를 건드렸으면 `/security-review` 도.
 - PR 본문에 `Closes #N`. 라벨이 필요하면(통제면) 맨 위에 "사람 확인 필요" 와 이유, 위험 경로를 건드렸으면 그 목록과 이유(출시 PR 본문에 옮긴다).
-- `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다. 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
+- `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). 기능 PR 은 **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다(출시 PR 은 merge, 아래 '브랜치와 출시'). 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
 - 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적고, `dev` 머지 뒤 시험 서버 빌드 로그의 `migrate:` 줄·READY 를 그 PR 댓글로, 출시 때 프로덕션 빌드 로그의 `migrate:` 줄·READY·런타임 오류(알림 기준, 위)를 출시 PR 댓글로 남긴다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
 - `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 옛 배포로 되돌리면 보안·데이터 손상이 생기는 마이그레이션을 출시하면 그 줄을 더한다(기준은 그 출시의 머지 커밋·배포). 마이그레이션 PR 과 그것을 담은 출시의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
 - Dependabot PR 은 `dependabot-pr` 스킬(`.claude/skills/dependabot-pr/SKILL.md`)을 따른다.
