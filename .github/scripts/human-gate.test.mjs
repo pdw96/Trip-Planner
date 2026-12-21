@@ -6,10 +6,18 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   approvalMarker,
+  changedFiles,
   decide,
   findApprovalHash,
+  gatedFiles,
+  gatePolicy,
+  isBotActor,
+  isControlPlane,
+  isHumanApprovalEvent,
   isRisky,
   lastLabeledAt,
+  patchHash,
+  releaseHash,
   riskyFiles,
   riskyPatchHash,
   waitForApprovalHash,
@@ -165,6 +173,7 @@ test("decide: 위험 파일이 없으면 라벨과 무관하게 통과, 아무�
     assert.deepEqual(
       pick(
         decide({
+          required: false,
           risky: [],
           hasLabel,
           labeledNow: hasLabel,
@@ -178,6 +187,7 @@ test("decide: 위험 파일이 없으면 라벨과 무관하게 통과, 아무�
 
 test("decide: 위험 파일이 있고 라벨이 없으면 실패, 메시지에 파일 목록", () => {
   const r = decide({
+    required: true,
     risky: ["CLAUDE.md"],
     hasLabel: false,
     labeledNow: false,
@@ -197,6 +207,7 @@ test("decide: 방금 라벨이 붙었으면 지금 상태를 승인으로 기록
   assert.deepEqual(
     pick(
       decide({
+        required: true,
         risky: ["CLAUDE.md"],
         hasLabel: true,
         labeledNow: true,
@@ -212,6 +223,7 @@ test("decide: 라벨이 있고 승인 기록과 지금이 같으면 통과", () 
   assert.deepEqual(
     pick(
       decide({
+        required: true,
         risky: ["CLAUDE.md"],
         hasLabel: true,
         labeledNow: false,
@@ -225,6 +237,7 @@ test("decide: 라벨이 있고 승인 기록과 지금이 같으면 통과", () 
 
 test("decide: 라벨이 있지만 승인 기록과 다르면 실패 + 라벨 제거", () => {
   const r = decide({
+    required: true,
     risky: ["CLAUDE.md"],
     hasLabel: true,
     labeledNow: false,
@@ -241,6 +254,7 @@ test("decide: 라벨이 있지만 승인 기록과 다르면 실패 + 라벨 제
 
 test("decide: 라벨이 있지만 승인 기록이 아직 없으면 실패하되 라벨은 남긴다 (labeled 실행이 기록할 수 있게)", () => {
   const r = decide({
+    required: true,
     risky: ["CLAUDE.md"],
     hasLabel: true,
     labeledNow: false,
@@ -464,4 +478,224 @@ test("lastLabeledAt: human-approved 가 마지막으로 붙은 시각만 고른�
   ];
   assert.equal(lastLabeledAt(events), "T4");
   assert.equal(lastLabeledAt([]), null);
+});
+
+test("isRisky: 시험 서버 판단·시험 계정 로그인은 위험, 그 시험은 아니다 (#292)", () => {
+  assert.equal(isRisky("src/lib/staging.ts"), true);
+  assert.equal(isRisky("src/lib/staging-login-plugin.ts"), true);
+  assert.equal(isRisky("src/lib/staging.test.mjs"), false);
+  // 프로덕션 마이그레이션이 불러오고 DROP SCHEMA 를 가진다.
+  assert.equal(isRisky("scripts/staging-db.mjs"), true);
+});
+
+test("gatePolicy: 기준 브랜치별 판정 (#292)", () => {
+  assert.equal(gatePolicy("main"), "release");
+  assert.equal(gatePolicy("dev"), "control");
+  assert.equal(gatePolicy("feature/x"), "risky");
+  assert.equal(gatePolicy("main-old"), "risky");
+  assert.equal(gatePolicy("develop"), "risky");
+});
+
+test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", () => {
+  for (const f of [
+    ".github/workflows/ci.yml",
+    ".github/scripts/human-gate.mjs",
+    ".claude/settings.json",
+    "CLAUDE.md",
+    "AGENTS.md",
+    ".mcp.json",
+    // 하위 폴더의 지시 파일도 세션(CLAUDE.md·.claude/skills)과 Codex(AGENTS.md)가 읽는다.
+    "docs/CLAUDE.md",
+    "src/AGENTS.md",
+    // Codex 는 같은 폴더에서 AGENTS.override.md 를 AGENTS.md 보다 먼저 찾는다.
+    "AGENTS.override.md",
+    "src/AGENTS.override.md",
+    "src/.claude/skills/x/SKILL.md",
+    "src/app/.claude/settings.json",
+    "CLAUDE.local.md",
+    "src/CLAUDE.local.md",
+  ])
+    assert.equal(isControlPlane(f), true, f);
+  for (const f of [
+    "src/lib/auth.ts",
+    "drizzle/0001.sql",
+    "infra/sql.tf",
+    "vercel.json",
+    "package.json",
+    "docs/.github/x",
+    "docs/.mcp.json",
+    ".claude-notes.md",
+    "src/.claude-notes/x.md",
+    "CLAUDE.md.bak",
+    "notCLAUDE.md",
+    "docs/notAGENTS.md",
+    "AGENTS.override.md.bak",
+    "CLAUDE.local.md.bak",
+  ])
+    assert.equal(isControlPlane(f), false, f);
+});
+
+test("gatedFiles: release·risky 는 위험 경로, control 은 통제면 (#292)", () => {
+  const files = ["src/lib/auth.ts", "CLAUDE.md", "src/app/page.tsx"];
+  assert.deepEqual(gatedFiles("control", files), ["CLAUDE.md"]);
+  assert.deepEqual(gatedFiles("release", files), [
+    "src/lib/auth.ts",
+    "CLAUDE.md",
+  ]);
+  assert.deepEqual(gatedFiles("risky", files), [
+    "src/lib/auth.ts",
+    "CLAUDE.md",
+  ]);
+});
+
+test("decide: 출시 PR 은 위험 경로가 없어도 라벨이 있어야 한다 (#292)", () => {
+  const r = decide({
+    required: true,
+    risky: [],
+    hasLabel: false,
+    labeledNow: false,
+    approvedHash: null,
+    currentHash: releaseHash("a"),
+  });
+  assert.deepEqual(pick(r), {
+    pass: false,
+    removeLabel: false,
+    recordApproval: false,
+  });
+  assert.match(r.message, /human-approved/);
+  assert.match(r.message, /- \(위험 경로 없음\)/);
+});
+
+test("decide: 출시 PR 승인은 머리 커밋에 묶인다 — 머리가 바뀌면 라벨을 뗀다 (#292)", () => {
+  const r = decide({
+    required: true,
+    risky: [],
+    hasLabel: true,
+    labeledNow: false,
+    approvedHash: releaseHash("a"),
+    currentHash: releaseHash("b"),
+  });
+  assert.deepEqual(pick(r), {
+    pass: false,
+    removeLabel: true,
+    recordApproval: false,
+  });
+  assert.equal(
+    decide({
+      required: true,
+      risky: [],
+      hasLabel: true,
+      labeledNow: false,
+      approvedHash: releaseHash("a"),
+      currentHash: releaseHash("a"),
+    }).pass,
+    true,
+  );
+});
+
+test("releaseHash: 머리 커밋마다 다르고, 같은 커밋이면 같다 (#292)", () => {
+  assert.equal(releaseHash("abc"), releaseHash("abc"));
+  assert.notEqual(releaseHash("abc"), releaseHash("abd"));
+  assert.match(releaseHash("abc"), /^[0-9a-f]{64}$/);
+});
+
+test("decide: dev PR 이 통제면을 건드리지 않으면 라벨 없이 통과 (#292)", () => {
+  assert.equal(
+    decide({
+      required: false,
+      risky: [],
+      hasLabel: false,
+      labeledNow: false,
+      approvedHash: null,
+      currentHash: "x",
+    }).pass,
+    true,
+  );
+});
+
+test("isBotActor: [bot] 계정과 Bot 유형은 봇 (#292)", () => {
+  assert.equal(isBotActor({ login: "github-actions[bot]", type: "Bot" }), true);
+  assert.equal(isBotActor({ login: "dependabot[bot]" }), true);
+  assert.equal(isBotActor({ login: "some-app", type: "Bot" }), true);
+  assert.equal(isBotActor({ login: "pdw96", type: "User" }), false);
+  assert.equal(isBotActor(undefined), false);
+  assert.equal(isBotActor(null), false);
+});
+
+test("isHumanApprovalEvent: 사람이 human-approved 를 붙인 labeled 이벤트만 (#292)", () => {
+  const label = { name: "human-approved" };
+  const human = { login: "pdw96", type: "User" };
+  assert.equal(
+    isHumanApprovalEvent({ action: "labeled", label, sender: human }),
+    true,
+  );
+  assert.equal(
+    isHumanApprovalEvent({
+      action: "labeled",
+      label,
+      sender: { login: "github-actions[bot]", type: "Bot" },
+    }),
+    false,
+  );
+  assert.equal(
+    isHumanApprovalEvent({
+      action: "labeled",
+      label: { name: "bug" },
+      sender: human,
+    }),
+    false,
+  );
+  assert.equal(
+    isHumanApprovalEvent({ action: "synchronize", label, sender: human }),
+    false,
+  );
+});
+
+test("decide: 봇이 라벨을 붙이면 승인을 기록하지 않고 통과하지 않는다 (#292)", () => {
+  const labeledNow = isHumanApprovalEvent({
+    action: "labeled",
+    label: { name: "human-approved" },
+    sender: { login: "github-actions[bot]", type: "Bot" },
+  });
+  // 봇 라벨 시각이 notBefore 가 되어 그 전 승인 기록은 읽히지 않는다 → approvedHash null.
+  const r = decide({
+    required: true,
+    risky: [],
+    hasLabel: true,
+    labeledNow,
+    approvedHash: null,
+    currentHash: releaseHash("a"),
+  });
+  assert.deepEqual(pick(r), {
+    pass: false,
+    removeLabel: false,
+    recordApproval: false,
+  });
+});
+
+test("changedFiles·patchHash: dev 기준 통제면 해시는 통제면 밖 변경에 흔들리지 않는다 (#292)", () => {
+  const { dir, write, commit, lines } = makeRepo();
+  write("CLAUDE.md", editLine(lines("rule"), 30, "approved edit"));
+  const approved = commit("control plane edit");
+  write("src/lib/session.ts", "session v2\n");
+  commit("risky but not control plane");
+  assert.deepEqual(changedFiles("main", "HEAD", dir).sort(), [
+    "CLAUDE.md",
+    "src/lib/session.ts",
+  ]);
+  const controlHash = (sha) =>
+    patchHash(
+      "main",
+      sha,
+      gatedFiles("control", changedFiles("main", sha, dir)),
+      dir,
+    );
+  assert.equal(controlHash("HEAD"), controlHash(approved));
+  assert.equal(
+    patchHash("main", "HEAD", riskyFiles("main", "HEAD", dir), dir),
+    riskyPatchHash("main", "HEAD", dir),
+  );
+  write("CLAUDE.md", editLine(lines("rule"), 31, "later edit"));
+  commit("control plane edited again");
+  assert.notEqual(controlHash("HEAD"), controlHash(approved));
 });

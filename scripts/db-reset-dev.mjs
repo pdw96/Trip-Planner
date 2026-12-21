@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createPool } from "../src/lib/db-connect.ts";
 import { resolveMigrationTarget } from "../src/lib/db-target.ts";
+import { resetSchemas } from "./staging-db.mjs";
 
 let target;
 try {
@@ -36,10 +37,7 @@ try {
   client.on("error", onConnectionError);
   try {
     await client.query("BEGIN");
-    await client.query("DROP SCHEMA IF EXISTS drizzle CASCADE");
-    await client.query("DROP SCHEMA IF EXISTS public CASCADE");
-    await client.query("CREATE SCHEMA public AUTHORIZATION pg_database_owner");
-    await client.query("GRANT USAGE ON SCHEMA public TO PUBLIC");
+    await resetSchemas(client);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
