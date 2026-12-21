@@ -299,6 +299,16 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 남는 것(받아들임): 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그). 회원 데이터는 아니다.
 
+### 적용 뒤 `docs/access-rights.md` 에 더할 것 (세션)
+
+위 적용·§7 이 끝나면 이 PR 이 머지되기 전에 세션이 `docs/access-rights.md` 에 줄을 **더한다**(그 파일은 기록이라 있는 줄을 고치지 않는다). "변경 내역" 에는 실제로 적용한 날짜로 한 줄씩, "지금 권한" 표에는 새 줄을 더한다. 회원 데이터에 닿는 프로덕션 시스템의 권한이라 적는다(설계 §11).
+
+- 시험 서비스 계정 `trip-planner-staging`: 프로덕션 Cloud SQL 인스턴스에 IAM DB 사용자로 접속(`cloudsql.client`·`cloudsql.instanceUser`). Vercel `staging` 환경 OIDC 의 새 Workload Identity provider `vercel-staging` 으로만 가장. DB 는 `trip_planner_staging` 만(DB·`public` 소유자, 회원 데이터 없음), `trip_planner` 에는 CONNECT 없음. 연결 5개·`statement_timeout` 15초.
+- PUBLIC CONNECT 회수: 운영자 IAM 사용자와 `cloudsqlsuperuser` 에 `trip_planner` CONNECT 를 **먼저** 명시 GRANT 한 뒤 `trip_planner`·`trip_planner_staging` 의 PUBLIC CONNECT 를 거둠. 바꾸기 전 `datacl`(§7 의 2)을 함께 적는다.
+- `access-log` 싱크(400일 잠금) 필터에서 시험 서비스 계정·시험 DB 사용자를 뺌 — 콜드 스타트마다 붙는 시험 계정 기록이 운영자 접속 검토를 가리지 않게. `infra/` 가 시험 루트보다 먼저 적용됐는지.
+- 적용용 Vercel 토큰: 팀 전체 범위라 쓰는 동안 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠. 만든 날·지운 날(만료 1일).
+- GitHub 적용 토큰은 코드 저장소 설정이라 적지 않는다.
+
 ### Vercel 보호가 시험 주소를 막는지 (첫 배포 뒤)
 
 비로그인 브라우저(시크릿 창, Vercel 에 로그인하지 않은 휴대폰)로 `https://<시험 주소>` 를 연다. Vercel 로그인 화면이 나오면 보호가 막는 것이다 — 사용자는 한 번 Vercel 로그인하면 되고, 세션 확인에는 'Protection Bypass for Automation' 값이 네트워크 시크릿으로 필요하다(위 표). 앱 첫 화면(시험 비밀번호 양식)이 바로 나오면 막지 않는 것이다 — 32자 이상 무작위 비밀번호라 그대로도 안전하다(설계 §8.3). 결과를 이 줄 아래에 적는다.
