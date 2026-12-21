@@ -6,7 +6,7 @@
 - Next.js 16 (App Router, `src/`), React 19, Tailwind CSS 4, TypeScript
 - DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 는 GCP 서울 Cloud SQL(2026-12-04 Neon 에서 전환, Neon 은 같은 날 삭제, #146). 자원은 `infra/`(Terraform), 운영 절차는 `infra/README.md`
 - 인증: Better Auth + Google 로그인 (`src/lib/auth.ts`, Drizzle 어댑터)
-- 배포: Vercel (`main` → 프로덕션, PR → 프리뷰)
+- 배포: Vercel (`main` → 프로덕션, `dev` → 시험 서버 = 사용자 지정 환경 `staging`, #292). 기본 브랜치는 `dev`
 - 포맷/린트: Biome (`npm run lint`, `npm run format`)
 
 ## 환경
@@ -22,7 +22,7 @@
 - `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
 - `npm run db:migrate` — 로컬 개발 DB 에 마이그레이션 적용. `DATABASE_URL` 호스트가 `127.0.0.1`·`localhost`·`::1` 이 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
 - `npm run db:reset:dev` — 로컬 개발 DB 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
-- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)에서만 마이그레이션을 적용한 뒤 `next build`. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
+- `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)는 프로덕션 DB 에, 시험 서버 빌드는 시험 DB(`trip_planner_staging`, 적용 기록이 어긋나면 비우고 다시 만든 뒤 시험 계정 A·B)에 마이그레이션을 적용한 뒤 `next build`. 그 밖의 프리뷰는 건너뛴다. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
 - 통계 보기: `curl -s https://trip-planner-beta-pink.vercel.app/api/internal/stats`(프로덕션 도메인. `*-pdw96s-projects.vercel.app` 는 Vercel 로그인 보호가 걸릴 수 있다) — 열쇠 머리글(`x-stats-key`)은 클라우드 환경의 네트워크 시크릿이 넣는다. 운영자는 같은 열쇠를 `-H 'x-stats-key: …'` 로 준다
 
 ## 규칙
@@ -54,7 +54,7 @@
 
 ## 작업 흐름
 설계: `docs/superpowers/specs/2026-11-17-ai-native-workflow-design.md`. 역할은 2026-12-03 회고에서 실제에 맞게 고쳤다.
-- **사용자**: 무엇을 왜 만들지 고르고(이슈), 기능 설계와 위험 경로 PR 을 승인하고, 결과를 직접 써 보고 판단한다(#117). 세션이 닿지 못하는 곳(콘솔, Cloud Shell, 저장소·커넥터 설정)의 실행도 사용자가 한다. 최종 책임은 사용자에게 있다. 사용자는 코드를 읽지 않는다.
+- **사용자**: 무엇을 왜 만들지 고르고(이슈), 기능 설계와 사람 확인이 필요한 PR(아래 '사람 확인': 출시 PR, `dev` 로 가는 통제면 PR)을 승인하고, 결과를 시험 서버에서 직접 써 보고 판단한다(#117, #292). 세션이 닿지 못하는 곳(콘솔, Cloud Shell, 저장소·커넥터 설정)의 실행도 사용자가 한다. 최종 책임은 사용자에게 있다. 사용자는 코드를 읽지 않는다.
 - **Claude**: 그 밖을 끝까지 진행한다. 사용자가 판단할 수 있게 직접 해 볼 수 있는 확인과 그 예상 결과를 함께 내고, 원문(공식 문서·법령)이 말하는 것과 Claude 의 해석을 나눠 적는다. 되돌릴 수 없거나 비용이 계속 드는 일은 그 점을 먼저 알린다.
 - 리뷰(`/code-review`, Codex)는 AI 리뷰다. 사람의 코드 리뷰는 없다.
 
@@ -62,18 +62,25 @@
 
 **이슈·PR 글.** 결정·정리·상태를 더할 때는 댓글을 늘리지 않고 이슈·PR 본문을 고친다(사용자 요청 2026-12-11). 댓글은 그때의 기록이어야 하는 것에만 쓴다: 리뷰 스레드 답글, `@codex review`, 배포 확인 결과(운영자가 나중에 알려 준 오류 건수는 새 댓글 대신 그 댓글을 고쳐 채운다).
 
-**이슈 → PR.** 사용자가 고른 이슈 하나는 세션 하나가 끝까지 맡는다: 설계, 구현, PR, 리뷰, 배포 확인, 그 배포에서 나온 버그 수정까지.
+**이슈 → PR.** 사용자가 고른 이슈 하나는 세션 하나가 끝까지 맡는다: 설계, 구현, PR, 리뷰, 시험 서버 배포 확인과 출시 PR 갱신, 그 배포에서 나온 버그 수정까지(아래 '브랜치와 출시').
 - 다음 이슈는 사용자가 앱에서 새 세션으로 연다. Projects 스레드는 쓰지 않는다: 스레드는 `.claude/settings.json` 을 읽지 않아 위 '프로덕션 접근' 의 deny 가 걸리지 않는다(공식 문서). 공식 출시 뒤 다시 본다(사용자 결정 2026-12-11, #230). Claude 가 `create_session` 으로 띄운 세션에는 계정 플러그인(superpowers)이 따라오지 않으므로 쓰지 않는다.
-- 새 세션은 이 파일, `docs/status.md`, 고른 이슈를 읽고 시작한다.
-- 이슈를 끝내는 PR 안에서 `docs/status.md` 의 '다음 할 일' 을 함께 고치고(상태 문서만 고치는 PR 은 따로 열지 않는다 — 머지 뒤에 알게 된 것은 다음 PR 에 싣고, 코드 변경 없이 닫는 이슈처럼 실을 PR 이 없을 때만 따로 연다, 2026-12-11 회고), 새로 알게 된 함정·도구 팁만 더한다(특정 파일에만 필요한 것은 `.claude/rules/` 의 경로 규칙에, 어느 파일에나 필요한 것만 '알아 둘 것' 에). 끝난 일은 적지 않는다(PR 과 git 이 기록한다). 배포 확인 결과(머지 커밋, READY, 런타임 오류)는 PR 댓글로 남긴다. 런타임 오류는 세션이 읽지 않는다(#142). 배포 뒤 1시간 안에 Vercel 오류 알림(모니터 '서버 오류(5xx)'·'앱 오류', #263)이 운영자에게 오지 않으면 0건으로 본다(모니터를 건 뒤부터 — `docs/status.md` '배포'. 그 전에는 운영자가 Logs 에서 본다). 세션은 기다리지 않고 댓글에 '오류: 알림 없음(0건)'처럼 적고, 알림이 오면 운영자가 Logs 에서 본 건수·종류를 알려 준 대로 그 댓글을 고친다. 사용자가 실제로 해 볼 확인은 열린 '실제로 써 볼 것' 이슈(지금 #117, 없으면 만든다)에, 사용자 결정이 필요한 것은 새 이슈로 남긴다. 그리고 사용자에게 새 세션을 권한다. 이유는 집중과 비용이다(긴 대화는 매번 다시 읽힌다). 이미 정한 것을 다시 묻거나 같은 실수가 되풀이될 때도 권한다.
+- 새 세션은 이 파일, `docs/status.md`, 고른 이슈를 읽고 시작한다. 시작할 때 열린 출시 PR 과 배포 확인 댓글이 빠진 출시를 먼저 본다.
+- 이슈를 끝내는 PR 안에서 `docs/status.md` 의 '다음 할 일' 을 함께 고치고(상태 문서만 고치는 PR 은 따로 열지 않는다 — 머지 뒤에 알게 된 것은 다음 PR 에 싣고, 코드 변경 없이 닫는 이슈처럼 실을 PR 이 없을 때만 따로 연다, 2026-12-11 회고), 새로 알게 된 함정·도구 팁만 더한다(특정 파일에만 필요한 것은 `.claude/rules/` 의 경로 규칙에, 어느 파일에나 필요한 것만 '알아 둘 것' 에). 끝난 일은 적지 않는다(PR 과 git 이 기록한다). 프로덕션 배포 확인 결과(머지 커밋, READY, 런타임 오류)는 출시 PR 댓글로 남긴다. 런타임 오류는 세션이 읽지 않는다(#142). 배포 뒤 1시간 안에 Vercel 오류 알림(모니터 '서버 오류(5xx)'·'앱 오류', #263)이 운영자에게 오지 않으면 0건으로 본다(모니터를 건 뒤부터 — `docs/status.md` '배포'. 그 전에는 운영자가 Logs 에서 본다). 세션은 기다리지 않고 댓글에 '오류: 알림 없음(0건)'처럼 적고, 알림이 오면 운영자가 Logs 에서 본 건수·종류를 알려 준 대로 그 댓글을 고친다. 사용자가 시험 서버에서 해 볼 확인은 출시 PR 본문 '써 볼 것' 에, 프로덕션에서만 볼 수 있는 확인은 열린 '실제로 써 볼 것' 이슈(지금 #117, 없으면 만든다)에, 사용자 결정이 필요한 것은 새 이슈로 남긴다. 그리고 사용자에게 새 세션을 권한다. 이유는 집중과 비용이다(긴 대화는 매번 다시 읽힌다). 이미 정한 것을 다시 묻거나 같은 실수가 되풀이될 때도 권한다.
 - `enhancement`: superpowers 브레인스토밍으로 설계 문서를 만들고 사람이 승인한 뒤 진행.
 - `bug`: 바로 진행. 동작이나 화면을 바꾸는 결정이 필요하면 먼저 묻는다.
 - PR 전: `npm run lint`, `npm run typecheck`, UI 변경은 `run` 스킬과 Playwright·next-devtools MCP 로 브라우저 확인(리뷰 지적을 고친 커밋이 화면 동작을 바꾸면 다시 확인한다, #250), `/code-review`. 인증·소유권 코드를 건드렸으면 `/security-review` 도.
-- PR 본문에 `Closes #N`. 위험 경로를 건드렸으면 맨 위에 "사람 확인 필요" 와 이유.
+- PR 본문에 `Closes #N`. 라벨이 필요하면(통제면) 맨 위에 "사람 확인 필요" 와 이유, 위험 경로를 건드렸으면 그 목록과 이유(출시 PR 본문에 옮긴다).
 - `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다. 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
-- 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적고, 머지 뒤 프로덕션 빌드 로그의 `migrate:` 줄·READY·런타임 오류(알림 기준, 위)를 PR 댓글로 남긴다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
-- `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 옛 배포로 되돌리면 보안·데이터 손상이 생기는 마이그레이션을 머지하면 그 줄을 더한다. 마이그레이션 PR 의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
+- 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적고, `dev` 머지 뒤 시험 서버 빌드 로그의 `migrate:` 줄·READY 를 그 PR 댓글로, 출시 때 프로덕션 빌드 로그의 `migrate:` 줄·READY·런타임 오류(알림 기준, 위)를 출시 PR 댓글로 남긴다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
+- `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 옛 배포로 되돌리면 보안·데이터 손상이 생기는 마이그레이션을 출시하면 그 줄을 더한다(기준은 그 출시의 머지 커밋·배포). 마이그레이션 PR 과 그것을 담은 출시의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
 - Dependabot PR 은 `dependabot-pr` 스킬(`.claude/skills/dependabot-pr/SKILL.md`)을 따른다.
+
+**브랜치와 출시(#292).** 설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md` §4·§5, 적용·확인 절차 `infra/README.md` '시험 서버·GitHub 흐름'.
+- 세션은 `dev`(기본 브랜치)에서 가지를 내고 PR 을 `dev` 로 연다(squash). `dev` 머지는 시험 서버(Vercel 사용자 지정 환경 `staging`, `dev` 를 따라감)에 배포되고, 프로덕션(`main`)에는 출시 PR 로만 나간다.
+- `dev` 머지 뒤: Vercel MCP 로 시험 서버 배포의 READY 와 빌드 로그 `migrate:` 줄을 본다. 화면을 볼 때는 시험 계정으로 들어간다(주소와 여는 길은 `infra/README.md` '세션이 시험 서버를 여는 길'. 허용 호스트·네트워크 시크릿이 없으면 사용자에게 알린다). 그다음 열린 출시 PR(`dev`→`main`, 늘 하나, 없으면 만든다)의 본문을 고치고, 사용자에게 시험 서버 주소와 눌러 볼 것을 알린다.
+- 출시 PR 본문: 담긴 것(PR 목록), 써 볼 것, 위험 경로, 마이그레이션(이름·파괴적 여부·옛 코드와 새 DB 판정), 시험 서버에 올라간 커밋과 그 뒤 바뀐 빌드 밖 파일 목록(문서·`.github`·`.claude`·`infra`·`*.test.mjs` 만 바뀐 머지는 시험 서버를 다시 빌드하지 않는다. 그 뒤 빌드에 들어가는 파일이 바뀌었으면 다시 배포될 때까지 확인을 기다리라고 적는다).
+- 출시 PR 은 사용자가 시험 서버를 써 본 뒤 `human-approved` 를 붙여야 통과하므로 세션이 자동 머지를 켜도 된다. 병합은 일반 merge(`gh pr merge --auto --merge`)다. 프로덕션 배포 확인 댓글은 출시 PR 에, 그때 열린 세션이(없으면 다음 세션이 시작할 때) 남긴다.
+- 급한 수정: `dev` 에 확인 안 된 것이 쌓여 출시할 수 없을 때만 `main` 에서 가지를 내 `main` 으로 PR 을 연다(`human-approved` 필요). 머지 뒤 `main` 을 `dev` 로 되합치는 PR(일반 merge)을 연다.
 
 **리뷰 종료 기준.** 횟수가 아니라 결과로 멈춘다.
 - 막는 지적은 리뷰어의 등급표가 아니라 효과로 정한다. 그대로 머지하면 잘못된 머지·보안 우회·데이터 손상이 생기면 막는 지적이다. 막는 쪽으로 틀리는 것(불필요한 재승인 등)·불편·스타일은 막지 않는다. 판단 근거를 리뷰 스레드 답글에 적는다.
@@ -82,9 +89,9 @@
 - 막지 않는 지적은 맞으면 고친다. 고치지 않은 것은 PR 본문 "남은 지적"에 적고, 열린 '남은 지적 모음' 이슈(지금 #120, 없으면 만든다)에 PR 링크와 한 줄로 더한다.
 - Codex 지적을 고쳐 커밋을 올렸으면 막든 막지 않든 PR 에 `@codex review` 로 마지막 커밋 기준 재리뷰를 요청하고, 그 결과를 본 뒤 자동 머지를 켠다(사용자 요청, 2026-11-21). 끝낼지는 위 기준(막는 지적 0건)으로 정한다.
 
-**위험 경로.** 위험 경로를 바꾼 PR 은 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다. 기준은 `.github/scripts/human-gate.mjs` 의 `isRisky`(`RISKY_FILES`·`RISKY_PREFIXES`·루트 `vercel.*`) 하나뿐이고, 이 파일에는 목록을 옮기지 않는다. 커밋한 뒤 `git fetch origin main` 하고, 브랜치가 건드린 위험 경로를 `node -e 'import("./.github/scripts/human-gate.mjs").then(m=>console.log(m.riskyFiles("origin/main","HEAD",".")))'` 로 본다(커밋하지 않은 변경은 세지 않는다). 승인 뒤 위험 경로를 다시 바꾸면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
+**사람 확인.** PR 의 기준 브랜치에 따라 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다: `main`(출시·급한 수정)은 늘(승인은 PR 머리 커밋에 묶여, `dev` 에 새 머지가 들어오면 풀린다), `dev` 는 통제면을 건드렸을 때만, 그 밖은 위험 경로를 건드렸을 때만. 위험 경로·통제면의 기준은 `.github/scripts/human-gate.mjs`(`isRisky`·`isControlPlane`) 하나뿐이고, 이 파일에는 목록을 옮기지 않는다. 커밋한 뒤 `git fetch origin <기준 브랜치>` 하고 `node -e 'import("./.github/scripts/human-gate.mjs").then(m=>{const b=process.argv[1],f=m.changedFiles("origin/"+b,"HEAD",".");console.log(m.gatePolicy(b),"판정 대상:",m.gatedFiles(m.gatePolicy(b),f),"위험 경로:",f.filter(m.isRisky))})' <기준 브랜치>` 로 본다(`release` 는 늘 라벨, 그 밖은 판정 대상이 있을 때. 커밋하지 않은 변경은 세지 않는다). 승인 뒤 판정 대상이 바뀌면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
 
-**Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main` 에 직접 push 하지 않는다. `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
+**Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main`·`dev` 에 직접 push 하지 않고, `staging` 브랜치에 push 하지 않는다(시험 서버는 `dev` 를 따라간다). `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
 ## 정리 원칙
 - 이 파일에는 모든 세션에 필요하고, 코드에서 알아낼 수 없고, 어기면 사고가 나는 것만 둔다. 여러 단계 절차는 스킬(`.claude/skills/`), 특정 파일에만 필요한 규칙은 경로 규칙(`.claude/rules/`), 설명과 이유는 `docs/` 에 둔다(공식 권고: https://code.claude.com/docs/en/memory). 스킬·경로 규칙·훅도 Claude Code 의 공식 기능이다. 직접 자동화(외부 스크립트·Action)를 더하기 전에 공식 기능(Claude Code, 공식 플러그인, GitHub·Vercel)으로 되는지 먼저 본다.

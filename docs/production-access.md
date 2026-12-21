@@ -15,7 +15,8 @@
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
 | GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그와 회원 접속기록 버킷(Cloud Storage, #164)은 읽지 못함 |
 | 회원 접속기록 버킷(Cloud Storage, #164) | 세션 읽기 전용 계정에 이 버킷 권한이 없다(Storage 역할 없음). 앱 서비스 계정은 이 버킷에 파일을 만들기만 한다(`roles/storage.objectCreator`, 보기·지우기 없음). 읽기는 운영자(프로젝트 소유자)만 하고, 그 읽기는 접속기록 버킷에 남는다. 버킷 IAM 정책을 Terraform 이 통째로 정해(authoritative) Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기를 지운다 — 프로젝트 Viewer·Editor 역할로는 못 읽는다 |
-| GitHub(코드) | `main` ruleset, 위험 경로는 사람 승인(`human-approved`), 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
+| GitHub(코드) | `main`·`dev` ruleset(`infra/github/`, #292). `main` 으로 가는 PR(출시·급한 수정)은 늘 사람 승인(`human-approved`, PR 머리 커밋에 묶임), `dev` 로 가는 PR 은 통제면(세션 설정·규칙·게이트)만 사람 승인 — 그 밖의 위험 경로는 출시 PR 에서 본다. 봇이 붙인 라벨은 승인이 아니다. 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
+| 시험 서버(Vercel 사용자 지정 환경 `staging`, #292) | 프로덕션과 같은 Cloud SQL 인스턴스지만 시험 서비스 계정은 `trip_planner_staging` 만 쓰고 `trip_planner` 에는 CONNECT 가 없다(PUBLIC 에서 거둠). 연결 5개·`statement_timeout` 15초. 시험 계정 로그인은 시험 서버이고 비밀번호가 32자 이상이고 DB 가 `_staging` 일 때만 등록된다(프로덕션에서는 404). Google 로그인 키를 주지 않아 진짜 사람 계정이 생기지 않는다. 세션은 사용자가 허용 호스트·네트워크 시크릿을 넣은 시험 주소만 열고, 회원 데이터가 없다 |
 
 ## 남는 것
 
@@ -25,6 +26,8 @@
 - 앱 서비스 계정은 회원 접속기록 버킷에 파일을 만들 수 있으므로, 앱이 뚫리면 가짜 기록을 더할 수는 있다(읽거나 지우거나 덮어쓰지는 못한다).
 - Projects 스레드는 저장소 `.claude/settings.json` 을 읽지 않아, 위 표의 deny(Neon, `GCP SQL` 쓰기·SQL 실행, Vercel 런타임 로그·관측)가 스레드에는 걸리지 않는다(공식 문서). `GCP SQL` 쓰기·SQL 도구는 claude.ai 에서도 막혀 있어 남는 것은 Vercel 런타임 로그·관측과 Neon(다른 프로젝트용)이다. 2026-12-10~11 에 썼다가 그만 썼다(사용자 결정 2026-12-11, #230). 공식 출시 뒤 다시 쓰려면 스레드를 막을 장치(claude.ai 커넥터에서 그 도구 끄기 등)를 먼저 정한다.
 - Vercel 읽기 전용 묶음에는 환경 변수 값을 읽는 도구(`get_project_env`)가 남아 있다. DB 접속 정보와 비밀 키는 모두 Sensitive 라 값이 돌아오지 않는다.
+- 시험 서버(#292): 시험 역할은 자기 `statement_timeout` 을 `SET` 으로 풀 수 있고, DB 소유자라 같은 인스턴스의 디스크를 채울 수 있다(코드가 일부러 그래야 생기고, 디스크는 자동 증가로 버틴다 — 받아들임, 설계 §3). 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그, 회원 데이터 아님). 리뷰 전 코드의 잘못이 그날 프로덕션 카카오 무료량을 다 쓸 수 있다(시험용 REST 키를 따로 만들 수 없음, 요금 없이 실패만). 통제면이 아닌 위험 경로의 앱 코드(인증·DB·마이그레이션)는 사람 확인 없이 `dev` 에 들어가 시험 서버에서 돈다 — 프로덕션에는 출시 PR 의 사람 확인을 거쳐야 나간다.
+- `infra/staging/` 적용용 Vercel 토큰은 팀 전체 범위라, 운영자가 적용하는 동안(만료 1일, 끝나면 지움)은 프로덕션 환경 변수·배포도 바꿀 수 있다(`docs/access-rights.md`).
 
 ## Cloud SQL (프로덕션 DB, 2026-12-04 부터)
 

@@ -198,7 +198,9 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
-   세션 확인 뒤 `terraform apply plan.out`. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다. `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다.
+   세션 확인 뒤 `terraform apply plan.out`. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
+
+   적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다. `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다.
 
    나중에: 이 루트는 plan 마다 비밀 변수를 넣어야 한다(없으면 묻는다). `secrets_version` 이 그대로면 Vercel 로 보내지 않는다. 비밀 값을 바꿀 때만 `secrets_version` 을 1 올린다 — 그러면 일곱 비밀을 모두 다시 보내고 `BETTER_AUTH_SECRET` 도 새로 만든다(시험 계정이 로그아웃될 뿐이다). 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
 4. **`infra/github/`.** 적용용 GitHub 토큰: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 만료 1일, 권한 Administration·Contents·Issues 읽기·쓰기. 코드 저장소 설정이라 권한 기록 대상이 아니다.
@@ -219,9 +221,11 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
    - `no-op github_issue_label.human_approved (가져옴)`
    - `create github_branch.dev`, `create github_repository_ruleset.dev`, `create github_branch_default.this`
 
-   세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 지금 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없어 적용 뒤 GitHub 기본값으로 돌아갈 수 있다 — 필요 승인 수가 0 이라 지금 흐름에는 영향이 없다고 본다(Claude 해석).
+   세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 지금 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없어 적용 뒤 `false` 로 돌아간다(아래 확인) — 필요 승인 수가 0 이라 지금 흐름에는 영향이 없다고 본다(Claude 해석).
 
-   확인(세션이 읽기로 본다): `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq .conditions` 가 `refs/heads/main`, `gh api repos/pdw96/Trip-Planner --jq .default_branch` 가 `dev`. 이어서 `terraform plan` 이 `No changes.` 인지 본다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
+   확인(세션이 읽기로 본다): `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq .conditions` 가 `refs/heads/main`, `gh api repos/pdw96/Trip-Planner --jq .default_branch` 가 `dev`. 이어서 `terraform plan` 이 `No changes.` 인지 본다.
+
+   PR 규칙 칸도 본다: `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq '.rules[]|select(.type=="pull_request").parameters'`. `require_extra_approval_for_unattributed_changes` 는 `false` 로 돌아가 있을 것이다 — provider 6.13 이 이 칸을 쓸 수 없어 적용이 기본값으로 덮는다. 다시 켤지는 사용자가 정해 콘솔(Settings → Rules → Rulesets → `main`)에서 켠다. provider 가 모르는 칸이라 켜도 plan 에는 보이지 않지만, 뒤에 `main` 규칙을 바꾸는 적용이 있으면 다시 `false` 가 될 수 있다 — 그때마다 이 확인을 다시 한다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
 
    `dev` 브랜치가 생기면 Vercel 이 그때의 `main` 코드를 시험 환경에 배포할 수 있다. 옛 코드는 미리보기에서 마이그레이션을 건너뛰고 Google 로그인 키도 없어 해가 없다. 시험 서버 확인은 이 PR 이 `dev` 에 머지된 뒤의 배포로 한다(설계 §9-4).
 5. **DB 권한 SQL(아래 §7)**, 카카오 JS 도메인, 세션 환경 설정(아래 표).

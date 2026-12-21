@@ -19,7 +19,7 @@
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
 | 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수는 2026-12-04 연결 해제로 없어짐 |
 | Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
-| Vercel Preview 빌드 | Cloud SQL | 없음(Workload Identity 는 Production 토큰만 받음) | 설계 §5.7 |
+| Vercel Preview 빌드 | Cloud SQL | 없음(앱 서비스 계정의 Workload Identity 는 Production 토큰만 받음. 사용자 지정 환경 `staging` 은 아래 시험 서비스 계정 줄) | 설계 §5.7 |
 | 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
 | (없음) | Cloud SQL 기본 사용자 `postgres` | 비밀번호를 무작위로 두 번 재설정해 아무도 모름 | 초기 설정에만 썼다 |
@@ -28,6 +28,10 @@
 | Claude 세션 | GCP 프로젝트 | 위 읽기 전용 계정의 커넥터 도구만(쓰기·SQL 도구는 claude.ai 차단 + `.claude/settings.json` deny) | 설정·Admin Activity 확인 |
 | 앱 서비스 계정 | 회원 접속기록 버킷(Cloud Storage, #164 — 2026-12-14 적용. 쓰기는 처리방침 2026-12-23 판 시행일부터) | 이 버킷에만 `roles/storage.objectCreator`(파일 만들기만. 보기·지우기·덮어쓰기 없음). 프로젝트 단위 권한은 더하지 않음. 버킷 IAM 정책의 주 구성원은 이 계정과 `projectOwner` 둘뿐 | 처리방침 시행일부터 회원 접속·탈퇴 기록(설계 `docs/superpowers/specs/2026-12-04-member-access-log-design.md` §5.5) |
 | 운영자 | 회원 접속기록 버킷(#164 — 2026-12-14 적용) | 프로젝트 소유자(`projectOwner`)로만 읽기: 버킷 IAM 정책이 authoritative 라 `projectOwner` 에 `storage.legacyBucketOwner`·`legacyObjectOwner` 만 두고, Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기(편의 값)는 지운다 — 프로젝트 Viewer·Editor 는 이 버킷을 못 읽음. 읽으면 Storage DATA_READ 감사 줄이 접속기록 버킷(400일 잠금)에 남음. 93일 보존 정책으로 지우지 못함 | 수사 요청·회원 요구 대응(`docs/runbooks/member-access-requests.md`) |
+| 시험 서비스 계정(`trip-planner-staging`, #292 — 적용 뒤 채움) | 프로덕션과 같은 Cloud SQL 인스턴스 | `cloudsql.client`·`cloudsql.instanceUser`, IAM DB 사용자. DB 는 `trip_planner_staging` 만(DB·`public` 소유자, 회원 데이터 없음). `trip_planner` 에는 CONNECT 없음(PUBLIC 의 CONNECT 를 거둠). 연결 5개·`statement_timeout` 15초. Vercel 사용자 지정 환경 `staging` 의 OIDC(Workload Identity provider `vercel-staging`, 이 프로젝트의 `staging` 토큰만)로만 가장 | 시험 서버(시험 서버 설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md` §6.2·§7·§11). 리뷰 전 `dev` 코드의 실수가 프로덕션 DB 에 닿거나 DB 서버를 멈추지 않게 |
+| 운영자, `cloudsqlsuperuser`(`postgres` 가 속함) | Cloud SQL `trip_planner` CONNECT(#292 — 적용 뒤 채움) | 명시 GRANT(PUBLIC 의 CONNECT 를 거두기 전에 줌). 앱 서비스 계정은 소유자라 그대로 | PUBLIC CONNECT 회수 뒤에도 운영자 접속과 설정·복원 절차가 되게(설계 §7) |
+| 시험 서비스 계정·시험 DB 사용자 | 접속기록 버킷(`access-log` 싱크, #292 — 적용 뒤 채움) | 싱크 필터에서 뺌(앱 계정처럼 기록하지 않음) | 콜드 스타트마다 붙는 시험 계정 기록이 지울 수 없는 버킷에 쌓여 운영자 접속 검토를 가리지 않게(설계 §6.1) |
+| 운영자 | 적용용 Vercel 팀 토큰(#292 — 적용 뒤 채움) | 팀 전체(프로덕션 환경 변수·배포도 바꿀 수 있음). `infra/staging/` 적용 때만 만들고(만료 1일) 끝나면 바로 지움. 저장소·세션에 두지 않음 | Terraform 으로 Vercel 시험 환경·변수를 만들려고(`infra/README.md` '시험 서버·GitHub 흐름') |
 
 ## 변경 내역
 
@@ -78,3 +82,7 @@
 - 2026-12-11 · (이 PR, 운영자 설정 전 — 넣은 날은 운영자가 넣은 뒤 새 줄로 채운다) 앱 안 문의(#144): Vercel Production 에 `OPERATOR_EMAIL`(Sensitive, Production 만)을 넣으면 그 Google 계정으로 로그인한 사람이 `/operator` 에서 모든 회원의 앱 안 문의(내용, 보낸 사람 이름, 고른 여행 이름)를 읽고 답을 쓴다. 여행 내용·이메일은 보이지 않는다. 세션은 이 화면에 닿지 않는다(운영자 계정으로 로그인하지 않음) · 회원 문의를 앱 안에서 받고 답하려고(사용자 결정 2026-12-11: 양식+답 보기, 운영자 화면) · 세션 작성, 설정은 운영자
 - 2026-12-11 · Vercel Production 에 `OPERATOR_EMAIL`(Sensitive, Production 만) 추가(한국 시간 23:58 무렵), 재배포 · #144 앱 안 문의의 운영자 화면(`/operator`): 그 Google 계정으로 로그인하면 모든 회원의 앱 안 문의(내용, 보낸 사람 이름, 고른 여행 이름)를 읽고 답한다. 운영자 전용 새 Google 계정을 씀. 세션은 이 계정으로 로그인하지 않는다 · 사용자. 운영자가 새 계정으로 운영자 화면이 열리는 것을 확인함(세션은 값을 보지 않음)
 - 2026-12-14 · 회원 접속기록 버킷 적용(2026-12-04 줄의 내용 그대로: 버킷·버킷 IAM 정책·Cloud Storage DATA_READ 감사·Storage API·`access-log` 싱크 필터, plan 요약 `4 added, 1 changed, 0 destroyed`), Vercel Production 에 `MEMBER_ACCESS_BUCKET`(Sensitive, Production 만) 추가(재배포는 처리방침 새 판 PR 머지 배포로) · #164 회원 접속기록 3개월 보관. 앱은 처리방침 2026-12-23 판 시행일(한국 시간 0시)부터 이 버킷에 접속·탈퇴 기록을 쓴다 · 사용자(Cloud Shell·콘솔). 세션이 plan 요약(`delete` 0) 검토, 운영자가 콘솔에서 보존 93일(잠금 아님)·수명 주기·권한 주 구성원 둘(앱 서비스 계정 객체 생성자, `projectOwner`)·감사 로그 데이터 읽기만 확인
+- 적용 뒤 채움 · (#292 PR 작성 2026-12-21, 운영자 적용 전 — 적용 날짜는 운영자가 적용한 뒤 채운다) 시험 서비스 계정 `trip-planner-staging` 을 만들어 프로덕션 Cloud SQL 인스턴스에 IAM DB 사용자로 접속하게 함(`cloudsql.client`·`cloudsql.instanceUser`, Vercel `staging` 환경 OIDC 의 새 Workload Identity provider `vercel-staging` 으로만 가장), 같은 인스턴스에 `trip_planner_staging` DB 를 만들어 그 DB·`public` 의 소유자로 함, `trip_planner` 와 `trip_planner_staging` 의 PUBLIC CONNECT 를 거둠, 시험 사용자에 연결 5개·`statement_timeout` 15초 · 시험 서버(#292, 설계 §6.2·§7). 회원 데이터 없는 시험 DB 만 쓰게, 리뷰 전 `dev` 코드의 실수(연결 새기·긴 쿼리)가 프로덕션 DB 를 읽거나 멈추지 않게 · 세션 작성(`infra/staging/gcp.tf`, `infra/README.md` §7), 적용은 운영자(Cloud Shell·Cloud SQL Studio)
+- 적용 뒤 채움 · (#292, 운영자 적용 전) 운영자 IAM DB 사용자와 `cloudsqlsuperuser` 에 `GRANT CONNECT ON DATABASE trip_planner` 를 명시(PUBLIC CONNECT 회수보다 먼저) · PUBLIC 에서 거둔 뒤에도 운영자 접속과 `postgres` 의 설정·복원 절차가 되게(설계 §7). 바꾸기 전 `datacl` 은 적용 때 세션에 남긴다 · 세션 작성, 적용은 운영자(Cloud SQL Studio)
+- 적용 뒤 채움 · (#292, 운영자 적용 전) `access-log` 싱크(400일 잠금 버킷) 필터에서 시험 서비스 계정·시험 DB 사용자의 접속을 뺌 · 시험 계정이 콜드 스타트마다 붙는 기록(IAM 로그인, `postgres.log` 접속 줄)이 지울 수 없는 버킷에 쌓여 운영자 접속 검토를 가리지 않게. 시험 루트보다 먼저 적용(설계 §6.1) · 세션 작성(`infra/logging.tf`), 적용은 운영자(Cloud Shell)
+- 적용 뒤 채움 · (#292, 운영자 적용 전) `infra/staging/` 적용용 Vercel 토큰(팀 전체 범위, 만료 1일)을 만들고 적용 뒤 지움 · 팀 전체 토큰이라 적용하는 동안 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다. 쓰는 동안만 둔다(`infra/README.md` '시험 서버·GitHub 흐름' 3) · 운영자, 세션 안내
