@@ -167,7 +167,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 이 PR 브랜치에서 한다: `cd ~/Trip-Planner && git fetch && git checkout <PR 브랜치> && git pull`. 각 plan 요약을 세션에 붙이고, 세션 확인 뒤 apply 한다.
 
 1. **`infra/` — 접속기록 필터.** 시험 루트보다 **먼저** 적용한다(시험 계정이 먼저 생기면 콜드 스타트마다 붙는 기록이 잠근 `access-log` 버킷에 쌓인다). 위 '적용' 4·5 그대로. 예상: `update google_logging_project_sink.access_log` 하나.
-2. **지도 프로젝트 — 시험 서버 키(콘솔).** 콘솔 프로젝트 선택기를 지도 프로젝트로 → API 및 서비스 → 사용자 인증 정보 → API 키 만들기 → 이름 `trip-planner-staging-server`, API 제한: Routes API·Places API (New)·Geocoding API. 키 값은 비밀번호 관리자에만 둔다(3 에서 넣는다). 리뷰 전 코드가 잘못 반복 호출하면 이 키만 지워 끊는다.
+2. **지도 프로젝트 — 시험 서버 키(콘솔).** 콘솔 프로젝트 선택기를 지도 프로젝트로 → API 및 서비스 → 사용자 인증 정보 → API 키 만들기 → 이름 `trip-planner-staging-server`, 애플리케이션 제한: **없음**(Vercel 서버 함수는 나가는 IP 가 고정되지 않고, 웹사이트(Referer) 제한은 서버 호출에 걸리지 않는다), API 제한: Routes API·Places API (New)·Geocoding API. 같은 프로젝트에서 **API Keys API 도 미리 켠다**(3 의 브라우저 키를 Terraform 이 만든다): `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>`. 키 값은 비밀번호 관리자에만 둔다(3 에서 넣는다). 리뷰 전 코드가 잘못 반복 호출하면 이 키만 지워 끊는다.
 3. **`infra/staging/`.**
 
    ```sh
@@ -176,9 +176,9 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
    cp backend.hcl.example backend.hcl && cloudshell edit backend.hcl   # 프로덕션과 같은 상태 버킷
    ```
 
-   Vercel 프로젝트 ID·팀 ID 는 Vercel 프로젝트 Settings → General 과 팀 Settings 에 있다. 시험 주소는 비어 있는 `*.vercel.app` 이름으로 정한다(예: `trip-planner-staging.vercel.app`).
+   Vercel 프로젝트 ID·팀 ID 는 Vercel 프로젝트 Settings → General 과 팀 Settings 에 있다. 시험 주소는 비어 있는 `*.vercel.app` 이름으로 정한다. `trip-planner-staging.vercel.app` 은 이미 다른 팀이 써서 apply 가 `owned-on-other-team` 으로 거절했다(2026-12-21) — 거절되면 이름을 바꿔 plan 부터 다시 한다.
 
-   Vercel 적용용 토큰: Vercel Account Settings → Tokens, 범위는 이 팀, 만료는 가장 짧게(1일). **팀 전체 토큰이라 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다**(권한 기록 `docs/access-rights.md`). 적용이 끝나면 바로 지운다.
+   Vercel 적용용 토큰: Vercel Account Settings → Tokens, 범위는 **팀**(프로젝트 하나로 좁힌 토큰은 팀을 읽지 못해 plan 이 `team_unauthorized` 로 멈춘다), 만료는 가장 짧게(1일). **팀 전체 토큰이라 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다**(권한 기록 `docs/access-rights.md`). 적용이 끝나면 바로 지운다.
 
    비밀 값은 화면에 보이지 않게 넣는다(같은 셸에서 plan 과 apply 를 한다 — ephemeral 값은 `plan.out` 에 저장되지 않아 apply 때도 다시 읽는다). 시험 비밀번호는 새로 만들어 비밀번호 관리자에 둔다(`openssl rand -hex 24` = 48자, 32자 이상이어야 앱이 시험 계정 로그인을 연다). 나머지는 프로덕션과 같은 값이다.
 
@@ -198,7 +198,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
-   세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
+   세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
 
    적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
 
@@ -221,13 +221,13 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
    - `no-op github_issue_label.human_approved (가져옴)`
    - `create github_branch.dev`, `create github_repository_ruleset.dev`, `create github_branch_default.this`
 
-   세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 지금 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없어 적용 뒤 `false` 로 돌아간다(아래 확인) — 필요 승인 수가 0 이라 지금 흐름에는 영향이 없다고 본다(Claude 해석).
+   세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없다. 2026-12-21 적용 뒤에도 켜진 그대로였다(아래 확인).
 
    확인(세션이 읽기로 본다): `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq .conditions` 가 `refs/heads/main`, `gh api repos/pdw96/Trip-Planner --jq .default_branch` 가 `dev`. 이어서 `terraform plan` 이 `No changes.` 인지 본다.
 
    Vercel 프로덕션 브랜치도 본다(운영자): Vercel → 프로젝트 → Settings → Environments → Production 의 브랜치 추적(Branch Tracking)이 그대로 `main` 인지. 기본 브랜치를 `dev` 로 바꾼 뒤라 `dev` 로 보이면 `dev` 머지가 바로 프로덕션에 나가니, **곧바로 `main` 으로 되돌리고** 세션에 알린다. 세션도 Vercel MCP 의 `get_project`(읽기 전용)로 `link.productionBranch` 가 `main` 인지 볼 수 있다.
 
-   PR 규칙 칸도 본다: `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq '.rules[]|select(.type=="pull_request").parameters'`. `require_extra_approval_for_unattributed_changes` 는 `false` 로 돌아가 있을 것이다 — provider 6.13 이 이 칸을 쓸 수 없어 적용이 기본값으로 덮는다. 다시 켤지는 사용자가 정해 콘솔(Settings → Rules → Rulesets → `main`)에서 켠다. provider 가 모르는 칸이라 켜도 plan 에는 보이지 않지만, 뒤에 `main` 규칙을 바꾸는 적용이 있으면 다시 `false` 가 될 수 있다 — 그때마다 이 확인을 다시 한다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
+   PR 규칙 칸도 본다: `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq '.rules[]|select(.type=="pull_request").parameters'`. `require_extra_approval_for_unattributed_changes` 가 `true` 인지 본다(2026-12-21 첫 적용 뒤 `true` 그대로). provider 가 모르는 칸이라 plan 에 보이지 않으니, 뒤에 `main` 규칙을 바꾸는 적용이 있으면 이 확인을 다시 하고, `false` 면 콘솔(Settings → Rules → Rulesets → `main`)에서 켠다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
 
    `dev` 브랜치가 생기면 Vercel 이 그때의 `main` 코드를 시험 환경에 배포할 수 있다. 옛 코드는 미리보기에서 마이그레이션을 건너뛰고 Google 로그인 키도 없어 해가 없다. 시험 서버 확인은 이 PR 이 `dev` 에 머지된 뒤의 배포로 한다(설계 §9-4).
 5. **DB 권한 SQL(아래 §7)**, 카카오 JS 도메인, 세션 환경 설정(아래 표).

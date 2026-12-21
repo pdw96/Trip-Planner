@@ -37,15 +37,13 @@ resource "github_repository" "this" {
   web_commit_signoff_required = false
 
   # 공개 저장소라 advanced_security 는 적을 수 없다(provider 문서).
+  # secret_scanning_non_provider_patterns 는 적지 않는다: provider 가 읽어 오지 않아 plan 마다 update 로 남았다(2026-12-21).
   security_and_analysis {
     secret_scanning {
       status = "enabled"
     }
     secret_scanning_push_protection {
       status = "enabled"
-    }
-    secret_scanning_non_provider_patterns {
-      status = "disabled"
     }
   }
 
