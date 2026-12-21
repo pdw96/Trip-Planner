@@ -236,7 +236,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 | 할 일 | 왜 콘솔인가 |
 |---|---|
-| 카카오 디벨로퍼스: 앱 → 플랫폼 → Web → JS SDK 도메인에 `https://<시험 주소>` | provider·API 없음 |
+| 카카오 디벨로퍼스: 앱 → 플랫폼 키 → JavaScript 키 → JavaScript SDK 도메인에 `https://<시험 주소>`(카카오 문서 '앱 설정', 2026-12-21 확인) | provider·API 없음 |
 | 지도 프로젝트: 시험 서버 키(Routes·Places (New)·Geocoding), 위 2 | Terraform 으로 만들면 키 값(`key_string`)이 상태에 남는다. 따로 두는 이유: 리뷰 전 코드의 잘못된 반복 호출을 그 키만 지워 끊으려고 |
 | Cloud SQL Studio: DB 권한 SQL(아래 §7) | 소유자 바꾸기에 `postgres` 가 필요하고 그 비밀번호는 아무도 모르게 버려 둔다 |
 | 적용용 토큰 만들기·지우기(Vercel, GitHub) | 토큰은 사람이 만든다 |
