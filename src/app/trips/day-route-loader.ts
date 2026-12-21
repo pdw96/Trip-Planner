@@ -56,8 +56,7 @@ export type LegView = {
 };
 
 export type DayRouteResult =
-  | { ok: true; legs: LegView[]; notices: Notice[] }
-  | { ok: false };
+  { ok: true; legs: LegView[]; notices: Notice[] } | { ok: false };
 
 type Region = { countryCode: string | null; timeZone: string | null };
 
