@@ -111,19 +111,27 @@ async function applyPending() {
 
 // 시험 서버 전용. 적용 기록이 저장소와 어긋나면 시험 DB 를 비운다. 적용과 같은 잠금을 잡아 동시 빌드와 섞이지 않게 한다.
 async function resetStagingIfDiverged() {
+  // 잠금 없이 먼저 보고(대개 어긋나지 않음), 어긋났으면 잠금을 잡은 뒤 다시 확인한다.
   if (!migrationsDiverged(migrations, await appliedRows())) return;
+  let reset = false;
   await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
   try {
     await client.query("select pg_advisory_xact_lock($1)", [LOCK_KEY]);
-    await resetSchemas(client);
+    // 잠금을 기다리는 동안 다른 빌드가 이미 다시 만들었을 수 있다. 그 결과를 지우지 않는다.
+    if (migrationsDiverged(migrations, await appliedRows())) {
+      await resetSchemas(client);
+      reset = true;
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
   }
-  console.log(
-    "migrate: 시험 DB 를 비우고 다시 만듦(적용 기록이 저장소와 어긋남)",
-  );
+  if (reset) {
+    console.log(
+      "migrate: 시험 DB 를 비우고 다시 만듦(적용 기록이 저장소와 어긋남)",
+    );
+  }
 }
 
 async function seedStaging() {
