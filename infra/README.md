@@ -2,6 +2,7 @@
 
 운영자 DB 접속기록(안전성 확보조치 기준 제8조)과 DB 서울 이전을 위한 GCP 자원. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6·§5.10·§5.11, 계획 Task 6.
 
+- Terraform 루트는 셋이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름). 뒤 둘은 아래 '시험 서버·GitHub 흐름 (#292)'.
 - **적용은 운영자가 Cloud Shell 에서** 한다. 세션·CI 에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
 - 프로덕션을 가리키는 값(`terraform.tfvars`, `backend.hcl`)은 커밋하지 않는다. 출력값(연결 이름 등)도 저장소·세션에 붙이지 않는다.
 - Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키가 없다. 상태 파일에 비밀이 없다.
@@ -146,6 +147,181 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 이 적용은 다음 월간 점검에 `CreateBucket`(Q2 의 `ConfigServiceV2`)·`UpdateSink`·`UpdateBucket`(Q3) 으로 나온다(`docs/access-log-review.md` 점검 기록에 #197 사유로 적는다).
 
 남는 global: `_Required`(Admin Activity·System Event, 400일, 바꿀 수 없음 — 운영자·서비스 계정의 관리 조작이고 회원 값은 들어가지 않는다고 본다), 로그 탐색기의 최근·저장한 쿼리(조직 없는 프로젝트는 위치를 정할 수 없다). 그래서 로그 탐색기 필터에 회원 값(이메일 등)을 직접 쓰지 않는다.
+
+## 시험 서버·GitHub 흐름 (#292)
+
+설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`(§6 Terraform, §7 DB SQL, §9 순서, §10 세션). `dev` 에 머지된 코드가 시험 서버(Vercel 사용자 지정 환경 `staging`, 같은 Cloud SQL 의 `trip_planner_staging`)에 배포되고, 출시 PR(`dev`→`main`)에 사람이 `human-approved` 를 붙여야 프로덕션에 나간다.
+
+Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
+
+| 루트 | 무엇 | prefix |
+|---|---|---|
+| `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
+| `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·고정 주소·환경 변수 | `staging` |
+| `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨 | `github` |
+
+비밀 값은 상태·plan·저장소에 남지 않는다: Vercel 비밀 환경 변수는 쓰기 전용 인자(`value_wo` + `value_wo_version`), 입력은 ephemeral 변수(`TF_VAR_…` 환경 변수로 넣는다), `BETTER_AUTH_SECRET` 은 ephemeral `random_password`. 시험 **서버** 지도 키와 Vercel 보호 우회 값은 Terraform 밖에서 만든다(아래 표).
+
+### 적용 순서 (운영자, Cloud Shell, 설계 §9-2)
+
+이 PR 브랜치에서 한다: `cd ~/Trip-Planner && git fetch && git checkout <PR 브랜치> && git pull`. 각 plan 요약을 세션에 붙이고, 세션 확인 뒤 apply 한다.
+
+1. **`infra/` — 접속기록 필터.** 시험 루트보다 **먼저** 적용한다(시험 계정이 먼저 생기면 콜드 스타트마다 붙는 기록이 잠근 `access-log` 버킷에 쌓인다). 위 '적용' 4·5 그대로. 예상: `update google_logging_project_sink.access_log` 하나.
+2. **지도 프로젝트 — 시험 서버 키(콘솔).** 콘솔 프로젝트 선택기를 지도 프로젝트로 → API 및 서비스 → 사용자 인증 정보 → API 키 만들기 → 이름 `trip-planner-staging-server`, API 제한: Routes API·Places API (New)·Geocoding API. 키 값은 비밀번호 관리자에만 둔다(3 에서 넣는다). 리뷰 전 코드가 잘못 반복 호출하면 이 키만 지워 끊는다.
+3. **`infra/staging/`.**
+
+   ```sh
+   cd ~/Trip-Planner/infra/staging
+   cp terraform.tfvars.example terraform.tfvars && cloudshell edit terraform.tfvars
+   cp backend.hcl.example backend.hcl && cloudshell edit backend.hcl   # 프로덕션과 같은 상태 버킷
+   ```
+
+   Vercel 프로젝트 ID·팀 ID 는 Vercel 프로젝트 Settings → General 과 팀 Settings 에 있다. 시험 주소는 비어 있는 `*.vercel.app` 이름으로 정한다(예: `trip-planner-staging.vercel.app`).
+
+   Vercel 적용용 토큰: Vercel Account Settings → Tokens, 범위는 이 팀, 만료는 가장 짧게(1일). **팀 전체 토큰이라 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다**(권한 기록 `docs/access-rights.md`). 적용이 끝나면 바로 지운다.
+
+   비밀 값은 화면에 보이지 않게 넣는다(같은 셸에서 plan 과 apply 를 한다 — ephemeral 값은 `plan.out` 에 저장되지 않아 apply 때도 다시 읽는다). 시험 비밀번호는 새로 만들어 비밀번호 관리자에 둔다(`openssl rand -hex 24` = 48자, 32자 이상이어야 앱이 시험 계정 로그인을 연다). 나머지는 프로덕션과 같은 값이다.
+
+   ```sh
+   read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
+   read -rsp '시험 비밀번호: ' TF_VAR_staging_login_password; echo; export TF_VAR_staging_login_password
+   read -rsp '시험 서버 지도 키: ' TF_VAR_google_maps_server_key; echo; export TF_VAR_google_maps_server_key
+   read -rsp '카카오 REST 키: ' TF_VAR_kakao_rest_api_key; echo; export TF_VAR_kakao_rest_api_key
+   read -rsp '네이버 검색 Client ID: ' TF_VAR_naver_search_client_id; echo; export TF_VAR_naver_search_client_id
+   read -rsp '네이버 검색 Client Secret: ' TF_VAR_naver_search_client_secret; echo; export TF_VAR_naver_search_client_secret
+   read -rsp '공공데이터 서비스 키: ' TF_VAR_data_go_kr_service_key; echo; export TF_VAR_data_go_kr_service_key
+
+   terraform init -backend-config=backend.hcl
+   terraform plan -out=plan.out
+   terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'
+   ```
+
+   예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
+
+   세션 확인 뒤 `terraform apply plan.out`. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다. `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다.
+
+   나중에: 이 루트는 plan 마다 비밀 변수를 넣어야 한다(없으면 묻는다). `secrets_version` 이 그대로면 Vercel 로 보내지 않는다. 비밀 값을 바꿀 때만 `secrets_version` 을 1 올린다 — 그러면 일곱 비밀을 모두 다시 보내고 `BETTER_AUTH_SECRET` 도 새로 만든다(시험 계정이 로그아웃될 뿐이다). 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
+4. **`infra/github/`.** 적용용 GitHub 토큰: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 만료 1일, 권한 Administration·Contents·Issues 읽기·쓰기. 코드 저장소 설정이라 권한 기록 대상이 아니다.
+
+   ```sh
+   cd ~/Trip-Planner/infra/github
+   cp backend.hcl.example backend.hcl && cloudshell edit backend.hcl
+   read -rsp 'GitHub 토큰: ' GITHUB_TOKEN; echo; export GITHUB_TOKEN
+   terraform init -backend-config=backend.hcl
+   terraform plan -out=plan.out
+   # 자원마다 바뀌는 칸 이름. 이 루트에는 비밀이 없어 `terraform show -no-color plan.out` 전체를 세션에 붙여도 된다.
+   terraform show -json plan.out | jq -r '.resource_changes[] | . as $r | "\($r.change.actions | join(",")) \($r.address)\(if $r.change.importing then " (가져옴)" else "" end) \(if ($r.change.before != null and $r.change.after != null) then ([$r.change.after | to_entries[] | select(.value != $r.change.before[.key]) | .key] | join(",")) else "" end)"'
+   ```
+
+   먼저 **가져온 자원의 다른 칸이 바뀌지 않는지** 본다. 예상:
+   - `update github_repository.this (가져옴) allow_merge_commit` — 이것 하나만. `security_and_analysis`·`topics` 등 다른 칸이 보이면 apply 하지 말고 세션에 붙인다(코드를 지금 값에 맞춘다).
+   - `update github_repository_ruleset.main (가져옴) conditions,rules` — `conditions` 는 `~DEFAULT_BRANCH` → `refs/heads/main`, `rules` 는 `allowed_merge_methods` 가 `merge` 하나로. 그 밖의 규칙(삭제·강제 push 금지, 필수 검사 `check`·`human-gate`)이 빠지거나 `bypass_actors` 가 생기면 멈춘다.
+   - `no-op github_issue_label.human_approved (가져옴)`
+   - `create github_branch.dev`, `create github_repository_ruleset.dev`, `create github_branch_default.this`
+
+   세션 확인 뒤 `terraform apply plan.out`. 순서는 코드가 정한다: `dev` 브랜치 → 규칙 둘(`main` 조건 바꿈, `dev` 규칙) → 기본 브랜치 `dev`. 기본 브랜치가 먼저 바뀌면 옛 `main` 규칙(`~DEFAULT_BRANCH`)이 `dev` 로 옮겨 가 `main` 이 보호 없이 남기 때문이다. `main` 규칙의 지금 칸 `require_extra_approval_for_unattributed_changes`(켜짐)는 provider 에 없어 적용 뒤 GitHub 기본값으로 돌아갈 수 있다 — 필요 승인 수가 0 이라 지금 흐름에는 영향이 없다고 본다(Claude 해석).
+
+   확인(세션이 읽기로 본다): `gh api repos/pdw96/Trip-Planner/rulesets/27488852 --jq .conditions` 가 `refs/heads/main`, `gh api repos/pdw96/Trip-Planner --jq .default_branch` 가 `dev`. 이어서 `terraform plan` 이 `No changes.` 인지 본다. 끝나면 `unset GITHUB_TOKEN` 하고 토큰을 지운다.
+
+   `dev` 브랜치가 생기면 Vercel 이 그때의 `main` 코드를 시험 환경에 배포할 수 있다. 옛 코드는 미리보기에서 마이그레이션을 건너뛰고 Google 로그인 키도 없어 해가 없다. 시험 서버 확인은 이 PR 이 `dev` 에 머지된 뒤의 배포로 한다(설계 §9-4).
+5. **DB 권한 SQL(아래 §7)**, 카카오 JS 도메인, 세션 환경 설정(아래 표).
+
+### Terraform 밖 (사람이 콘솔에서만, 설계 §6.4)
+
+| 할 일 | 왜 콘솔인가 |
+|---|---|
+| 카카오 디벨로퍼스: 앱 → 플랫폼 → Web → JS SDK 도메인에 `https://<시험 주소>` | provider·API 없음 |
+| 지도 프로젝트: 시험 서버 키(Routes·Places (New)·Geocoding), 위 2 | Terraform 으로 만들면 키 값(`key_string`)이 상태에 남는다. 따로 두는 이유: 리뷰 전 코드의 잘못된 반복 호출을 그 키만 지워 끊으려고 |
+| Cloud SQL Studio: DB 권한 SQL(아래 §7) | 소유자 바꾸기에 `postgres` 가 필요하고 그 비밀번호는 아무도 모르게 버려 둔다 |
+| 적용용 토큰 만들기·지우기(Vercel, GitHub) | 토큰은 사람이 만든다 |
+| 비밀 값 입력(적용 때) | 값 자체 |
+| 클라우드 세션 환경: 시험 주소 허용 호스트, 네트워크 시크릿(아래 '세션이 시험 서버를 여는 길') | claude.ai 설정 |
+| Vercel 'Protection Bypass for Automation' 만들기(보호가 시험 주소를 막을 때만) | Terraform 자원은 있지만 값이 상태에 남는다 |
+| Vercel 오류 알림 모니터가 production 만 거르는지 확인 | provider 자원 확인 전(#299 에서 다시 봄) |
+
+### §7 DB 권한 SQL (운영자, Cloud SQL Studio, 처음 한 번)
+
+`infra/staging/` 적용 뒤, 이 PR 이 `dev` 에 머지되기(시험 빌드가 시험 DB 에 마이그레이션하기) 전에 한다. 위 'DB 초기 설정' 과 같은 `postgres` 무작위 비밀번호 재설정 절차로 한다. `<시험 사용자>` = `trip-planner-staging@<DB 프로젝트 ID>.iam`, `<운영자>` = `operator_email`. 시험 빌드가 시험 DB 를 비우고 다시 만들 때 `DROP SCHEMA public CASCADE` / `CREATE SCHEMA public AUTHORIZATION pg_database_owner` 를 하므로 **시험 사용자가 `trip_planner_staging` 과 그 `public` 스키마의 소유자여야 한다**(아니면 빌드가 `42501` 권한 오류로 멈춘다).
+
+1. 콘솔 → Cloud SQL → 사용자 → `postgres` 비밀번호를 **무작위로 재설정**(어디에도 저장하지 않음).
+2. Studio 에 `postgres` 로 **`trip_planner`** DB 에 접속해, 먼저 바꾸기 전 권한(psql `\l` 의 접근 권한 칸과 같은 것)을 남긴다. 결과의 `datacl` 칸을 세션에 붙인다(역할 이름뿐, 회원 데이터 없음 — 되돌릴 때 쓴다):
+
+   ```sql
+   SELECT datname, pg_get_userbyid(datdba) AS owner, datacl
+   FROM pg_database WHERE datname IN ('trip_planner', 'trip_planner_staging');
+   ```
+
+3. 같은 접속에서 실행한다. **GRANT 가 먼저, REVOKE 가 나중**이다 — 순서를 틀리면 운영자·`postgres` 접속이 잠깐 끊긴다. Postgres 는 기본으로 PUBLIC 에 모든 DB 의 CONNECT 를 준다. 앱 사용자는 `trip_planner` 의 소유자라 그대로 붙는다. `cloudsqladmin` 은 진짜 superuser 라 영향이 없고, 세션 읽기 전용 계정은 DB 사용자가 아니다.
+
+   ```sql
+   -- 프로덕션 DB: 지킬 역할에 먼저 CONNECT 를 주고 PUBLIC 에서 거둔다
+   GRANT CONNECT ON DATABASE trip_planner TO "<운영자>";
+   GRANT CONNECT ON DATABASE trip_planner TO cloudsqlsuperuser;   -- postgres 가 속함(설정·복원 절차)
+   REVOKE CONNECT ON DATABASE trip_planner FROM PUBLIC;
+
+   -- 시험 DB: 소유자를 시험 사용자로(소유자를 넘기려면 postgres 가 그 역할의 멤버여야 한다)
+   GRANT "<시험 사용자>" TO postgres;
+   ALTER DATABASE trip_planner_staging OWNER TO "<시험 사용자>";
+   GRANT CONNECT ON DATABASE trip_planner_staging TO cloudsqlsuperuser;
+   REVOKE CONNECT ON DATABASE trip_planner_staging FROM PUBLIC;
+
+   -- 시험 사용자 제한: 같은 db-f1-micro(연결 약 25개)라 리뷰 전 시험 코드가 연결을 새거나 긴 쿼리로 프로덕션을 멈추지 않게.
+   -- pgaudit.log 는 두지 않는다(회원 데이터 없음).
+   ALTER ROLE "<시험 사용자>" CONNECTION LIMIT 5;
+   ALTER ROLE "<시험 사용자>" SET statement_timeout = '15s';
+   ```
+
+4. Studio 접속을 **`trip_planner_staging`** DB 로 바꿔(`postgres` 그대로) `public` 스키마 소유자를 넘기고, `postgres` 를 시험 역할에서 뺀다:
+
+   ```sql
+   ALTER SCHEMA public OWNER TO "<시험 사용자>";
+   REVOKE "<시험 사용자>" FROM postgres;
+   ```
+
+5. `postgres` 비밀번호를 **다시 무작위로 재설정**해 버린다.
+6. 확인: 운영자 IAM 사용자로 Studio 에서 `trip_planner` 에 접속되는지(`SELECT 1;`), 그리고 아래가 차례로 `f`, `t`, `t`, `t` 인지. 시험 사용자로 직접 접속해 보려면 서비스 계정 가장이 필요해 하지 않는다 — CONNECT 권한 표로 갈음하고, 시험 서버 첫 배포의 `migrate:` 줄이 시험 DB 접속 성공을 보인다. 마지막 줄은 `5` 와 `{statement_timeout=15s}`.
+
+   ```sql
+   SELECT has_database_privilege('<시험 사용자>', 'trip_planner', 'CONNECT'),
+          has_database_privilege('<운영자>', 'trip_planner', 'CONNECT'),
+          has_database_privilege('cloudsqlsuperuser', 'trip_planner', 'CONNECT'),
+          has_database_privilege('<시험 사용자>', 'trip_planner_staging', 'CONNECT');
+   SELECT datname, pg_get_userbyid(datdba) AS owner, datacl
+   FROM pg_database WHERE datname IN ('trip_planner', 'trip_planner_staging');   -- datacl 에 '=c/' 로 시작하는 PUBLIC 항목이 없어야 한다
+   SELECT rolconnlimit, rolconfig FROM pg_roles WHERE rolname = '<시험 사용자>';
+   ```
+
+되돌리기(`postgres` 로, 1·5 의 재설정 절차 안에서): `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC;` — 운영자·`cloudsqlsuperuser` 의 명시 GRANT 는 남아도 해가 없다. 시험 사용자 제한은 `ALTER ROLE "<시험 사용자>" CONNECTION LIMIT -1; ALTER ROLE "<시험 사용자>" RESET statement_timeout;`. 시험 DB 자체는 `infra/staging/` 에서 지운다.
+
+남는 것(받아들임): 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그). 회원 데이터는 아니다.
+
+### Vercel 보호가 시험 주소를 막는지 (첫 배포 뒤)
+
+비로그인 브라우저(시크릿 창, Vercel 에 로그인하지 않은 휴대폰)로 `https://<시험 주소>` 를 연다. Vercel 로그인 화면이 나오면 보호가 막는 것이다 — 사용자는 한 번 Vercel 로그인하면 되고, 세션 확인에는 'Protection Bypass for Automation' 값이 네트워크 시크릿으로 필요하다(위 표). 앱 첫 화면(시험 비밀번호 양식)이 바로 나오면 막지 않는 것이다 — 32자 이상 무작위 비밀번호라 그대로도 안전하다(설계 §8.3). 결과를 이 줄 아래에 적는다.
+
+- 결과: (첫 배포 뒤 채움)
+
+### 세션이 시험 서버를 여는 길 (설계 §10)
+
+세션 네트워크는 `*.vercel.app` 을 막는다. 사용자가 클라우드 환경 설정에서: ① 시험 주소를 허용 호스트에 ② 같은 호스트의 네트워크 시크릿으로 머리글 `x-staging-login-key`(시험 비밀번호 — 세션은 값을 보지 않는다) ③ 보호가 막으면 `x-vercel-protection-bypass` 도. 회원 데이터가 없어 권한 기록 대상이 아니다.
+
+세션의 확인 명령(비밀번호 머리글은 네트워크 시크릿이 넣으므로 적지 않는다):
+
+```sh
+URL=https://<시험 주소>
+curl -s -c jar -X POST "$URL/api/auth/staging-login" -H 'Content-Type: application/json' -d '{"account":"a"}'
+curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
+```
+
+- `Content-Type: application/json` 이 있어야 한다. 사람이 열쇠를 직접 줄 때는 `-H "x-staging-login-key: $KEY"` 를 더한다.
+- 쿠키를 실은(`-b jar`) POST 를 다시 보낼 때는 `-H "Origin: $URL"` 도 준다. 없으면 Better Auth 가 `403 MISSING_OR_NULL_ORIGIN` 으로 거절한다. GET 화면은 Origin 이 필요 없다.
+- 배포된 빌드(프로덕션 모드)에서는 세션 쿠키 이름에 `__Secure-` 접두어가 붙는다(`__Secure-better-auth.session_token`). 로컬 `next dev` 에서는 접두어가 없다.
+
+### 새 흐름으로 바뀔 때 알아 둘 것
+
+- `pull_request_target` 이라 게이트는 PR 의 **기준 브랜치**에 있는 스크립트로 판정한다. 새 게이트가 `main` 에 들어간 뒤에는 `main` 으로 열려 있던 PR 의 `human-approved` 가 풀린다 — 옛 승인 기록(위험 경로 변경의 해시)이 새 기록(머리 커밋의 해시)과 맞지 않아서다(안전한 쪽으로 틀림). 확인한 뒤 다시 붙이면 된다.
+- 맨 처음 출시 PR(`dev`→`main`)은 아직 `main` 에 있는 **옛 게이트**(위험 경로만 보는)로 판정된다. 그 PR 은 위험 경로를 담고 있어 어차피 `human-approved` 가 필요하다.
+- 비상 절차: 게이트가 고장 나 아무것도 못 낼 때(급한 수정 포함)는 **사용자가** GitHub → Settings → Rules → Rulesets → `main` → Enforcement status 를 Disabled 로 잠시 바꿔 머지한 뒤 곧바로 Active 로 되돌린다. 되돌린 뒤 `infra/github/` 의 `terraform plan` 이 `No changes.` 인지 본다. 세션은 게이트·규칙을 고쳐 통과시키지 않는다.
 
 ## 지키는 것
 
