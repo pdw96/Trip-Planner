@@ -42,8 +42,7 @@ export type ScheduleRow = {
 };
 
 export type LegTiming =
-  | { kind: "arrival"; time: string }
-  | { kind: "departure"; time: string };
+  { kind: "arrival"; time: string } | { kind: "departure"; time: string };
 
 export type DayLeg = {
   from: RoutePlace;

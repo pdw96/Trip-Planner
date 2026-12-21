@@ -20,8 +20,7 @@ export type TripFieldErrors = Partial<Record<keyof TripFields, string>> & {
 };
 
 export type TripInputResult =
-  | { ok: true; value: TripInput }
-  | { ok: false; errors: TripFieldErrors };
+  { ok: true; value: TripInput } | { ok: false; errors: TripFieldErrors };
 
 export type TripFormState = {
   values: TripFields;
