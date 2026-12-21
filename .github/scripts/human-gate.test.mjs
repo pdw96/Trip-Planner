@@ -484,6 +484,8 @@ test("isRisky: 시험 서버 판단·시험 계정 로그인은 위험, 그 시�
   assert.equal(isRisky("src/lib/staging.ts"), true);
   assert.equal(isRisky("src/lib/staging-login-plugin.ts"), true);
   assert.equal(isRisky("src/lib/staging.test.mjs"), false);
+  // 프로덕션 마이그레이션이 불러오고 DROP SCHEMA 를 가진다.
+  assert.equal(isRisky("scripts/staging-db.mjs"), true);
 });
 
 test("gatePolicy: 기준 브랜치별 판정 (#292)", () => {
@@ -505,6 +507,9 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     // 하위 폴더의 지시 파일도 세션(CLAUDE.md·.claude/skills)과 Codex(AGENTS.md)가 읽는다.
     "docs/CLAUDE.md",
     "src/AGENTS.md",
+    // Codex 는 같은 폴더에서 AGENTS.override.md 를 AGENTS.md 보다 먼저 찾는다.
+    "AGENTS.override.md",
+    "src/AGENTS.override.md",
     "src/.claude/skills/x/SKILL.md",
     "src/app/.claude/settings.json",
   ])
@@ -522,6 +527,7 @@ test("isControlPlane: dev 에서 사람 승인이 필요한 통제면 (#292)", (
     "CLAUDE.md.bak",
     "notCLAUDE.md",
     "docs/notAGENTS.md",
+    "AGENTS.override.md.bak",
   ])
     assert.equal(isControlPlane(f), false, f);
 });
