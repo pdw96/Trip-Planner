@@ -11,12 +11,14 @@ export function isStaging(env: Env): boolean {
   return env.VERCEL_ENV === "preview" && env.VERCEL_TARGET_ENV === "staging";
 }
 
-// 시험 계정 로그인은 시험 서버 + 충분히 긴 비밀번호 + 시험 DB 이름이 모두 맞을 때만.
+// 시험 계정 로그인은 시험 서버 + 충분히 긴 비밀번호 + Cloud SQL 연결 + 시험 DB 이름이 모두 맞을 때만.
+// 연결·DB 이름 조건은 마이그레이션의 시험 서버 판정(db-target.ts resolveMigrationTarget)과 같다.
 export function stagingLoginEnabled(env: Env): boolean {
   const db = env.CLOUD_SQL_DATABASE ?? "";
   return (
     isStaging(env) &&
     (env.STAGING_LOGIN_PASSWORD?.length ?? 0) >= MIN_LOGIN_PASSWORD_LENGTH &&
+    env.DB_CONNECTION === "cloudsql" &&
     db.endsWith(STAGING_DB_SUFFIX) &&
     db.length > STAGING_DB_SUFFIX.length
   );
