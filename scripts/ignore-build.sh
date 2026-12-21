@@ -9,6 +9,8 @@ if [ -z "$base" ]; then
   [ -n "${VERCEL_GIT_REPO_OWNER:-}" ] && [ -n "${VERCEL_GIT_REPO_SLUG:-}" ] || exit 1
   repo="https://github.com/$VERCEL_GIT_REPO_OWNER/$VERCEL_GIT_REPO_SLUG.git"
   git fetch --quiet --no-tags "$repo" refs/heads/dev || exit 1
+  # Building dev itself (staging) has HEAD at the fetched tip, so the diff would be empty. Build.
+  [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ] || exit 1
   # Compare all branch commits. Fails (and builds) if the shallow history lacks the merge base.
   base=$(git merge-base FETCH_HEAD HEAD) || exit 1
 else
