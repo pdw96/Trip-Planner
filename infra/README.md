@@ -198,11 +198,11 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
-   첫 배포 뒤 시험 서버에서 **해외 장소를 하나 넣어** 서버 키를 확인한다. '장소를 찾지 못했어요' 이고 Vercel 로그(Logs → Environment **Preview** — 사용자 지정 환경은 Preview 로 묶여 보인다 → `[places]`)가 `400 INVALID_ARGUMENT` 면 키 문자열이 틀렸다(2026-12-21 실제로 그랬다). 다시 apply 하지 않고 아래 '대시보드에서 환경 변수를 고칠 때' 대로 값만 바꾼다(값은 Terraform 상태에 없어 plan 이 달라지지 않는다).
-
    세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
 
    적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
+
+   첫 배포 뒤 시험 서버에서 **해외 장소를 하나 넣어** 서버 키를 확인한다. '장소를 찾지 못했어요' 이고 Vercel 로그(Logs → Environment **Preview** — 사용자 지정 환경은 Preview 로 묶여 보인다 → `[places]`)가 `400 INVALID_ARGUMENT` 면 키 문자열이 틀렸다(2026-12-21 실제로 그랬다). 다시 apply 하지 않고 아래 '대시보드에서 환경 변수를 고칠 때' 대로 값만 바꾼다(값은 Terraform 상태에 없어 plan 이 달라지지 않는다).
 
    나중에: 이 루트는 plan 마다 비밀 변수를 넣어야 한다(없으면 묻는다). `secrets_version` 이 그대로면 Vercel 로 보내지 않는다. 비밀 값을 바꿀 때만 `secrets_version` 을 1 올린다 — 그러면 일곱 비밀을 모두 다시 보내고 `BETTER_AUTH_SECRET` 도 새로 만든다(시험 계정이 로그아웃될 뿐이다). 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
 4. **`infra/github/`.** 적용용 GitHub 토큰: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 만료 1일, 권한 Administration·Contents·Issues 읽기·쓰기. 코드 저장소 설정이라 권한 기록 대상이 아니다.
