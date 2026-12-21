@@ -152,7 +152,7 @@
 프로덕션 루트의 'DB 초기 설정' 과 같은 `postgres` 무작위 비밀번호 재설정 절차로.
 1. 바꾸기 전 권한(`\l` 의 접근 권한 칸)을 남긴다.
 2. `trip_planner_staging` 과 그 `public` 스키마의 소유자를 시험 사용자로.
-3. **Postgres 는 기본으로 PUBLIC 에 모든 DB 의 CONNECT 를 준다.** 접속을 지켜야 할 역할 — 운영자 IAM 사용자(앱 역할 멤버라 물려받기도 하지만 명시), `cloudsqlsuperuser`(`postgres` 가 속함, 설정·복원 절차에 쓰임) — 에 `GRANT CONNECT ON DATABASE trip_planner` 를 **먼저** 주고(Cloud SQL 의 `cloudsqladmin` 은 진짜 superuser 라 영향 없음, 세션 읽기 전용 계정은 DB 로그인 권한이 없음), 그다음 `REVOKE CONNECT ON DATABASE trip_planner FROM PUBLIC`(앱 사용자는 소유자라 그대로). 순서를 틀리면 운영자 접속이 잠깐 끊긴다. 되돌리기: `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC`. `trip_planner_staging` 도 PUBLIC CONNECT 를 거둔다(대칭).
+3. **Postgres 는 기본으로 PUBLIC 에 모든 DB 의 CONNECT 를 준다.** 접속을 지켜야 할 역할 — 운영자 IAM 사용자(앱 역할 멤버라 물려받기도 하지만 명시), `cloudsqlsuperuser`(`postgres` 가 속함, 설정·복원 절차에 쓰임) — 에 `GRANT CONNECT ON DATABASE trip_planner` 를 **먼저** 주고(`postgres` 는 소유자가 아니므로 앱 역할 멤버로 잠깐 들어가서 한다 — 아니면 경고만 내고 아무것도 하지 않는다)(Cloud SQL 의 `cloudsqladmin` 은 진짜 superuser 라 영향 없음, 세션 읽기 전용 계정은 DB 로그인 권한이 없음), 그다음 `REVOKE CONNECT ON DATABASE trip_planner FROM PUBLIC`(앱 사용자는 소유자라 그대로). 순서를 틀리면 운영자 접속이 잠깐 끊긴다. 되돌리기: `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC`. `trip_planner_staging` 도 PUBLIC CONNECT 를 거둔다(대칭).
 4. 시험 사용자: `ALTER ROLE … CONNECTION LIMIT 5`, `SET statement_timeout = '15s'` — 같은 `db-f1-micro`(연결 약 25개)라 리뷰 전 시험 코드가 연결을 새거나 긴 쿼리를 돌려 프로덕션을 멈추지 않게. `pgaudit.log` 는 두지 않는다(회원 데이터 없음).
 5. 확인: 시험 사용자로 `trip_planner` 접속이 거부되는지(방법은 만드는 사람이 README 에), 운영자 접속이 되는지.
 - 남는 것(받아들임): 시험 사용자도 역할 이름(운영자 이메일 포함)·DB 이름 목록은 본다(카탈로그). 회원 데이터는 아니다.

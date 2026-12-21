@@ -247,7 +247,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 ### §7 DB 권한 SQL (운영자, Cloud SQL Studio, 처음 한 번)
 
-`infra/staging/` 적용 뒤, 이 PR 이 `dev` 에 머지되기(시험 빌드가 시험 DB 에 마이그레이션하기) 전에 한다. 위 'DB 초기 설정' 과 같은 `postgres` 무작위 비밀번호 재설정 절차로 한다. `<시험 사용자>` = `trip-planner-staging@<DB 프로젝트 ID>.iam`, `<운영자>` = `operator_email`. 시험 빌드가 시험 DB 를 비우고 다시 만들 때 `DROP SCHEMA public CASCADE` / `CREATE SCHEMA public AUTHORIZATION pg_database_owner` 를 하므로 **시험 사용자가 `trip_planner_staging` 과 그 `public` 스키마의 소유자여야 한다**(아니면 빌드가 `42501` 권한 오류로 멈춘다).
+`infra/staging/` 적용 뒤, 이 PR 이 `dev` 에 머지되기(시험 빌드가 시험 DB 에 마이그레이션하기) 전에 한다. 위 'DB 초기 설정' 과 같은 `postgres` 무작위 비밀번호 재설정 절차로 한다. `<시험 사용자>` = `trip-planner-staging@<DB 프로젝트 ID>.iam`, `<운영자>` = `operator_email`, `<앱 사용자>` = `infra/` 출력 `cloud_sql_iam_user`. 시험 빌드가 시험 DB 를 비우고 다시 만들 때 `DROP SCHEMA public CASCADE` / `CREATE SCHEMA public AUTHORIZATION pg_database_owner` 를 하므로 **시험 사용자가 `trip_planner_staging` 과 그 `public` 스키마의 소유자여야 한다**(아니면 빌드가 `42501` 권한 오류로 멈춘다).
 
 1. 콘솔 → Cloud SQL → 사용자 → `postgres` 비밀번호를 **무작위로 재설정**(어디에도 저장하지 않음).
 2. Studio 에 `postgres` 로 **`trip_planner`** DB 에 접속해, 먼저 바꾸기 전 권한(psql `\l` 의 접근 권한 칸과 같은 것)을 남긴다. 결과의 `datacl` 칸을 세션에 붙인다(역할 이름뿐, 회원 데이터 없음 — 되돌릴 때 쓴다):
@@ -260,10 +260,14 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 3. 같은 접속에서 실행한다. **GRANT 가 먼저, REVOKE 가 나중**이다 — 순서를 틀리면 운영자·`postgres` 접속이 잠깐 끊긴다. Postgres 는 기본으로 PUBLIC 에 모든 DB 의 CONNECT 를 준다. 앱 사용자는 `trip_planner` 의 소유자라 그대로 붙는다. `cloudsqladmin` 은 진짜 superuser 라 영향이 없고, 세션 읽기 전용 계정은 DB 사용자가 아니다.
 
    ```sql
-   -- 프로덕션 DB: 지킬 역할에 먼저 CONNECT 를 주고 PUBLIC 에서 거둔다
+   -- 프로덕션 DB: 지킬 역할에 먼저 CONNECT 를 주고 PUBLIC 에서 거둔다.
+   -- postgres 는 소유자가 아니라 앱 역할 멤버로 잠깐 들어가야 한다. 아니면 GRANT·REVOKE 가 경고만 내고
+   -- 아무것도 하지 않는다(Studio 는 경고를 보여 주지 않는다 — 2026-12-21 첫 적용에서 겪음).
+   GRANT "<앱 사용자>" TO postgres;
    GRANT CONNECT ON DATABASE trip_planner TO "<운영자>";
    GRANT CONNECT ON DATABASE trip_planner TO cloudsqlsuperuser;   -- postgres 가 속함(설정·복원 절차)
    REVOKE CONNECT ON DATABASE trip_planner FROM PUBLIC;
+   REVOKE "<앱 사용자>" FROM postgres;
 
    -- 시험 DB: 소유자를 시험 사용자로(소유자를 넘기려면 postgres 가 그 역할의 멤버여야 한다)
    GRANT "<시험 사용자>" TO postgres;
@@ -285,16 +289,18 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
    ```
 
 5. `postgres` 비밀번호를 **다시 무작위로 재설정**해 버린다.
-6. 확인: 운영자 IAM 사용자로 Studio 에서 `trip_planner` 에 접속되는지(`SELECT 1;`), 그리고 아래가 차례로 `f`, `t`, `t`, `t` 인지. 시험 사용자로 직접 접속해 보려면 서비스 계정 가장이 필요해 하지 않는다 — CONNECT 권한 표로 갈음하고, 시험 서버 첫 배포의 `migrate:` 줄이 시험 DB 접속 성공을 보인다. 마지막 줄은 `5` 와 `{statement_timeout=15s}`.
+6. 확인: 운영자 IAM 사용자로 Studio 에서 `trip_planner` 에 접속되는지(`SELECT 1;`), 그리고 아래 결과(Studio 는 한 번에 한 결과만 보일 수 있어 하나씩 실행). 시험 사용자로 직접 접속해 보려면 서비스 계정 가장이 필요해 하지 않는다 — CONNECT 권한 표로 갈음하고, 시험 서버 첫 배포의 `migrate:` 줄이 시험 DB 접속 성공을 보인다.
 
    ```sql
-   SELECT has_database_privilege('<시험 사용자>', 'trip_planner', 'CONNECT'),
-          has_database_privilege('<운영자>', 'trip_planner', 'CONNECT'),
-          has_database_privilege('cloudsqlsuperuser', 'trip_planner', 'CONNECT'),
-          has_database_privilege('<시험 사용자>', 'trip_planner_staging', 'CONNECT');
+   -- 이름을 손으로 넣지 않는다(틀린 이름은 오류로 전체가 멈춘다). 기대: 시험 사용자 prod=f·staging=t·5·{statement_timeout=15s},
+   -- 운영자 prod=t, cloudsqlsuperuser prod=t, 앱 사용자 prod=t.
+   SELECT r.rolname,
+          has_database_privilege(r.rolname, 'trip_planner', 'CONNECT') AS prod,
+          has_database_privilege(r.rolname, 'trip_planner_staging', 'CONNECT') AS staging,
+          r.rolconnlimit, r.rolconfig
+   FROM pg_roles r WHERE r.rolname LIKE '%@%' OR r.rolname = 'cloudsqlsuperuser' ORDER BY 1;
    SELECT datname, pg_get_userbyid(datdba) AS owner, datacl
-   FROM pg_database WHERE datname IN ('trip_planner', 'trip_planner_staging');   -- datacl 에 '=c/' 로 시작하는 PUBLIC 항목이 없어야 한다
-   SELECT rolconnlimit, rolconfig FROM pg_roles WHERE rolname = '<시험 사용자>';
+   FROM pg_database WHERE datname IN ('trip_planner', 'trip_planner_staging');   -- datacl 에 '=c/'·'=Tc/' 처럼 PUBLIC 의 c 가 없어야 한다
    ```
 
 되돌리기(`postgres` 로, 1·5 의 재설정 절차 안에서): `GRANT CONNECT ON DATABASE trip_planner TO PUBLIC;` — 운영자·`cloudsqlsuperuser` 의 명시 GRANT 는 남아도 해가 없다. 시험 사용자 제한은 `ALTER ROLE "<시험 사용자>" CONNECTION LIMIT -1; ALTER ROLE "<시험 사용자>" RESET statement_timeout;`. 시험 DB 자체는 `infra/staging/` 에서 지운다.
