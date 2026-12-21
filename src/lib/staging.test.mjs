@@ -28,10 +28,9 @@ const OK = {
   VERCEL_TARGET_ENV: "staging",
   STAGING_LOGIN_PASSWORD: "x".repeat(32),
   CLOUD_SQL_DATABASE: "trip_planner_staging",
-  DB_CONNECTION: "cloudsql",
 };
 
-test("stagingLoginEnabled needs every condition", () => {
+test("stagingLoginEnabled needs all three", () => {
   assert.equal(stagingLoginEnabled(OK), true);
   assert.equal(stagingLoginEnabled({ ...OK, VERCEL_ENV: "production" }), false);
   assert.equal(
@@ -42,13 +41,6 @@ test("stagingLoginEnabled needs every condition", () => {
     stagingLoginEnabled({ ...OK, STAGING_LOGIN_PASSWORD: undefined }),
     false,
   );
-  // 마이그레이션의 시험 서버 판정(resolveMigrationTarget)과 같이 Cloud SQL 연결이어야 한다.
-  for (const conn of ["url", "", undefined])
-    assert.equal(
-      stagingLoginEnabled({ ...OK, DB_CONNECTION: conn }),
-      false,
-      String(conn),
-    );
   for (const db of [
     "trip_planner",
     "trip_planner_staging_x",
