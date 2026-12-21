@@ -15,8 +15,7 @@ export function readRegionPick(formData: FormData): RegionIds | undefined {
 // 보내지 않았으면 region=null(지금처럼 Google 에 묻는다). 표에 맞지 않으면 ok=false — 고친 지역을 말없이 버리지 않고
 // "지역을 다시 골라 주세요" 로 돌려준다(장소 고치기와 같다).
 export type NewPlaceRegionPick =
-  | { ok: true; region: FetchedRegion | null }
-  | { ok: false };
+  { ok: true; region: FetchedRegion | null } | { ok: false };
 
 export function newPlaceRegionPick(formData: FormData): NewPlaceRegionPick {
   const pick = readRegionPick(formData);

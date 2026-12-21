@@ -137,8 +137,7 @@ type SharedFields = {
 };
 
 type SharedResult =
-  | { ok: true; value: SharedFields }
-  | { ok: false; errors: PlaceFieldErrors };
+  { ok: true; value: SharedFields } | { ok: false; errors: PlaceFieldErrors };
 
 // 이름표·종류·메모 검증. 장소 추가와 고치기가 같이 쓴다.
 function parseSharedFields(
@@ -163,8 +162,7 @@ function parseSharedFields(
 }
 
 export type PlaceInputResult =
-  | { ok: true; value: PlaceInput }
-  | { ok: false; errors: PlaceFieldErrors };
+  { ok: true; value: PlaceInput } | { ok: false; errors: PlaceFieldErrors };
 
 export function parsePlaceInput(raw: PlaceFields): PlaceInputResult {
   const googlePlaceId = raw.googlePlaceId.trim();

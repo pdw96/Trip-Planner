@@ -19,8 +19,7 @@ import { loadNaverRule } from "../../trip-regions";
 // 상태 코드: 비로그인 401, 찾을 수 없음(형식 틀림·없음·남의 것 모두 같게)·꺼짐 404, 키 없음 503, 네이버 실패 502.
 
 export type NaverPlacesResponse =
-  | { ok: true; places: NaverPlace[] }
-  | { ok: false };
+  { ok: true; places: NaverPlace[] } | { ok: false };
 
 const FAILED: NaverPlacesResponse = { ok: false };
 

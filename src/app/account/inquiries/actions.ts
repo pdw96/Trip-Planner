@@ -95,9 +95,7 @@ export async function deleteInquiryAction(
 }
 
 export type InquiryAnswerState =
-  | { error: string; answer: string }
-  | { done: true }
-  | null;
+  { error: string; answer: string } | { done: true } | null;
 
 // 운영자의 답(#144). 운영자가 아니면 없는 주소처럼 notFound. 답은 한 번만 쓴다.
 export async function answerInquiryAction(
