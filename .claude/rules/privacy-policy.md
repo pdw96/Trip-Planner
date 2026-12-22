@@ -24,7 +24,7 @@ paths:
   - 본문에 적힌 사실(서비스 이름, 주소 등)을 바꾸는 변경은 표지로 끌 수 없다. 그 변경과 함께 새 판을 낸다(#284 에 모아 둔 항목도 함께 싣는다). 판이 불리한 변경을 실어 시행일이 배포일 + 7일 이상이면, 판을 먼저 내 공지하고 이름·주소를 바꾸는 PR 은 시행일에 출시한다(시행 중인 판과 화면이 어긋나지 않게. 프로덕션에 나가는 때는 `dev` 머지가 아니라 출시 PR 머지다, #292).
   - 이미 적힌 약속을 지키는 일(예: 답한 지 1년 지난 문의 지우기)은 새 판이 필요 없다.
 - 꺼 둔 기능 PR 은 판을 내는 PR 이 아니다. `PrivacyVersionEntry` 에 표지 칸과 그 표지를 보는 `…Active` 함수(시험 포함, `naverLocalSearchActiveIn` 처럼)를 더하고, 판 목록·본문은 건드리지 않는다. `src/lib/privacy-versions.ts` 는 위험 경로라 이 PR 도 출시 PR 에서 사람이 본다. 판을 내는 PR 만 다른 판 PR 과 동시에 두지 않는다.
-- 꺼 둔 기능도 시험 서버에서는 켜서 사용자가 써 볼 수 있게 한다(#292, 시험 서버 설계 §8.1): 켜짐 판단에 프로덕션에서는 무시되는 `<이름>_DEV=1`(지금 `KAKAO_MAPS_DEV`, `src/lib/kakao-enabled.ts`)을 두고, `infra/staging/vercel.tf` 의 `public_env` 에 그 값을 더한다(운영자가 `infra/staging/` 을 다시 적용해야 시험 서버에 들어간다).
+- 꺼 둔 기능도 시험 서버에서는 켜서 사용자가 써 볼 수 있게 한다(#292, 시험 서버 설계 §8.1): 켜짐 판단에 프로덕션에서는 무시되는 `<이름>_DEV=1`(지금 `KAKAO_MAPS_DEV`, `src/lib/kakao-enabled.ts`)을 두고, `infra/staging/vercel.tf` 의 `public_env` 에 그 값을 더한다(`infra/staging/` 이 적용되고 다시 배포돼야 시험 서버에 들어간다, `infra/README.md` 'Actions 로 적용하기').
 
 ## 판을 낼 때
 
