@@ -43,5 +43,5 @@ resource "vercel_project_environment_variable" "public" {
   value                  = local.public_env[each.key]
   sensitive              = false
   custom_environment_ids = [vercel_custom_environment.staging.id]
-  comment                = "시험 서버(#292, infra/staging)"
+  comment                = "시험 서버(#292). 여기서 고치지 말고 infra/staging/vercel.tf 를 고친다"
 }
