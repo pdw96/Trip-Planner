@@ -167,7 +167,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 - apply 가 실패하면 일부만 적용됐을 수 있다. 손으로 다시 시작해 남은 차이를 본다.
 - 요약의 `(비움)` 은 있던 설정이 없어진다는 뜻이다. PR 에 적힌 것이 아니면 승인하지 않는다.
 - `Error acquiring the state lock` 으로 멈추면 다른 적용이 돌고 있거나, 적용이 중간에 끊겨 잠금이 남은 것이다. 도는 실행이 없는데도 되풀이되면 세션에 알린다. 푸는 법: '비상 절차' 처럼 그 폴더에서 `terraform init` 한 뒤 `terraform force-unlock <오류에 나온 ID>`. **도는 적용이 있을 때 풀면 상태가 깨질 수 있다.**
-- **Actions 가 적용하지 않는 것**: 오류 알림 모니터 둘(Vercel 이 알림을 고치는 권한을 주지 않는다), 시험 환경 자체·시험 주소·시험 DB·시험 서비스 계정. 요약에 "운영자가 Cloud Shell 에서 적용합니다" 가 나오면 '비상 절차' 로 한다.
+- **Actions 가 적용하지 않는 것**: 오류 알림 모니터 둘(Vercel 이 알림을 고치는 권한을 주지 않는다), 시험 환경 자체·시험 DB·시험 서비스 계정. 요약에 "운영자가 Cloud Shell 에서 적용합니다" 가 나오면 '비상 절차' 로 한다. 시험 주소는 Terraform 이 관리하지 않는다(아래 '시험 주소').
 - 실행 기록은 누구나 본다. 요약에는 자원 주소와 바뀌는 칸 이름만 나오고 값은 나오지 않는다.
 
 ### 처음 설정 (운영자, 한 번)
@@ -411,7 +411,7 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
 | 루트 | 무엇 | prefix |
 |---|---|---|
 | `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
-| `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·고정 주소·환경 변수 | `staging` |
+| `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·환경 변수(고정 주소는 뺐다, 아래 '시험 주소') | `staging` |
 | `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨 | `github` |
 | `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(위 '프로덕션 Vercel 설정') | `vercel` |
 | `infra/actions/` | Actions 의 승인 규칙(Environment 넷), GCP 신원 넷, Vercel 정책 넷(위 'Actions 로 적용하기') | `actions` |
@@ -434,7 +434,7 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
    cp backend.hcl.example backend.hcl && cloudshell edit backend.hcl   # 프로덕션과 같은 상태 버킷
    ```
 
-   Vercel 프로젝트 ID·팀 ID 는 Vercel 프로젝트 Settings → General 과 팀 Settings 에 있다. 시험 주소는 비어 있는 `*.vercel.app` 이름으로 정한다. `trip-planner-staging.vercel.app` 은 이미 다른 팀이 써서 apply 가 `owned-on-other-team` 으로 거절했다(2026-12-21) — 거절되면 이름을 바꿔 plan 부터 다시 한다.
+   Vercel 프로젝트 ID·팀 ID 는 Vercel 프로젝트 Settings → General 과 팀 Settings 에 있다. 시험 주소는 비어 있는 `*.vercel.app` 이름으로 정한다. `trip-planner-staging.vercel.app` 은 이미 다른 팀이 써서 거절됐다(`owned-on-other-team`, 2026-12-21). apply 전에 Vercel 화면에서 이름이 비어 있는지 보고, 붙일 때 거절되면 이름을 바꿔 plan 부터 다시 한다.
 
    Vercel 적용용 토큰: Vercel Account Settings → Tokens, 범위는 **팀**(프로젝트 하나로 좁힌 토큰은 팀을 읽지 못해 plan 이 `team_unauthorized` 로 멈춘다), 만료는 가장 짧게(1일). **팀 전체 토큰이라 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다**(권한 기록 `docs/access-rights.md`). 적용이 끝나면 바로 지운다.
 
@@ -448,9 +448,11 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
    terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'
    ```
 
-   예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
+   예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
    세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN` 하고 Vercel 토큰을 지운다.
+
+   이어서 아래 '시험 주소' 대로 주소를 붙인다.
 
    적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
 
@@ -486,10 +488,20 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
    `dev` 브랜치가 생기면 Vercel 이 그때의 `main` 코드를 시험 환경에 배포할 수 있다. 옛 코드는 미리보기에서 마이그레이션을 건너뛰고 Google 로그인 키도 없어 해가 없다. 시험 서버 확인은 이 PR 이 `dev` 에 머지된 뒤의 배포로 한다(설계 §9-4).
 5. **DB 권한 SQL(아래 §7)**, 카카오 JS 도메인, 세션 환경 설정(아래 표).
 
+### 시험 주소 (Terraform 밖, 2026-12-22 부터)
+
+Actions 의 Vercel 신원으로 이 주소의 DNS 설정을 읽으면 "찾을 수 없음" 이 나와 `infra/staging/` 의 plan 이 모두 멈췄다. 권한이 없어서로 보이지만(Claude 짐작) Vercel 문서에서 확인하지 못했고, 도메인 읽기만 주는 명령도 찾지 못했다. 거의 바뀌지 않는 설정이라 권한을 넓히지 않고 관리에서 뺐다(사용자 결정, #300). 주소 자체는 Vercel 에 그대로 있다. **누가 Vercel 화면에서 주소를 바꿔도 Terraform 은 알려 주지 않는다.**
+
+- 시험 환경을 새로 만들었으면 손으로 붙인다: Vercel → 프로젝트 → Settings → Environments → `staging` → 도메인 붙이기(Attach a Domain) → `infra/staging/terraform.tfvars` 의 `staging_domain` 과 같은 주소. 붙인 뒤 Settings → Domains 에서 Production 이 아니라 `staging` 인지 본다.
+- 주소를 바꾸면 `staging_domain`(운영자 파일과 상태 버킷 `vars/staging.tfvars` 둘 다)과 카카오 JS 도메인도 함께 바꾼다.
+- 상태에서 빼는 법(이미 했으면 필요 없다). **코드에서 지운 뒤 상태에 남은 채로 Cloud Shell 에서 apply 하면 주소가 정말 지워진다** — 상태에서 먼저 뺀다: `cd ~/Trip-Planner/infra/staging`, `terraform init -backend-config=backend.hcl`, `terraform state rm -dry-run vercel_project_domain.staging`(한 줄만 나오는지), 같은 명령을 `-dry-run` 없이.
+- 다시 관리하려면 `vercel.tf` 에 `vercel_project_domain` 을 되살리고 Cloud Shell 에서 `terraform import vercel_project_domain.staging <Vercel 프로젝트 ID>/<시험 주소>`(1일짜리 Vercel 토큰). 먼저 Actions 의 신원이 읽을 수 있는지 확인한다. 아니면 다시 멈춘다.
+
 ### Terraform 밖 (사람이 콘솔에서만, 설계 §6.4)
 
 | 할 일 | 왜 콘솔인가 |
 |---|---|
+| Vercel: 시험 주소를 `staging` 환경에 붙이기(위 '시험 주소') | Actions 의 신원이 읽지 못한다 |
 | 카카오 디벨로퍼스: 앱 → 플랫폼 키 → JavaScript 키 → JavaScript SDK 도메인에 `https://<시험 주소>`(카카오 문서 '앱 설정', 2026-12-21 확인) | provider·API 없음 |
 | 지도 프로젝트: 시험 서버 키(Routes·Places (New)·Geocoding), 위 2 | Terraform 으로 만들면 키 값(`key_string`)이 상태에 남는다. 따로 두는 이유: 리뷰 전 코드의 잘못된 반복 호출을 그 키만 지워 끊으려고 |
 | Cloud SQL Studio: DB 권한 SQL(아래 §7) | 소유자 바꾸기에 `postgres` 가 필요하고 그 비밀번호는 아무도 모르게 버려 둔다 |

@@ -30,6 +30,9 @@
 | 운영자 | 회원 접속기록 버킷(#164 — 2026-12-14 적용) | 프로젝트 소유자(`projectOwner`)로만 읽기: 버킷 IAM 정책이 authoritative 라 `projectOwner` 에 `storage.legacyBucketOwner`·`legacyObjectOwner` 만 두고, Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기(편의 값)는 지운다 — 프로젝트 Viewer·Editor 는 이 버킷을 못 읽음. 읽으면 Storage DATA_READ 감사 줄이 접속기록 버킷(400일 잠금)에 남음. 93일 보존 정책으로 지우지 못함 | 수사 요청·회원 요구 대응(`docs/runbooks/member-access-requests.md`) |
 | 시험 서비스 계정 `trip-planner-staging`(#292 — 2026-12-21 적용) | Cloud SQL(프로덕션과 같은 인스턴스) | `cloudsql.client`·`cloudsql.instanceUser`, IAM DB 사용자. `trip_planner_staging` DB·`public` 스키마 소유자(회원 데이터 없음), `trip_planner` 에는 CONNECT 없음(확인: `has_database_privilege` = `f`). 연결 5개·`statement_timeout` 15초. Vercel `staging` 환경 OIDC 의 Workload Identity provider `vercel-staging` 으로만 가장 | 시험 서버(설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`) |
 | (모든 DB 역할, PUBLIC) | Cloud SQL `trip_planner`·`trip_planner_staging`(2026-12-21 부터) | CONNECT 없음. `trip_planner` 에 붙는 것은 소유자(앱 역할), 명시 GRANT 받은 운영자·`cloudsqlsuperuser` 뿐 | 시험 사용자가 프로덕션 DB 에 붙지 못하게(#292) |
+| GitHub Actions `terraform` 워크플로의 신원 넷 `terraform-{vercel,staging}-{plan,apply}`(#300 — 2026-12-22 적용) | GCP DB 프로젝트·보관함·지도 프로젝트·상태 버킷 | 자기 루트의 설정 읽기, 자기 루트의 비밀만 읽기(프로덕션 쪽 11개, 시험 쪽 6개 — 그중 4개는 프로덕션과 같은 값), 자기 루트의 상태·값 파일(상태 쓰기는 apply 만), 지도 키 읽기(apply 는 고치기도). DB 로그인·로그·접속기록·IAM 쓰기 없음. 키 없음: 이 저장소의 그 워크플로가 정해진 브랜치(`main`/`dev`)와 GitHub Environment 로 돌 때만, **운영자가 실행마다 승인한 뒤** 짧게 빌린다 | 코드로 바꾼 설정을 승인 두 번으로 적용(설계 `docs/superpowers/specs/2026-12-22-terraform-actions-design.md`) |
+| 같은 신원 넷(Vercel OIDC 정책 넷) | 이 Vercel 프로젝트만 | plan 둘은 읽기만. 프로덕션 apply 는 프로젝트 설정·환경 변수(프로덕션과 그 밖) 쓰기, 시험 apply 는 프로덕션이 아닌 환경 변수 쓰기만. 토큰 수명 10분 | 위와 같음 |
+| 운영자 | GitHub Environment 넷·저장소 변수 `TERRAFORM_ACTIONS` | 유일한 승인자(관리자 우회 꺼짐). 변수를 지우면 워크플로가 멈춘다. Claude 세션은 승인·스위치를 건드리지 않는다 | 위와 같음 |
 
 ## 변경 내역
 
@@ -94,3 +97,7 @@
 - 2026-12-22 · `infra/vercel/` 적용(#299 2단계): 프로덕션 비밀 11개를 보관함에서 읽어 Vercel 에 다시 보냈다. 새 값은 `BETTER_AUTH_SECRET`(회원이 모두 로그아웃됨)·`CRON_SECRET`·`STATS_API_KEY`·`GOOGLE_CLIENT_SECRET`(두 번째 비밀), 나머지는 같은 값. 적용 뒤 plan `No changes.`, 배포 `dpl_2zqNUFf1nG7N7e2DVNfh4xYiNGZx` 에서 로그인·장소 찾기·공휴일·운영자 화면과 매시간 정리(15:17)를 확인했다 · 비밀의 원본을 한곳에 두고 코드로 바꾸려고 · 사용자(Cloud Shell, Vercel Redeploy), 세션이 plan 요약·배포 확인
 - 2026-12-22 · 통계 주소 열쇠 교체: 클라우드 환경의 네트워크 시크릿(`x-stats-key`)을 새 값으로 바꿨다. 옛 열쇠는 404 로 거절되는 것을 확인했다 · 위 `STATS_API_KEY` 교체에 맞춤 · 사용자, 세션 확인
 - 2026-12-22 · 앱 로그인용 Google 클라이언트의 옛 비밀을 사용 중지함(삭제는 며칠 뒤). 끈 뒤 다시 로그인되는 것을 확인했다 · 새 비밀로 바꿨으므로 · 사용자
+- 2026-12-22 · Terraform 을 GitHub Actions 로 적용할 준비(`infra/`): 보관함 `vercel-staging-*` 둘(시험 서버 비밀)을 만들고 Secret Manager 읽기 감사(`DATA_READ`, 30일)를 켰다. 상태 버킷에 값 파일(비밀 아님) 둘과 plan 파일 1일 삭제 규칙을 두었다 · #300 처음 설정 1~4 · 사용자(Cloud Shell), 세션이 plan 요약 확인
+- 2026-12-22 · `infra/actions/` 적용: GitHub Actions 신원 넷(GCP 서비스 계정·Workload Identity, Vercel OIDC 정책 넷)과 승인 규칙(GitHub Environment 넷)을 만들었다. 다시 plan 했을 때 바뀔 것 0, 승인자가 운영자 한 사람이고 관리자 우회가 꺼진 것을 확인했다. 프로덕션 apply 의 Vercel 정책은 프로덕션이 아닌 환경 변수 쓰기도 함께 갖는다(Vercel 이 따로 주지 않아 사용자가 허용) · #300 처음 설정 5 · 사용자(Cloud Shell), 세션이 확인
+- 2026-12-22 · 위 적용에 쓴 GitHub 토큰(이 저장소만, Administration·Secrets 쓰기)과 Vercel 토큰(팀 범위)을 만들었다가 같은 날 지움. 쓰는 동안 저장소 설정과 프로덕션 환경 변수·배포를 바꿀 수 있는 열쇠 · `infra/actions/` 적용 · 사용자, 세션 안내
+- 2026-12-22 · 저장소 변수 `TERRAFORM_ACTIONS` 를 켬. 프로덕션 쪽 첫 실행은 승인 ① 뒤 "바뀌는 것 없음", 시험 쪽은 시험 주소를 읽지 못해 멈춤(바뀐 것 없음) · #300 처음 설정 6·7 · 사용자, 세션이 실행 기록 확인
