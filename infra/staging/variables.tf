@@ -1,6 +1,5 @@
 # 값은 terraform.tfvars(커밋하지 않음)에 둔다. 저장소에는 terraform.tfvars.example 만.
-# 비밀 값은 tfvars 에 적지 않는다: 아래 ephemeral 변수는 적용 때 TF_VAR_<이름> 환경 변수로 넣는다(../README.md).
-# ephemeral 변수는 상태·plan 파일에 남지 않고, Vercel 쓰기 전용 인자(value_wo)로만 넘어간다.
+# 비밀 값은 변수로 받지 않는다: 보관함에서 읽는다(secrets.tf).
 
 variable "project_id" {
   type        = string
@@ -56,58 +55,4 @@ variable "kakao_js_key" {
 variable "google_maps_map_id" {
   type        = string
   description = "Google 지도 Map ID(NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID). 공개 값"
-}
-
-variable "secrets_version" {
-  type        = number
-  default     = 1
-  description = "비밀 환경 변수를 다시 보낼 때 1 올린다. 올리면 아래 비밀 값을 모두 다시 보내고 BETTER_AUTH_SECRET 도 새로 만든다(시험 계정이 로그아웃된다)"
-}
-
-# --- 비밀(ephemeral). 적용 때마다(plan·apply 모두) 넣는다. secrets_version 이 그대로면 Vercel 로 보내지 않는다. ---
-
-variable "staging_login_password" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "STAGING_LOGIN_PASSWORD. 운영자가 정해 비밀번호 관리자에 둔다(32자 이상 무작위)"
-  validation {
-    condition     = length(var.staging_login_password) >= 32
-    error_message = "시험 비밀번호는 32자 이상이어야 합니다(짧으면 앱이 시험 계정 로그인을 열지 않습니다)."
-  }
-}
-
-variable "google_maps_server_key" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "GOOGLE_MAPS_SERVER_KEY. 지도 프로젝트에서 콘솔로 만든 시험 서버 키(Terraform 으로 만들면 키 값이 상태에 남는다)"
-}
-
-variable "kakao_rest_api_key" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "KAKAO_REST_API_KEY. 프로덕션과 같은 값"
-}
-
-variable "naver_search_client_id" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "NAVER_SEARCH_CLIENT_ID. 프로덕션과 같은 값"
-}
-
-variable "naver_search_client_secret" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "NAVER_SEARCH_CLIENT_SECRET. 프로덕션과 같은 값"
-}
-
-variable "data_go_kr_service_key" {
-  type        = string
-  ephemeral   = true
-  sensitive   = true
-  description = "DATA_GO_KR_SERVICE_KEY. 프로덕션과 같은 값"
 }

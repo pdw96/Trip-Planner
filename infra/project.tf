@@ -71,6 +71,16 @@ resource "google_project_iam_audit_config" "storage" {
   depends_on = [google_project_service.apis]
 }
 
+# 보관함의 비밀을 누가 언제 읽었는지(#300). 값은 남지 않는다. 싱크(logging.tf)에 넣지 않아 default-seoul(30일)에 남는다.
+resource "google_project_iam_audit_config" "secretmanager" {
+  project = var.project_id
+  service = "secretmanager.googleapis.com"
+  audit_log_config {
+    log_type = "DATA_READ"
+  }
+  depends_on = [google_project_service.apis]
+}
+
 resource "google_billing_budget" "monthly" {
   billing_account = var.billing_account
   display_name    = "trip-planner monthly"

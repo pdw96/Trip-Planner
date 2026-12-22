@@ -124,3 +124,34 @@ locals {
 test("모르는 루트는 던진다", () => {
   assert.throws(() => checkRoot("github", new Map()));
 });
+
+// 두 루트가 같은 보관함에서 읽는 비밀. 한쪽만 올리면 옛 판을 없앨 때 다른 쪽의 plan 이 멈춘다(infra/README.md '비밀 바꾸기').
+const SHARED_SECRETS = [
+  "DATA_GO_KR_SERVICE_KEY",
+  "KAKAO_REST_API_KEY",
+  "NAVER_SEARCH_CLIENT_ID",
+  "NAVER_SEARCH_CLIENT_SECRET",
+];
+
+function secretVersions(root) {
+  const source = readRoot(root, REPO).files.get("secrets.tf") ?? "";
+  const map = /^ {2}secret_versions = \{\n([^}]*)\}/m.exec(source)?.[1] ?? "";
+  return Object.fromEntries(
+    [...map.matchAll(/^\s*(\w+)\s*=\s*(\d+)$/gm)].map((m) => [m[1], m[2]]),
+  );
+}
+
+test("함께 쓰는 비밀의 판 번호는 두 루트에서 같다", () => {
+  const vercel = secretVersions("vercel");
+  const staging = secretVersions("staging");
+  for (const name of SHARED_SECRETS) {
+    assert.ok(staging[name], `staging 에 ${name} 이 없다`);
+    assert.equal(staging[name], vercel[name], name);
+  }
+});
+
+test("비밀을 입력 변수로 받지 않는다", () => {
+  for (const root of Object.keys(ROOTS))
+    for (const [name, content] of readRoot(root, REPO).files)
+      assert.doesNotMatch(content, /^\s*ephemeral\s*=/m, `${root}/${name}`);
+});
