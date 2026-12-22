@@ -153,7 +153,7 @@ function strip(source) {
 }
 
 const HEAD =
-  /^\s*([A-Za-z_][\w-]*)((?:[^\S\n]*(?:""|[A-Za-z_][\w-]*))*)[^\S\n]*\{/;
+  /^\s*([A-Za-z_][\w-]*)((?:[^\S\n]*""|[^\S\n]+[A-Za-z_][\w-]*)*)[^\S\n]*\{/;
 
 // 최상위 블록들. body 는 주석과 문자열을 벗긴 코드다. 읽지 못하는 모양이면 던진다.
 export function topLevelBlocks(source) {

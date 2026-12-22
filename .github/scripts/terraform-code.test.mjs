@@ -122,6 +122,14 @@ locals {
   assert.deepEqual(withFile("vercel", "zz.tf", source), []);
 });
 
+test("블록이 아닌 긴 이름도 바로 거절한다(CodeQL: 정규식 역추적)", () => {
+  for (const source of ["A".repeat(5000), `a${' ""'.repeat(2000)}`]) {
+    const started = performance.now();
+    assert.throws(() => topLevelBlocks(source), /블록이 아닌 코드/);
+    assert.ok(performance.now() - started < 1000);
+  }
+});
+
 test("모르는 루트는 던진다", () => {
   assert.throws(() => checkRoot("github", new Map()));
 });
