@@ -152,7 +152,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 비밀이 아닌 프로덕션 환경 변수 11개, 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. **비밀 11개는 아직 대시보드에 있다**(2단계에서 Secret Manager 로 옮긴다).
 
-첫 적용은 부산 여행 뒤(2027-01-03 이후)에 한다. 출시 PR 이 머지된 `main` 에서 한다.
+첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 PR 이 `main` 에 머지된 뒤 같은 순서로 하되, 예상 결과는 그 PR 에 적은 것과 견준다(3번은 연결 정보를 바꿀 때만).
 
 1. Vercel 토큰(팀 범위, 만료 1일)을 만든다. 프로덕션을 바꿀 수 있는 열쇠다(만드는 법은 아래 '시험 서버' 의 '적용 순서' 3).
 2. 값 파일과 plan. tfvars 의 여섯 값은 `infra/staging/terraform.tfvars` 에서 옮긴다.
@@ -373,7 +373,7 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 - Environment Variables 목록 위 환경 고르기로 **먼저 거른다**(`staging` 또는 Production). 시험 서버 줄은 설명이 "시험 서버(#292, infra/staging)…" 이고, 프로덕션 줄은 설명이 비어 있다. Edit 창에서 환경 체크를 바꾸지 않는다.
 - 지도 키 이름(지도 프로젝트 → 사용자 인증 정보): 프로덕션 서버 키 = **Maps Platform API Key**(앱 제한 없음, API 3개), 프로덕션 브라우저 키 = "trip-planner 운영 브라우저"(HTTP 리퍼러 제한 — 서버 칸에 넣으면 403 `PERMISSION_DENIED`), 시험 서버 키 = `trip-planner-staging-server`, 시험 브라우저 키 = "Trip-Planner staging browser (#292)"(Terraform).
-- `infra/vercel/` 을 적용한 뒤에는 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 나머지 비밀 11개는 여전히 여기서 고친다.
+- `infra/vercel/` 이 관리하므로(2026-12-22 적용) 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 나머지 비밀 11개는 여전히 여기서 고친다.
 - 환경 변수는 새 배포부터 들어간다. Redeploy 는 고친 환경의 배포에서 누르고 창의 대상 환경을 본다(시험 서버 = 브랜치 `dev`, 환경 표시가 Production 이 아닌 것).
 - 프로덕션이 깨졌으면 먼저 같은 커밋의 앞 프로덕션 배포로 Instant Rollback 한다(배포는 만들 때의 환경 변수를 품는다. 롤백 금지선 확인). **롤백 뒤에는 새 프로덕션 배포가 자동으로 올라가지 않는다** — 고친 뒤 Redeploy 한 배포를 Promote 해야 프로덕션이 바뀌고 롤백 상태도 풀린다. 어느 배포가 응답하는지는 프로덕션 주소의 캐시 안 되는 경로(없는 페이지)의 응답 안 `dpl_…` 로 본다.
 
