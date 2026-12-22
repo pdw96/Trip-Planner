@@ -194,7 +194,14 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 원본을 Secret Manager(`infra/secrets.tf` 가 만드는 `vercel-production-<이름>`, 서울)에 두고 `infra/vercel/secrets.tf` 가 읽어 Vercel 로 보낸다. 읽을 수 있는 것은 프로젝트 소유자(운영자)뿐이다. PR 이 `main` 에 머지된 뒤, 만료 세션 정리 감시(매일 14:23)가 지나간 다음에 한다. **회원이 모두 한 번 로그아웃된다**(`BETTER_AUTH_SECRET` 을 새로 만든다. 데이터는 그대로).
 
-1. **보관함 만들기.** 위 '적용' 4·5 대로 `infra/` 를 plan·apply 한다. 예상은 `create` 12개뿐이다: `google_project_service.apis["secretmanager.googleapis.com"]` 과 `google_secret_manager_secret.vercel_production[…]` 11개. 막 켠 API 가 퍼지는 중이면 `API has not been used` 로 멈춘다 — 몇 분 뒤 plan 부터 다시 한다.
+1. **보관함 만들기.** `cd ~/Trip-Planner && git checkout main && git pull && cd infra` 뒤 위 '적용' 4·5 대로 plan·apply 한다. 예상은 `create` 12개뿐이다: `google_project_service.apis["secretmanager.googleapis.com"]` 과 `google_secret_manager_secret.vercel_production[…]` 11개. 막 켠 API 가 퍼지는 중이면 `API has not been used` 로 멈춘다 — 몇 분 뒤 plan 부터 다시 한다.
+
+   값을 넣기 전에 누가 읽을 수 있는지 본다. 운영자 한 사람의 `roles/owner` 한 줄만 나와야 한다(이메일은 세션에 붙이지 않는다). 다른 줄이 있으면 멈춘다.
+
+   ```sh
+   P=$(terraform output -raw cloud_sql_instance_connection_name | cut -d: -f1)
+   gcloud projects get-iam-policy "$P" --flatten='bindings[].members' --format='value(bindings.role,bindings.members)' | grep -E 'roles/(owner|secretmanager)'
+   ```
 2. **값 모으기(운영자, 콘솔).** 새 비밀번호를 만들지 않고 지금 값을 복사한다. 예외는 Google 로그인 비밀 하나다: 기존 클라이언트에 비밀을 **더한다**(옛 비밀은 9 까지 지우거나 끄지 않는다).
 
    | 이름 | 어디서 |
@@ -245,10 +252,10 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 ### 비밀 바꾸기
 
-1. 보관함에 새 판을 넣는다(위 3·5 의 `ask`·`put` 으로 그 이름 하나만. 가능하면 4 로 먼저 시험). 나온 판 번호를 적어 둔다.
+1. 보관함에 새 판을 넣는다(위 3·5 의 `ask`·`P`·`put` 으로 그 이름 하나만. 가능하면 4 로 먼저 시험). 나온 판 번호를 적어 둔다.
 2. `infra/vercel/secrets.tf` 의 `secret_versions` 에서 그 이름의 번호를 올리는 PR → `main` 출시 → `infra/vercel/` 적용. plan 에는 그 줄 하나만 `update` 로 나온다. **보관함만 바꾸면 Vercel 은 그대로다.**
 3. Redeploy 하고 그 기능을 써 본다. `STATS_API_KEY` 면 세션 환경의 네트워크 시크릿도 함께 바꾼다. `BETTER_AUTH_SECRET` 이면 회원이 모두 로그아웃된다.
-4. 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=vercel-production-<이름>`. 끄기(disable)만 하면 요금이 계속 든다.
+4. 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=vercel-production-<이름> --project="$P"`. 끄기(disable)만 하면 요금이 계속 든다.
 
 값이 비었거나 앞뒤에 공백·줄바꿈이 있거나 없는 번호를 적으면 plan 이 멈춘다. 급하게 막아야 할 때(열쇠가 새었을 때)는 그 열쇠를 발급한 콘솔에서 먼저 끊고 이 순서를 따른다.
 
