@@ -5,7 +5,7 @@
 - Terraform 루트는 넷이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름), `vercel/`(프로덕션 Vercel 설정). `staging/`·`github/` 는 아래 '시험 서버·GitHub 흐름 (#292)', `vercel/` 은 '프로덕션 Vercel 설정 (#299)'.
 - **적용은 운영자가 Cloud Shell 에서** 한다. 세션·CI 에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
 - 프로덕션을 가리키는 값(`terraform.tfvars`, `backend.hcl`)은 커밋하지 않는다. 출력값(연결 이름 등)도 저장소·세션에 붙이지 않는다.
-- Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키가 없다. 상태 파일에 비밀이 없다.
+- Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키·보관함의 값(판)이 없다. 상태 파일에 비밀이 없다.
 
 ## 처음 한 번 (운영자, 콘솔)
 
@@ -150,9 +150,9 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 ## 프로덕션 Vercel 설정 (#299, `infra/vercel/`)
 
-설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 비밀이 아닌 프로덕션 환경 변수 11개, 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. **비밀 11개는 아직 대시보드에 있다**(2단계에서 Secret Manager 로 옮긴다).
+설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 프로덕션 환경 변수 22개(비밀이 아닌 11개, 비밀 11개), 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. 비밀 11개의 원본은 Secret Manager 에 있다(아래 '비밀 11개를 보관함으로 옮기기'·'비밀 바꾸기'. 옮기기 전에는 대시보드에만 있다).
 
-첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 PR 이 `main` 에 머지된 뒤 같은 순서로 하되, 예상 결과는 그 PR 에 적은 것과 견준다(3번은 연결 정보를 바꿀 때만).
+1단계(비밀 아닌 것) 첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 PR 이 `main` 에 머지된 뒤 같은 순서로 하되, 예상 결과는 그 PR 에 적은 것과 견준다(3번은 연결 정보를 바꿀 때만).
 
 1. Vercel 토큰(팀 범위, 만료 1일)을 만든다. 프로덕션을 바꿀 수 있는 열쇠다(만드는 법은 아래 '시험 서버' 의 '적용 순서' 3).
 2. 값 파일과 plan. tfvars 의 여섯 값은 `infra/staging/terraform.tfvars` 에서 옮긴다.
@@ -189,6 +189,75 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 6. 세션이 `docs/access-rights.md` 에 줄을 더한다.
 
 그 뒤로 이 설정은 코드로만 바꾼다. 대시보드에서 고치면 다음 적용이 되돌린다. 관리에서 뺄 때는 블록을 그냥 지우지 말고 `removed { lifecycle { destroy = false } }` 를 쓴다 — 블록째 지우면 `prevent_destroy` 도 함께 사라져 Vercel 프로젝트가 지워질 수 있다.
+
+### 비밀 11개를 보관함으로 옮기기 (처음 한 번, #299 2단계)
+
+원본을 Secret Manager(`infra/secrets.tf` 가 만드는 `vercel-production-<이름>`, 서울)에 두고 `infra/vercel/secrets.tf` 가 읽어 Vercel 로 보낸다. 읽을 수 있는 것은 프로젝트 소유자(운영자)뿐이다. PR 이 `main` 에 머지된 뒤, 만료 세션 정리 감시(매일 14:23)가 지나간 다음에 한다. **회원이 모두 한 번 로그아웃된다**(`BETTER_AUTH_SECRET` 을 새로 만든다. 데이터는 그대로).
+
+1. **보관함 만들기.** `cd ~/Trip-Planner && git checkout main && git pull && cd infra` 뒤 위 '적용' 4·5 대로 plan·apply 한다. 예상은 `create` 12개뿐이다: `google_project_service.apis["secretmanager.googleapis.com"]` 과 `google_secret_manager_secret.vercel_production[…]` 11개. 막 켠 API 가 퍼지는 중이면 `API has not been used` 로 멈춘다 — 몇 분 뒤 plan 부터 다시 한다.
+
+   값을 넣기 전에 누가 읽을 수 있는지 본다. 운영자 한 사람의 `roles/owner` 한 줄만 나와야 한다(이메일은 세션에 붙이지 않는다). 다른 줄이 있으면 멈춘다.
+
+   ```sh
+   P=$(terraform output -raw cloud_sql_instance_connection_name | cut -d: -f1)
+   gcloud projects get-iam-policy "$P" --flatten='bindings[].members' --format='value(bindings.role,bindings.members)' | grep -E 'roles/(owner|secretmanager)'
+   ```
+2. **값 모으기(운영자, 콘솔).** 새 비밀번호를 만들지 않고 지금 값을 복사한다. 예외는 Google 로그인 비밀 하나다: 기존 클라이언트에 비밀을 **더한다**(옛 비밀은 9 까지 지우거나 끄지 않는다).
+
+   | 이름 | 어디서 |
+   |---|---|
+   | `GOOGLE_CLIENT_ID` | Google Cloud 콘솔 → 앱 로그인용 OAuth 웹 클라이언트 → 클라이언트 ID |
+   | `GOOGLE_CLIENT_SECRET` | 같은 화면 → 비밀 추가(만들 때 한 번만 보인다) |
+   | `GOOGLE_MAPS_SERVER_KEY` | 지도 프로젝트 → 사용자 인증 정보 → **Maps Platform API Key**(시험 서버 키 `trip-planner-staging-server` 가 아니다) |
+   | `KAKAO_REST_API_KEY` | 카카오 디벨로퍼스 → 앱 → 플랫폼 키 → REST API 키 |
+   | `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET` | NAVER Cloud 콘솔 → API HUB 의 애플리케이션 → 인증 정보 |
+   | `DATA_GO_KR_SERVICE_KEY` | 공공데이터포털 → 마이페이지 → 인증키 |
+   | `OPERATOR_EMAIL` | 운영자 화면에 로그인하는 Google 계정의 이메일 |
+
+3. **셸에 넣기.** 이름이 하나씩 나오면 붙여 넣고 Enter. 글자는 보이지 않고 길이만 나온다. 명령 기록에도 값이 남지 않는다. 3~5 는 같은 셸에서 한다.
+
+   ```sh
+   ask() { local v; read -rsp "$1: " v; echo; v=$(printf %s "$v" | tr -d '[:space:]'); printf -v "$1" %s "$v"; echo "  길이 ${#v}"; }
+   for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_MAPS_SERVER_KEY KAKAO_REST_API_KEY NAVER_SEARCH_CLIENT_ID NAVER_SEARCH_CLIENT_SECRET DATA_GO_KR_SERVICE_KEY OPERATOR_EMAIL; do ask "$n"; done
+   ```
+
+4. **보관함에 넣기 전에 시험.** 넣은 뒤 고치면 판 번호가 2 가 되어 코드도 고쳐야 한다. 값은 화면에 나오지 않는다. 틀린 것만 `ask <이름>` 으로 다시 넣고 다시 시험한다.
+
+   ```sh
+   echo "카카오 $(curl -s -o /dev/null -w '%{http_code}' -G https://dapi.kakao.com/v2/local/search/keyword.json --data-urlencode 'query=서울역' -H "Authorization: KakaoAK $KAKAO_REST_API_KEY")"
+   echo "네이버 $(curl -s -o /dev/null -w '%{http_code}' -G https://naverapihub.apigw.ntruss.com/search/v1/local --data-urlencode 'query=서울역' -d display=1 -H "X-NCP-APIGW-API-KEY-ID: $NAVER_SEARCH_CLIENT_ID" -H "X-NCP-APIGW-API-KEY: $NAVER_SEARCH_CLIENT_SECRET")"
+   echo "지도 $(curl -s -o /dev/null -w '%{http_code}' https://places.googleapis.com/v1/places:searchText -H 'Content-Type: application/json' -H "X-Goog-Api-Key: $GOOGLE_MAPS_SERVER_KEY" -H 'X-Goog-FieldMask: places.id' -d '{"textQuery":"Seoul Station"}')"
+   K=$(python3 -c 'import sys,urllib.parse; print(urllib.parse.unquote(sys.argv[1]))' "$DATA_GO_KR_SERVICE_KEY")
+   echo "공휴일 $(curl -s -G https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService/getRestDeInfo --data-urlencode "serviceKey=$K" -d solYear=2027 -d _type=json | grep -o '"resultCode":"[0-9]*"')"; unset K
+   echo "로그인 $(curl -s https://oauth2.googleapis.com/token -d grant_type=authorization_code -d code=x --data-urlencode 'redirect_uri=https://trip-planner-beta-pink.vercel.app/api/auth/callback/google' --data-urlencode "client_id=$GOOGLE_CLIENT_ID" --data-urlencode "client_secret=$GOOGLE_CLIENT_SECRET" | grep -o '"error": *"[a-z_]*"')"
+   ```
+
+   예상: 카카오·네이버·지도 `200`, 공휴일 `"resultCode":"00"`, 로그인 `invalid_grant`(가짜 로그인 코드를 보냈으니 코드만 틀렸다는 뜻이다. `invalid_client` 면 ID 나 비밀이 틀렸다. 막 만든 비밀이면 몇 분 뒤 다시 해 본다). `OPERATOR_EMAIL` 은 시험할 수 없어 7 에서 본다.
+5. **보관함에 넣기.** 셋(`BETTER_AUTH_SECRET`·`CRON_SECRET`·`STATS_API_KEY`)은 여기서 새로 만든다. 한 번만 돌린다(다시 돌리면 판이 하나 더 생긴다).
+
+   ```sh
+   P=$(cd ~/Trip-Planner/infra && terraform output -raw cloud_sql_instance_connection_name | cut -d: -f1)
+   put() { printf %s "$2" | gcloud secrets versions add "vercel-production-$1" --project="$P" --data-file=- 2>&1 | grep -oE 'version \[[0-9]+\]|ERROR.*' | sed "s/^/$1 /"; }
+   for n in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_MAPS_SERVER_KEY KAKAO_REST_API_KEY NAVER_SEARCH_CLIENT_ID NAVER_SEARCH_CLIENT_SECRET DATA_GO_KR_SERVICE_KEY OPERATOR_EMAIL; do [ -n "${!n}" ] && put "$n" "${!n}" || echo "$n 비어 있음"; done
+   for n in BETTER_AUTH_SECRET CRON_SECRET STATS_API_KEY; do put "$n" "$(openssl rand -hex 32)"; done
+   unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_MAPS_SERVER_KEY KAKAO_REST_API_KEY NAVER_SEARCH_CLIENT_ID NAVER_SEARCH_CLIENT_SECRET DATA_GO_KR_SERVICE_KEY OPERATOR_EMAIL
+   ```
+
+   열한 줄 모두 `version [1]` 이어야 한다. 아니면 멈추고 세션에 붙인다.
+6. **`infra/vercel/` 적용.** 위 '프로덕션 Vercel 설정' 1·2·4 대로(값 파일은 이미 있다). 예상은 `Plan: 11 to import, 0 to add, 11 to change, 0 to destroy`, 바뀌는 줄은 `update vercel_project_environment_variable.secret[…] [value_wo_version]` 11개뿐이다. 앞서 관리하던 줄은 모두 `no-op`. 세션 확인 뒤 apply, 이어서 plan 이 `No changes.` 인지 본다.
+7. **바로 프로덕션을 Redeploy** 하고 확인한다: 로그아웃돼 있는지, Google 로그인, 해외 여행·국내 여행의 장소 찾기, 달력의 공휴일, 운영자 계정의 `/operator`, 다음 매시 17분 뒤 정리 기록이 새로 찍히는지(8 을 한 뒤 세션이 통계 주소로 본다). 틀렸으면 앞 배포로 Instant Rollback 한다(앞 배포는 옛 값을 품는다).
+8. **통계 열쇠 바꾸기.** 클라우드 세션 환경의 네트워크 시크릿(프로덕션 도메인, `x-stats-key`)을 새 값으로 바꾼다. 값 보기: `gcloud secrets versions access 1 --secret=vercel-production-STATS_API_KEY --project="$P"; echo`(붙인 뒤 `clear`). 바꾸기 전에는 통계 조회와 정리 감시가 실패한다.
+9. 다 되면 옛 Google 로그인 비밀을 **끈다**(콘솔에서 사용 중지, 며칠 뒤 삭제). 그 뒤로는 7 의 앞 배포로 되돌리면 로그인이 되지 않는다.
+10. Vercel 토큰을 지우고, 세션이 `docs/access-rights.md` 에 줄을 더한다.
+
+### 비밀 바꾸기
+
+1. 보관함에 새 판을 넣는다(위 3·5 의 `ask`·`P`·`put` 으로 그 이름 하나만. 가능하면 4 로 먼저 시험). 나온 판 번호를 적어 둔다.
+2. `infra/vercel/secrets.tf` 의 `secret_versions` 에서 그 이름의 번호를 올리는 PR → `main` 출시 → `infra/vercel/` 적용. plan 에는 그 줄 하나만 `update` 로 나온다. **보관함만 바꾸면 Vercel 은 그대로다.**
+3. Redeploy 하고 그 기능을 써 본다. `STATS_API_KEY` 면 세션 환경의 네트워크 시크릿도 함께 바꾼다. `BETTER_AUTH_SECRET` 이면 회원이 모두 로그아웃된다.
+4. 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=vercel-production-<이름> --project="$P"`. 끄기(disable)만 하면 요금이 계속 든다.
+
+값이 비었거나 앞뒤에 공백·줄바꿈이 있거나 없는 번호를 적으면 plan 이 멈춘다. 급하게 막아야 할 때(열쇠가 새었을 때)는 그 열쇠를 발급한 콘솔에서 먼저 끊고 이 순서를 따른다.
 
 ## 시험 서버·GitHub 흐름 (#292)
 
@@ -373,7 +442,7 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 - Environment Variables 목록 위 환경 고르기로 **먼저 거른다**(`staging` 또는 Production). 시험 서버 줄은 설명이 "시험 서버(#292, infra/staging)…" 이고, 프로덕션 줄은 설명이 비어 있다. Edit 창에서 환경 체크를 바꾸지 않는다.
 - 지도 키 이름(지도 프로젝트 → 사용자 인증 정보): 프로덕션 서버 키 = **Maps Platform API Key**(앱 제한 없음, API 3개), 프로덕션 브라우저 키 = "trip-planner 운영 브라우저"(HTTP 리퍼러 제한 — 서버 칸에 넣으면 403 `PERMISSION_DENIED`), 시험 서버 키 = `trip-planner-staging-server`, 시험 브라우저 키 = "Trip-Planner staging browser (#292)"(Terraform).
-- `infra/vercel/` 이 관리하므로(2026-12-22 적용) 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 나머지 비밀 11개는 여전히 여기서 고친다.
+- `infra/vercel/` 이 관리하므로(2026-12-22 적용) 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 비밀 11개도 보관함으로 옮긴 뒤에는 위 '비밀 바꾸기' 로만 바꾼다.
 - 환경 변수는 새 배포부터 들어간다. Redeploy 는 고친 환경의 배포에서 누르고 창의 대상 환경을 본다(시험 서버 = 브랜치 `dev`, 환경 표시가 Production 이 아닌 것).
 - 프로덕션이 깨졌으면 먼저 같은 커밋의 앞 프로덕션 배포로 Instant Rollback 한다(배포는 만들 때의 환경 변수를 품는다. 롤백 금지선 확인). **롤백 뒤에는 새 프로덕션 배포가 자동으로 올라가지 않는다** — 고친 뒤 Redeploy 한 배포를 Promote 해야 프로덕션이 바뀌고 롤백 상태도 풀린다. 어느 배포가 응답하는지는 프로덕션 주소의 캐시 안 되는 경로(없는 페이지)의 응답 안 `dpl_…` 로 본다.
 
