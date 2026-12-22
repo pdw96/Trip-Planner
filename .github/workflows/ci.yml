@@ -43,6 +43,9 @@ jobs:
           # Vercel 프로젝트(nodeVersion 26.x)와 맞춘다.
           node-version: 26
           cache: npm
+      # Actions 가 적용하는 두 루트(.github/workflows/terraform.yml)의 코드가 허용 목록 안에 있는지 PR 에서 미리 본다(#300).
+      - run: node .github/scripts/terraform-code.mjs vercel
+      - run: node .github/scripts/terraform-code.mjs staging
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
