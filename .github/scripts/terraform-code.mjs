@@ -5,8 +5,11 @@
 // plan 도 코드를 실행한다: 내장 data "terraform_remote_state" 의 http 방식처럼 값을 밖으로 보내는 길이 있다.
 // 그래서 금지 목록이 아니라 허용 목록이고, 읽지 못하는 모양은 통과가 아니라 실패다.
 //
-// Terraform·provider 를 올리거나 versions.tf 를 고치는 PR 은 아래 pins 도 함께 고친다(이 파일은 통제면이라 사람이 확인한다).
-// 새 해시: sha256sum infra/<루트>/versions.tf infra/<루트>/.terraform.lock.hcl
+// 보관함에서 읽은 값(ephemeral)은 secrets.tf 에서만 쓰고 그 파일도 고정한다. 종류만 보면 모자란다: 값을 다른 요청의 이름에
+// 끼우거나, 조건으로 한 글자씩 물어 오류 문구에 찍을 수 있다(리뷰에서 재현).
+//
+// Terraform·provider 를 올리거나 versions.tf·secrets.tf 를 고치는 PR 은 아래 pins 도 함께 고친다(이 파일은 통제면이라 사람이 확인한다).
+// secrets.tf 의 판 번호만 올리는 것은 고치지 않아도 된다. 새 해시는 이 스크립트를 돌리면 나온다.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -36,6 +39,8 @@ export const ROOTS = Object.freeze({
         "15e37632898238715f52544eb29fd14bc343ff9a491776f6a8d89a488242a62e",
       ".terraform.lock.hcl":
         "9977d028656c3afef14e8fe332ec5967a1e58ae68cbb6c4a60a882c699809de0",
+      "secrets.tf":
+        "bbbda125f06e2050dcee9b4fca0b488f2cf902d3cf12781306d616a1b2b300f8",
     },
   },
   // 시험 서버
@@ -65,6 +70,8 @@ export const ROOTS = Object.freeze({
         "621d126dd1247d456f7a963572e256ff07164efd312b1c53bc223005aafe2d07",
       ".terraform.lock.hcl":
         "a5cdfa55a2787b264e9ef64c5ab9b305a9a174fd7998e0be18bd51bcb18b31e4",
+      "secrets.tf":
+        "532565a31adb44a385096d6382768e86b035bfdac1474a828a84f96e51cb7072",
     },
   },
 });
@@ -72,6 +79,8 @@ export const ROOTS = Object.freeze({
 // terraform·provider(backend 포함)는 해시로 고정한 versions.tf 에만 둔다.
 const PINNED_KINDS = ["terraform", "provider"];
 const FREE_KINDS = ["locals", "variable", "output", "import"];
+// 보관함 값은 해시로 고정한 이 파일에서만 다룬다.
+const SECRETS_FILE = "secrets.tf";
 
 // 주석을 빈칸으로, 문자열을 "" 로 바꾼 글자. 문자열 안의 ${…}·%{…} 는 코드라서 "" 뒤에 괄호로 남긴다.
 // strings 는 나온 순서대로의 원래 문자열(끼워 넣기가 있으면 null).
@@ -199,6 +208,11 @@ function checkBlock(root, name, { kind, labels, body }) {
   } else if (!FREE_KINDS.includes(kind)) {
     problems.push(`허용 목록에 없는 블록: ${kind}`);
   }
+  if (
+    name !== SECRETS_FILE &&
+    (kind === "ephemeral" || /\bephemeral\b/.test(body))
+  )
+    problems.push(`ephemeral(보관함 값)은 ${SECRETS_FILE} 에서만 쓴다`);
   if (/(?<![\w.-])provisioner\b/.test(body))
     problems.push("provisioner 는 쓰지 않는다");
   if (/(?<![\w.-])connection\s*\{/.test(body))
@@ -213,6 +227,17 @@ function checkBlock(root, name, { kind, labels, body }) {
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
+// 고정할 해시. secrets.tf 의 판 번호는 비밀을 바꿀 때마다 오르므로 빼고 센다.
+const pinOf = (name, content) =>
+  sha256(
+    name === SECRETS_FILE
+      ? content.replace(
+          /^( {4}[A-Z_]+ *=| {2}better_auth_secret_version =) \d+$/gm,
+          "$1 N",
+        )
+      : content,
+  );
+
 function rootOf(root) {
   if (!Object.hasOwn(ROOTS, root)) throw new Error(`모르는 루트: ${root}`);
   return ROOTS[root];
@@ -223,10 +248,14 @@ export function checkRoot(root, files) {
   const { pins } = rootOf(root);
   const problems = [];
   for (const [name, pin] of Object.entries(pins)) {
-    if (!files.has(name)) problems.push(`${name}: 파일이 없다`);
-    else if (sha256(files.get(name)) !== pin)
+    if (!files.has(name)) {
+      problems.push(`${name}: 파일이 없다`);
+      continue;
+    }
+    const now = pinOf(name, files.get(name));
+    if (now !== pin)
       problems.push(
-        `${name}: 고정한 해시와 다르다. 일부러 바꿨으면 .github/scripts/terraform-code.mjs 의 pins 를 함께 고친다`,
+        `${name}: 고정한 해시와 다르다. 일부러 바꿨으면 .github/scripts/terraform-code.mjs 의 pins 를 함께 고친다(지금 ${now})`,
       );
   }
   for (const [name, content] of files) {

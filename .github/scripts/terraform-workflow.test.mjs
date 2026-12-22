@@ -209,10 +209,9 @@ test("prepare: 브랜치가 루트를 정하고, 그 루트가 바뀐 push 만 �
     assert.doesNotMatch(changed.log, /고침/);
     assert.equal(push(mine, others).output, `root=${root}\nneeded=false\n`);
     // 앞 커밋을 모르면(새 브랜치·강제 push) 건너뛰지 않는다.
-    assert.equal(
-      push("0".repeat(40), others).output,
-      `root=${root}\nneeded=true\n`,
-    );
+    const unknown = push("0".repeat(40), others);
+    assert.equal(unknown.output, `root=${root}\nneeded=true\n`);
+    assert.match(unknown.summary, /무엇이 바뀌었는지 모르는 push/);
   }
 });
 
@@ -454,6 +453,21 @@ test("apply: 남은 차이가 있으면 실패한다", () => {
   const result = s.go("apply", { PLAN_OBJECT, PLAN_SHA });
   assert.equal(result.code, 1);
   assert.match(result.summary, /남은 차이/);
+});
+
+test("받을 파일이 버킷에 없으면 무엇을 할지 적고 멈춘다", () => {
+  const gone = stubs();
+  gone.go("init");
+  const result = gone.go("apply", { PLAN_OBJECT, PLAN_SHA });
+  assert.equal(result.code, 1);
+  assert.match(result.summary, /하루가 지나면 지워집니다.*손으로 다시 시작/);
+  assert.ok(!gone.calls("terraform").some((c) => c.args[1] === "apply"));
+
+  const empty = stubs();
+  const init = empty.go("init", { ROOT: "staging" });
+  assert.equal(init.code, 1);
+  assert.match(init.summary, /값 파일을 받지 못했습니다/);
+  assert.deepEqual(empty.calls("terraform"), []);
 });
 
 test("apply: 해시가 다르거나 비었으면 적용하지 않는다", () => {

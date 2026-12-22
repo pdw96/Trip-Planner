@@ -34,6 +34,19 @@ const FORBIDDEN = {
     'data "google_secret_manager_secret_version" "x" {\n}\n',
   "허용 안 된 resource": 'resource "google_sql_database_instance" "x" {\n}\n',
   "허용 안 된 ephemeral": 'ephemeral "vault_token" "x" {\n}\n',
+  // 보관함 값을 다른 ephemeral 의 이름에 끼우면 남의 프로젝트로 가는 요청 주소에 실린다.
+  "비밀을 다른 보관함 이름에 끼우기":
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL 의 ${}
+    'ephemeral "google_secret_manager_secret_version" "x" {\n  secret = "projects/other/secrets/x-${ephemeral.google_secret_manager_secret_version.y.secret_data}"\n}\n',
+  // 조건이 틀린 자리만 오류로 나와 비밀이 한 글자씩 공개 기록에 찍힌다.
+  "비밀을 조건으로 한 글자씩 묻기":
+    'ephemeral "google_secret_manager_secret_version" "x" {\n  for_each = local.guesses\n  secret = "vercel-production-NAVER_SEARCH_CLIENT_SECRET"\n  lifecycle {\n    postcondition {\n      condition = substr(self.secret_data, each.value.i, 1) != each.value.c\n      error_message = "틀림"\n    }\n  }\n}\n',
+  "비밀을 다른 자원의 값으로":
+    'resource "vercel_project_environment_variable" "x" {\n  key = "NEXT_PUBLIC_X"\n  value_wo = ephemeral.google_secret_manager_secret_version.y.secret_data\n}\n',
+  "비밀을 문자열에 끼우기":
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: HCL 의 ${}
+    'locals {\n  x = "a${ephemeral.random_password.y.result}"\n}\n',
+  "ephemeral 변수": 'variable "x" {\n  ephemeral = true\n}\n',
   "따옴표 없는 이름": "data http x {\n}\n",
   module: 'module "x" {\n  source = "./x"\n}\n',
   "이름 사이에 주석을 넣은 module": 'module /* 설명 */ "x" {\n}\n',
@@ -94,6 +107,35 @@ test("versions.tf 와 lock 파일은 한 글자만 바뀌어도 막는다", () =
       assert.equal(problems.length, 1);
       assert.match(problems[0], new RegExp(name.replaceAll(".", "\\.")));
     }
+});
+
+test("secrets.tf 는 판 번호만 바꿀 수 있다", () => {
+  for (const root of Object.keys(ROOTS)) {
+    const now = readRoot(root, REPO).files.get("secrets.tf");
+    const bumped = now.replace(/^( {4}KAKAO_REST_API_KEY +=) \d+$/m, "$1 27");
+    assert.notEqual(bumped, now);
+    assert.deepEqual(withFile(root, "secrets.tf", bumped), []);
+    for (const changed of [
+      `${now}\n`,
+      now.replace(/^( {4}KAKAO_REST_API_KEY +=) \d+$/m, "$1 1 + 1"),
+      now.replace("    KAKAO_REST_API_KEY ", "    KAKAO_REST_API_KEZ "),
+      now.replace(
+        "length(self.secret_data) > 0",
+        "length(self.secret_data) > 1",
+      ),
+    ]) {
+      assert.notEqual(changed, now);
+      const [problem] = withFile(root, "secrets.tf", changed);
+      assert.match(problem, /secrets\.tf: 고정한 해시와 다르다.*[0-9a-f]{64}/);
+    }
+  }
+  const staging = readRoot("staging", REPO).files.get("secrets.tf");
+  const again = staging.replace(
+    /^( {2}better_auth_secret_version =) \d+$/m,
+    "$1 9",
+  );
+  assert.notEqual(again, staging);
+  assert.deepEqual(withFile("staging", "secrets.tf", again), []);
 });
 
 test("versions.tf 나 lock 파일이 없으면 막는다", () => {

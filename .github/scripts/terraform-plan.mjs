@@ -31,6 +31,9 @@ const RULES = Object.freeze({
   },
 });
 
+// 고치기지만 있던 설정이 없어지는 칸(예: git_repository 를 비우면 Git 연결이 끊긴다).
+const EMPTIED = "(비움)";
+
 const VERBS = { create: "만듦", update: "고침", delete: "지움", forget: "뺌" };
 
 // 이름만 남긴다: 마크다운·HTML·줄바꿈이 될 글자는 ? 로.
@@ -47,6 +50,16 @@ const hasUnknown = (value) =>
     typeof value === "object" &&
     Object.values(value).some(hasUnknown));
 
+const isEmpty = (value) =>
+  (value ?? "") === "" ||
+  (typeof value === "object" && Object.keys(value).length === 0);
+
+// 설정에 적은 칸들. 적지 않은 칸은 provider 가 정한다. 자원을 찾지 못하면 undefined.
+const configuredFields = (plan, { type, name }) =>
+  asList(plan.configuration?.root_module?.resources).find(
+    (r) => r.address === `${type}.${name}`,
+  )?.expressions;
+
 function changedFields({ before, after, after_unknown: unknown }) {
   const keys = new Set([
     ...Object.keys(before ?? {}),
@@ -62,7 +75,7 @@ function changedFields({ before, after, after_unknown: unknown }) {
     .sort();
 }
 
-function describe(rules, resource) {
+function describe(rules, plan, resource) {
   const { change } = resource;
   const verb = asList(change.actions)
     .map((action) => VERBS[action] ?? safe(action))
@@ -73,11 +86,26 @@ function describe(rules, resource) {
     ? `${rules.env} ${safe(now.key ?? resource.address)}`
     : safe(resource.address);
   const notes = [];
-  const fields = change.actions?.[0] === "update" ? changedFields(change) : [];
+  // 환경 변수에서 적지 않은 칸은 고칠 때마다 '아직 모름' 이라(예: comment) 바뀜으로 세지 않는다.
+  // 다른 자원에서는 적는다: 설정에서 칸을 뺀 것일 수 있다.
+  const configured = isEnv ? configuredFields(plan, resource) : undefined;
+  const fields = (
+    change.actions?.[0] === "update" ? changedFields(change) : []
+  ).filter(
+    (f) =>
+      !configured || f in configured || !hasUnknown(change.after_unknown?.[f]),
+  );
   if (isEnv && now.sensitive === true) notes.push("비밀");
   if (isEnv && fields.includes("value_wo_version")) notes.push("새 판을 보냄");
   const rest = fields.filter((f) => !isEnv || f !== "value_wo_version");
-  if (rest.length > 0) notes.push(`바뀌는 칸: ${rest.map(safe).join(", ")}`);
+  const emptied = (f) =>
+    !isEmpty(change.before?.[f]) &&
+    isEmpty(change.after?.[f]) &&
+    !hasUnknown(change.after_unknown?.[f]);
+  if (rest.length > 0)
+    notes.push(
+      `바뀌는 칸: ${rest.map((f) => `${safe(f)}${emptied(f) ? EMPTIED : ""}`).join(", ")}`,
+    );
   return `- ${verb || "모르는 동작"}: ${name}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
 }
 
@@ -102,9 +130,7 @@ function envProblems(root, plan, resource) {
   }
 
   // 설정에 적지 않은 칸은 만들기 전까지 provider 가 "아직 모름" 으로 둔다(비워서 보낸다). 그 칸만 몰라도 된다.
-  const configured = asList(plan.configuration?.root_module?.resources).find(
-    (r) => r.address === `${resource.type}.${resource.name}`,
-  )?.expressions;
+  const configured = configuredFields(plan, resource);
   for (const [field, expected] of Object.entries(wanted)) {
     if (hasUnknown(unknown?.[field])) {
       if (expected.length > 0 || !configured || field in configured)
@@ -124,6 +150,19 @@ function envProblems(root, plan, resource) {
   return problems;
 }
 
+// 프로젝트 자원의 옛 environment 칸은 환경 변수를 만들고 지운다. 위의 검사를 지나지 않으므로 쓰지 않는다.
+function projectProblems({ before, after, after_unknown: unknown }) {
+  const used =
+    !isEmpty(before?.environment) ||
+    !isEmpty(after?.environment) ||
+    hasUnknown(unknown?.environment);
+  return used
+    ? [
+        "프로젝트에 딸린 환경 변수 목록(environment)은 쓰지 않습니다. 환경 변수마다 자원을 따로 둡니다",
+      ]
+    : [];
+}
+
 function resourceProblems(root, plan, resource) {
   const { change, type } = resource;
   const actions = asList(change?.actions);
@@ -136,6 +175,7 @@ function resourceProblems(root, plan, resource) {
   if (!allowed) return ["운영자가 Cloud Shell 에서 적용합니다"];
   if (actions.length !== 1 || !allowed.includes(actions[0]))
     return ["여기서는 하지 않는 동작입니다. 꼭 필요하면 비상 절차로 합니다"];
+  if (type === "vercel_project") return projectProblems(change);
   return type === ENV_VAR ? envProblems(root, plan, resource) : [];
 }
 
@@ -156,7 +196,7 @@ export function judge(root, plan) {
   for (const resource of asList(plan.resource_changes)) {
     const found = resourceProblems(root, plan, resource);
     if (found === null) continue;
-    lines.push(describe(RULES[root], resource));
+    lines.push(describe(RULES[root], plan, resource));
     for (const problem of found)
       problems.push(`${safe(resource.address)}: ${problem}`);
   }
@@ -175,7 +215,9 @@ export function judge(root, plan) {
 export function summary(root, { status, lines, problems }) {
   const { title } = RULES[root];
   if (status === "none") return `${title} — 바뀌는 것 없음\n`;
-  const removes = lines.some((line) => /^- [^:]*(지움|뺌)/.test(line));
+  const removes = lines.some(
+    (line) => /^- [^:]*(지움|뺌)/.test(line) || line.includes(EMPTIED),
+  );
   const parts = [`${title} — 바뀌는 것 ${lines.length}개`];
   if (lines.length > 0) parts.push(lines.join("\n"));
   if (!removes) parts.push("지우는 것 없음");
@@ -201,11 +243,14 @@ export function redact(text, secrets) {
   let out = text;
   for (const secret of [...secrets].sort((a, b) => b.length - a.length))
     out = out.replaceAll(secret, "***");
-  return out
-    .replace(/[\w.+*-]+@[\w*-]+(\.[\w*-]+)+/g, "***")
-    .replace(/\b(?:prj|team|env|icfg)_\w+/g, "***")
-    .replace(/[\w.-]{40,}/g, "***")
-    .replace(/\d{10,}/g, "***");
+  return (
+    out
+      // 도메인에 점이 없어도 가린다(상태 잠금의 Who: 사용자이름@cs-…).
+      .replace(/[\w.+*-]+@[\w*.-]+/g, "***")
+      .replace(/\b(?:prj|team|env|icfg)_\w+/g, "***")
+      .replace(/[\w.-]{40,}/g, "***")
+      .replace(/\d{10,}/g, "***")
+  );
 }
 
 // Terraform 원문에서 "Error:" 덩어리만. 나머지 줄에는 자원 ID 가 섞여 있다.
@@ -247,9 +292,9 @@ function main([command, ...args]) {
   } else if (command === "mask") {
     for (const value of secretsIn(args[0])) console.log(`::add-mask::${value}`);
   } else if (command === "error") {
-    process.stdout.write(
-      errorSummary(readFileSync(args[0], "utf8"), secretsIn(args[1])),
-    );
+    const secrets = secretsIn(args[1]);
+    if (process.env.BUCKET) secrets.push(process.env.BUCKET);
+    process.stdout.write(errorSummary(readFileSync(args[0], "utf8"), secrets));
   } else {
     throw new Error("쓰는 법: terraform-plan.mjs judge|mask|error …");
   }

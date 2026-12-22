@@ -82,7 +82,11 @@ prepare() {
       } >>"$GITHUB_STEP_SUMMARY"
     fi
   else
-    say "infra/$root 를 손으로 시작했습니다. 승인하면 plan 을 돌립니다."
+    if [ "$GITHUB_EVENT_NAME" = push ]; then
+      say "infra/$root: 무엇이 바뀌었는지 모르는 push 입니다(앞 커밋이 없음). 승인하면 plan 을 돌립니다."
+    else
+      say "infra/$root 를 손으로 시작했습니다. 승인하면 plan 을 돌립니다."
+    fi
   fi
   printf 'root=%s\nneeded=%s\n' "$root" "$needed" >>"$GITHUB_OUTPUT"
 }
@@ -97,7 +101,8 @@ fresh() {
 
 init() {
   mkdir -p "$WORK"
-  bucket_get "vars/$ROOT.tfvars" "$VARS"
+  bucket_get "vars/$ROOT.tfvars" "$VARS" ||
+    stop "값 파일을 받지 못했습니다(infra/README.md '처음 설정' 3)."
   node "$SCRIPTS/terraform-plan.mjs" mask "$VARS"
   tf init -input=false -no-color -lockfile=readonly \
     "-backend-config=bucket=$BUCKET" "-backend-config=prefix=$ROOT"
@@ -118,7 +123,8 @@ plan() {
 
 apply() {
   local file="$WORK/plan.bin" left=0
-  bucket_get "${PLAN_OBJECT:?}" "$file"
+  bucket_get "${PLAN_OBJECT:?}" "$file" ||
+    stop "승인한 plan 파일을 받지 못했습니다. 하루가 지나면 지워집니다. 워크플로를 손으로 다시 시작합니다."
   if [ "$(sha256sum "$file" | cut -d' ' -f1)" != "${PLAN_SHA:?}" ]; then
     stop "승인한 plan 과 다른 파일입니다. 적용하지 않습니다."
   fi

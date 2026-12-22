@@ -159,12 +159,14 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 1. 설정을 고친 PR 이 머지된다. `infra/staging/` 은 `dev` 머지 뒤, `infra/vercel/` 은 출시 PR 이 `main` 에 머지된 뒤 돈다. 그 폴더의 `.tf` 가 바뀌지 않은 머지는 승인을 묻지 않는다.
 2. **승인 ①**(`terraform-…-plan`): 저장소 Actions → `terraform` 실행 → Review deployments. 무엇을 고친 머지인지 요약에 나온다. 승인해야 비밀을 읽을 수 있다.
 3. plan 이 돌고 바뀌는 것이 요약에 나온다. 바뀌는 것이 없으면 여기서 끝난다. 지우기·다시 만들기·허용 목록에 없는 바뀜은 **적용하지 않고 멈춘다**. 세션에 알린다.
-4. **승인 ②**(`terraform-…-apply`): 요약이 PR 에 적힌 것과 같을 때만 승인한다. 승인한 plan 그대로 적용하고, 다시 plan 해 남은 차이가 없는지 본다.
+4. **승인 ②**(`terraform-…-apply`): 요약이 PR 에 적힌 것과 같을 때만 승인한다. 승인한 plan 그대로 적용하고, 다시 plan 해 남은 차이가 없는지 본다. **하루 안에** 승인한다(plan 파일이 하루 뒤 지워진다. 지났으면 손으로 다시 시작한다).
 5. 환경 변수가 바뀌었으면 그 환경의 배포를 Redeploy 한다(환경 변수는 새 배포부터 들어간다).
 
 - 승인은 운영자만 한다. 세션은 요약을 읽고 PR 에 적은 예상과 같은지 알려 준다.
 - 승인을 미룬 사이 설정이 또 바뀌었으면 옛 실행은 "더 새 실행을 쓰세요" 로 멈춘다. 새 실행이 없으면 손으로 시작한다: Actions → `terraform` → Run workflow → 브랜치 `main`(프로덕션) 또는 `dev`(시험 서버).
 - apply 가 실패하면 일부만 적용됐을 수 있다. 손으로 다시 시작해 남은 차이를 본다.
+- 요약의 `(비움)` 은 있던 설정이 없어진다는 뜻이다. PR 에 적힌 것이 아니면 승인하지 않는다.
+- `Error acquiring the state lock` 으로 멈추면 다른 적용이 돌고 있거나, 적용이 중간에 끊겨 잠금이 남은 것이다. 도는 실행이 없는데도 되풀이되면 세션에 알린다. 푸는 법: '비상 절차' 처럼 그 폴더에서 `terraform init` 한 뒤 `terraform force-unlock <오류에 나온 ID>`. **도는 적용이 있을 때 풀면 상태가 깨질 수 있다.**
 - **Actions 가 적용하지 않는 것**: 오류 알림 모니터 둘(Vercel 이 알림을 고치는 권한을 주지 않는다), 시험 환경 자체·시험 주소·시험 DB·시험 서비스 계정. 요약에 "운영자가 Cloud Shell 에서 적용합니다" 가 나오면 '비상 절차' 로 한다.
 - 실행 기록은 누구나 본다. 요약에는 자원 주소와 바뀌는 칸 이름만 나오고 값은 나오지 않는다.
 
@@ -268,11 +270,12 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 ### 멈추기와 비상 절차
 
 - **멈추기**: 변수 `TERRAFORM_ACTIONS` 를 지우거나 `off` 로 바꾼다. 열쇠까지 없애려면 `infra/actions/` 에서 `terraform destroy -target=vercel_oidc_federation_policy.terraform -target=google_service_account_iam_member.wif`(5 처럼 토큰을 넣고. `create`·`update` 가 없는지 보고 승인).
-- **Cloud Shell 에서 적용**(Actions 가 고장 났을 때, Actions 가 적용하지 않는 것을 바꿀 때). 폴더는 `vercel` 이나 `staging`, 브랜치는 `vercel` 이면 `main`·`staging` 이면 `dev`. 비밀은 보관함에서 읽으므로 넣지 않는다. Vercel 토큰(팀 범위, 만료 1일)은 **프로덕션을 바꿀 수 있는 열쇠다**. 끝나면 바로 지운다.
+- **Cloud Shell 에서 적용**(Actions 가 고장 났을 때, Actions 가 적용하지 않는 것을 바꿀 때). 첫 줄의 `R` 에 폴더(`vercel` 이나 `staging`)를 적는다. 브랜치는 폴더가 정한다(`vercel` 은 `main`, `staging` 은 `dev`). 비밀은 보관함에서 읽으므로 넣지 않는다. Vercel 토큰(팀 범위, 만료 1일)은 **프로덕션을 바꿀 수 있는 열쇠다**. 끝나면 바로 지운다.
 
   ```sh
   R=staging; export PATH="$HOME/bin:$PATH"
-  cd ~/Trip-Planner && git checkout dev && git pull && cd "infra/$R"
+  case "$R" in vercel) BR=main;; staging) BR=dev;; *) BR=틀린-폴더;; esac
+  cd ~/Trip-Planner && git checkout "$BR" && git pull && cd "infra/$R" && pwd
   read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
   terraform init -backend-config=backend.hcl
   terraform plan -out=plan.out
@@ -392,6 +395,8 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 3. `dev` 머지 → 시험 서버 적용, 출시 → 프로덕션 적용('Actions 로 적용하기' 의 승인 ①·②). 요약에는 그 이름의 줄만 나온다.
 4. Redeploy 하고 그 기능을 써 본다. `STATS_API_KEY` 면 세션 환경의 네트워크 시크릿도 함께 바꾼다. `BETTER_AUTH_SECRET` 이면 회원이 모두 로그아웃된다.
 5. **두 곳 모두** 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=<보관함 이름> --project="$P"`. 먼저 없애면 아직 옛 번호를 읽는 쪽의 plan 이 모두 멈춘다. 끄기(disable)만 하면 요금이 계속 든다.
+
+`secrets.tf` 두 파일은 판 번호 말고는 고정돼 있다(#300, 비밀을 공개 기록에 흘리는 코드를 막는다). 비밀을 더하거나 빼는 등 다른 곳을 고치면 `.github/scripts/terraform-code.mjs` 의 `pins` 와 `infra/actions/environments.tf` 의 목록도 함께 고치고(사람 확인 PR), 운영자가 `infra/`(새 보관함)와 `infra/actions/` 를 먼저 적용한다.
 
 시험 서버의 `BETTER_AUTH_SECRET` 은 보관함에 없고 새로 만드는 값이다. 바꾸려면 `infra/staging/secrets.tf` 의 `better_auth_secret_version` 을 올린다(시험 계정이 로그아웃될 뿐이다).
 

@@ -346,6 +346,72 @@ test("요약은 정해진 모양이고 값을 담지 않는다", () => {
     assert.ok(!two.includes(value), value);
 });
 
+test("프로젝트에 딸린 환경 변수 목록은 멈춘다", () => {
+  const vars = [{ key: "A", target: ["production"], value: "x" }];
+  for (const [before, after, extra] of [
+    [vars, [], {}],
+    [null, vars, {}],
+    [null, null, { after_unknown: { environment: true } }],
+  ])
+    assertBlocked(
+      "vercel",
+      plan("vercel", [
+        change(
+          "vercel_project.this",
+          ["update"],
+          { name: "a", environment: before },
+          { name: "b", environment: after },
+          extra,
+        ),
+      ]),
+      /환경 변수 목록/,
+    );
+});
+
+test("칸을 비우는 고치기는 그렇게 적는다", () => {
+  for (const [before, empty] of [
+    [{ repo: "a/b" }, null],
+    ["x", ""],
+    [["x"], []],
+  ]) {
+    const text = summary(
+      "vercel",
+      judge(
+        "vercel",
+        plan("vercel", [
+          change(
+            "vercel_project.this",
+            ["update"],
+            { git_repository: before },
+            { git_repository: empty },
+          ),
+        ]),
+      ),
+    );
+    assert.match(text, /바뀌는 칸: git_repository\(비움\)/);
+    assert.doesNotMatch(text, /지우는 것 없음/);
+  }
+});
+
+test("설정에 적지 않아 provider 가 정하는 칸은 바뀜으로 적지 않는다", () => {
+  const after = env("vercel", { value_wo_version: 2 });
+  delete after.comment;
+  delete after.custom_environment_ids;
+  const changed = change(ENV, ["update"], env("vercel"), after, {
+    after_unknown: { comment: true, custom_environment_ids: true },
+  });
+  const text = summary("vercel", judge("vercel", plan("vercel", [changed])));
+  assert.match(text, /KAKAO_REST_API_KEY \(비밀, 새 판을 보냄\)\n/);
+  assert.match(text, /지우는 것 없음/);
+  // 설정에 적은 칸이면 모르는 값도 적는다.
+  const written = plan("vercel", [changed]);
+  written.configuration.root_module.resources[0].expressions.comment = {};
+  assert.match(
+    summary("vercel", judge("vercel", written)),
+    /바뀌는 칸: comment/,
+  );
+});
+
 test("멈춘 plan 의 요약은 지우는 것과 이유를 적는다", () => {
   const text = summary(
     "vercel",
@@ -408,6 +474,12 @@ test("redact: 이름·이메일·번호·ID·긴 토큰을 가린다", () => {
   );
   assert.doesNotMatch(text, /my-db-project|@|123456789012|zzz9|yyy8|xxx7|eyJ/);
   assert.match(text, /trip-planner/);
+  // 상태 잠금 오류의 Who 줄: Cloud Shell 사용자 이름이 이메일 앞부분이다.
+  const lock = redact(
+    "  Who:       first_last@cs-abc-default\n  Version: 1",
+    [],
+  );
+  assert.equal(lock, "  Who:       ***\n  Version: 1");
 });
 
 test("errorSummary: 오류 덩어리만 남긴다", () => {
@@ -496,6 +568,15 @@ test("명령줄: mask 와 error", () => {
     "::add-mask::my-db-project\n::add-mask::team_abcdefgh\n::add-mask::kakaokakao\n",
   );
   assert.equal(cli("error", log, vars), "Error: *** 없음\n");
+  const bucketLog = join(dir, "b");
+  writeFileSync(bucketLog, "Error: gs://my-state-bucket/x 없음\n");
+  assert.equal(
+    execFileSync(process.execPath, [SCRIPT, "error", bucketLog, vars], {
+      encoding: "utf8",
+      env: { ...process.env, BUCKET: "my-state-bucket" },
+    }),
+    "Error: gs://***/x 없음\n",
+  );
   // 값 파일을 받기 전에 실패했을 때도 오류는 보인다.
   assert.equal(
     cli("error", log, join(dir, "none")),
