@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   checkRoot,
@@ -154,4 +155,40 @@ test("비밀을 입력 변수로 받지 않는다", () => {
   for (const root of Object.keys(ROOTS))
     for (const [name, content] of readRoot(root, REPO).files)
       assert.doesNotMatch(content, /^\s*ephemeral\s*=/m, `${root}/${name}`);
+});
+
+// infra/actions 는 운영자만 적용해 checkRoot 가 보지 않는다. 두 루트와 어긋나는 것만 여기서 본다.
+function actionsRoot(root) {
+  const source = readFileSync(`${REPO}infra/actions/environments.tf`, "utf8");
+  const block = new RegExp(
+    `^ {4}${root} = \\{\n {6}branch = "(\\w+)"\n {6}secrets = \\[\n([^\\]]*)\\]`,
+    "m",
+  ).exec(source);
+  assert.ok(block, `${root} 을 찾지 못했다`);
+  return {
+    branch: block[1],
+    secrets: [...block[2].matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(),
+  };
+}
+
+test("Actions 신원은 자기 루트가 읽는 비밀만, 빠짐없이 받는다", () => {
+  const onlyStaging = ["GOOGLE_MAPS_SERVER_KEY", "STAGING_LOGIN_PASSWORD"];
+  const expected = {
+    vercel: Object.keys(secretVersions("vercel")).map(
+      (n) => `vercel-production-${n}`,
+    ),
+    staging: Object.keys(secretVersions("staging")).map(
+      (n) =>
+        `vercel-${onlyStaging.includes(n) ? "staging" : "production"}-${n}`,
+    ),
+  };
+  for (const root of Object.keys(ROOTS)) {
+    assert.ok(expected[root].length > 5);
+    assert.deepEqual(actionsRoot(root).secrets, expected[root].sort(), root);
+  }
+});
+
+test("Actions 신원의 브랜치는 워크플로가 도는 브랜치와 같다", () => {
+  for (const [root, { branch }] of Object.entries(ROOTS))
+    assert.equal(actionsRoot(root).branch, branch, root);
 });
