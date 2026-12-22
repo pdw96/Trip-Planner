@@ -51,11 +51,12 @@
 
 - [x] README: 루트 표에 `infra/vercel/`(prefix `vercel`), 적용 절차(tfvars·토큰·plan 요약 명령·예상 결과·멈출 조건·Redeploy·확인·되돌리기), '대시보드에서 환경 변수를 고칠 때' 에 코드로 고칠 이름.
 - [x] status: '다음 할 일' 에 "여행 뒤(2027-01-03~): #299 1단계 적용 → 2단계".
-- [ ] `/code-review`, draft 해제, Codex, `human-approved`(통제면 `ci.yml`), `dev` 머지, 출시 PR.
+- [x] `/code-review`, draft 해제, Codex, `human-approved`(통제면 `ci.yml`), `dev` 머지, 출시 PR.
 
-### 1단계 적용 (운영자, 2027-01-03 이후)
+### 1단계 적용 (운영자, 2026-12-22 — 사용자가 당겨서 함)
 
-- [ ] plan 요약 확인 → apply → 프로덕션 Redeploy → 로그인·회원 접속기록 파일 확인 → plan `No changes.` → 권한 기록.
+- [x] plan 요약 확인 → apply → plan `No changes.` → 프로덕션 Redeploy → 로그인·지도 확인 → 권한 기록.
+- [ ] 회원 접속기록 파일이 생기는지(12/23 시행 뒤, #117).
 
 ## 2단계 — 비밀 11개 (따로 PR, 1단계 적용 뒤)
 
