@@ -10,6 +10,7 @@
 | Neon 커넥터 | 이 저장소의 `.claude/settings.json` deny(`mcp__Neon`, `mcp__Neon__*`). 계정 연결은 다른 프로젝트용(읽기 전용). 이 앱의 Neon 프로젝트는 2026-12-04 삭제했지만, 커넥터가 사용자의 다른 프로젝트에 닿으므로 deny 는 그대로 둔다. **세션 안 장치**라 세션이 그 파일을 고치면 풀린다 — 그래서 `.claude/**` 는 위험 경로이고, 세션은 이 deny 를 지우거나 우회하지 않는다. 개발 DB 는 세션 `DATABASE_URL` 로 다룬다 |
 | Vercel 커넥터 | 같은 곳에서 "쓰기/삭제 도구" 묶음 차단(배포 만들기·프로모트·롤백, 환경 변수·프로젝트 수정, 샌드박스). 읽기 전용 중 배포·빌드 로그는 허용. 런타임 로그·오류, 관측 조회·추적, Web Analytics 는 이 저장소 `.claude/settings.json` deny(#142, 세션 안 장치): 요청 주소(여행 번호)·브라우저 정보가 세션을 거쳐 Anthropic(미국)으로 넘어가면 국외 제공이 될 수 있다. 오류는 운영자가 Vercel 화면에서 보고 건수·종류만 알려 준다 |
 | Vercel 의 DB 접속 정보 | Cloud SQL(2026-12-04 부터 프로덕션)에는 비밀번호가 없다: 앱은 Vercel Production OIDC → Workload Identity → 앱 서비스 계정 IAM 로그인으로만 붙고, 그 신원은 이 프로젝트의 Production 토큰만 받는다(`infra/iam.tf`). Vercel 변수는 식별자뿐(Sensitive). 옛 Neon 접속 정보는 2026-12-04 통합 연결 해제로 Vercel 에서 없어졌고, Neon 프로젝트도 같은 날 삭제 |
+| 프로덕션 비밀 보관함(Secret Manager `vercel-production-*` 11개, 서울, #299) | 로그인 서명 비밀·외부 API 키 등 Vercel Production 비밀의 원본. 보관함에 따로 준 권한이 없어 읽을 수 있는 것은 운영자(프로젝트 소유자)뿐이다. 앱·시험 서비스 계정과 세션 읽기 전용 계정에는 값을 읽는 역할이 없다. 앱은 보관함을 읽지 않고 지금처럼 Vercel 환경 변수를 읽는다. Terraform 상태·plan 에 값이 남지 않는다 |
 | push 로 일어나는 프리뷰 빌드 | DB 접속 정보를 받지 않음: Cloud SQL 신원(Workload Identity)은 Production 토큰만 받음 |
 | 옛 프로덕션 비밀번호 | 교체 |
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |

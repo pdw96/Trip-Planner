@@ -1,8 +1,8 @@
 # 프로덕션 Vercel 설정과 프로덕션 지도 브라우저 키(#299, 설계 docs/superpowers/specs/2026-12-22-production-terraform-import-design.md).
 # 콘솔에서 만든 것을 가져와(import) 관리한다. 적용은 운영자가 Cloud Shell 에서 한다(../README.md '프로덕션 Vercel 설정').
-# plan 에 create·delete·replace 가 하나라도 있으면 적용하지 않는다.
+# plan 에 create·delete·replace 가 하나라도 있으면 적용하지 않는다. 비밀 값은 ../secrets.tf 의 보관함에서 읽는다(secrets.tf).
 terraform {
-  # 쓰기 전용 인자(value_wo)는 1.11 부터(2단계 비밀에서 쓴다). infra/staging 과 맞춘다.
+  # 쓰기 전용 인자(value_wo)는 1.11 부터(secrets.tf). infra/staging 과 맞춘다.
   required_version = ">= 1.11"
 
   required_providers {

@@ -66,10 +66,10 @@
 
 **Interfaces — Consumes:** Task 2 의 `var.project_id`, `var.vercel_project_id`. **Produces:** `google_secret_manager_secret.vercel_production[<이름>]`(11), `vercel_project_environment_variable.secret[<이름>]`(11), 지역 값 `secret_versions`(이름 → 판 번호, 처음 모두 1).
 
-- [ ] `infra/secrets.tf`: 이름만, 복제는 `var.region` 하나, 지우기 막음. IAM 은 주지 않는다.
-- [ ] `infra/vercel/secrets.tf`: `ephemeral "google_secret_manager_secret_version"` 을 판 번호로 읽고, `value_wo_version` 에 같은 번호를 쓴다.
-- [ ] 가짜 API 두 개로 확인: 가져오기 11 `update`, 두 번째 plan `No changes.`, 번호 하나를 올리면 그 줄만 `update`, 상태·plan 파일에 값 0건, 없는 번호는 오류.
-- [ ] README: 비밀 바꾸는 법(새 판 → 번호 올림 → 적용 → Redeploy → 옛 판 destroy), 보관함만 바꾸면 Vercel 은 그대로라는 것.
+- [x] `infra/secrets.tf`: 이름만, 복제는 `var.region` 하나, 지우기 막음. IAM 은 주지 않는다.
+- [x] `infra/vercel/secrets.tf`: `ephemeral "google_secret_manager_secret_version"` 을 판 번호로 읽고, `value_wo_version` 에 같은 번호를 쓴다.
+- [x] 가짜 API 두 개로 확인: 가져오기 11 `update`, 두 번째 plan `No changes.`, 번호 하나를 올리면 그 줄만 `update`, 상태·plan 파일에 값 0건, 없는 번호는 오류.
+- [x] README: 비밀 바꾸는 법(새 판 → 번호 올림 → 적용 → Redeploy → 옛 판 destroy), 보관함만 바꾸면 Vercel 은 그대로라는 것.
 
 ### Task 5: 옮기기 (운영자)
 
