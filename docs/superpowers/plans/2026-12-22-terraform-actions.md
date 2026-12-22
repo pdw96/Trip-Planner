@@ -30,9 +30,7 @@
 
 ## Task 0: Vercel 정책이 되는지 보기 (운영자, 저장하지 않음)
 
-- [ ] Vercel 팀 Settings → Build and Deployment → OIDC Policies → 새 Vercel CLI policy 화면에서, 고를 수 있는 명령 목록과 고른 뒤 'Scopes enabled' 를 본다.
-- [ ] 필요한 것: `read:team`; 프로젝트·환경 변수·사용자 지정 환경·프로젝트 도메인·모니터의 읽기(plan), 그 쓰기(apply). 하나라도 없으면 **여기서 멈추고** 설계 §3 으로 돌아가 사용자에게 묻는다.
-- [ ] plan 용·apply 용 명령 이름 두 목록을 Task 5 에 적는다.
+- [x] 2026-12-22 확인. 결과는 설계 §5.3. 모니터 쓰기만 없어 모니터 변경은 Cloud Shell 에 남긴다.
 
 ## Task 1: 코드 검사 `.github/scripts/terraform-code.mjs`
 
@@ -65,7 +63,7 @@
 - [ ] **Step 1: 실패하는 시험.** 고정 자료는 손으로 만든 plan JSON.
   - `none`: 모두 `["no-op"]`. `data` 의 `["read"]` 도 `none`.
   - `apply`: 설계 §5.2 표의 허용 짝마다 하나.
-  - `blocked`: `["delete"]`, `["delete","create"]`, `["create","delete"]`, `["forget"]`, `change.importing` 있음, `plan.errored`, 비어 있지 않은 `deferred_changes`·`action_invocations`, 표에 없는 종류(시험 쪽 `google_sql_user` 는 문구에 "운영자가 Cloud Shell 에서 적용"), 모르는 동작 이름.
+  - `blocked`: `["delete"]`, `["delete","create"]`, `["create","delete"]`, `["forget"]`, `change.importing` 있음, `plan.errored`, 비어 있지 않은 `deferred_changes`·`action_invocations`, 표에 없는 종류(시험 쪽 `google_sql_user`·`vercel_custom_environment`·`vercel_project_domain`, 프로덕션 쪽 `vercel_custom_monitor` 는 문구에 "운영자가 Cloud Shell 에서 적용"), 모르는 동작 이름.
   - 시험 쪽 환경 변수: `target` 이 비어 있지 않음 / `custom_environment_ids` 가 시험 환경 하나가 아님 / `project_id` 가 `variables.vercel_project_id` 와 다름 / 셋 중 하나가 `after_unknown` → 모두 `blocked`. 시험 환경 id 는 같은 plan 의 `vercel_custom_environment.staging` 의 `before.id` 에서 읽고, 없으면 `blocked`.
   - 프로덕션 쪽: `target` 이 `["production"]` 이 아님, `custom_environment_ids` 가 비어 있지 않음 → `blocked`.
   - `before.sensitive: true → false`, `value_wo_version` 이 있는데 `sensitive !== true` → `blocked`.
@@ -114,7 +112,7 @@
   - `staging` 은 거기에 `cloudsql.databases.get`, `cloudsql.users.list`, `resourcemanager.projects.getIamPolicy`, `iam.serviceAccounts.getIamPolicy`, `iam.workloadIdentityPoolProviders.get`
   - 지도 프로젝트: `apikeys.keys.get`, `apikeys.keys.getKeyString`, apply 에 `apikeys.keys.update`
   - 비밀마다 `secretmanager.versions.get`·`access`. 버킷은 `objects.list` 만 전체, 나머지는 `<루트>/`·`vars/<루트>.tfvars`·`plans/<루트>/` 조건
-- [ ] **Step 3: Vercel 정책.** `vercel_oidc_federation_policy` 넷, `client = "vercel"`, `commands` 는 Task 0 의 목록, `resources.project_ids` 는 이 프로젝트 하나, claim 은 `aud = https://github.com/pdw96`·`repository_id`·`ref`·`environment`·`workflow_ref`.
+- [ ] **Step 3: Vercel 정책.** `vercel_oidc_federation_policy` 넷, `client = "vercel"`, `commands` 는 화면의 명령 이름. plan 은 읽기 명령만(`env ls`, `project inspect`, `teams list` 와 `read:alerts` 를 여는 명령), `vercel` apply 는 거기에 production 환경 변수 쓰기와 `read-write:project`, `staging` apply 는 non-production 환경 변수 쓰기만. 만든 뒤 `vercel oidc-policies inspect <id> --json` 의 권한이 설계 §5.3 과 같은지 본다. 넓으면 쓰지 않는다. `resources.project_ids` 는 이 프로젝트 하나, claim 은 `aud = https://github.com/pdw96`·`repository_id`·`ref`·`environment`·`workflow_ref`.
 - [ ] **Step 4:** 신원·정책이 Environment 와 브랜치 정책에 `depends_on`. `fmt`·`validate` 통과. 커밋.
 
 ## Task 6: 문서

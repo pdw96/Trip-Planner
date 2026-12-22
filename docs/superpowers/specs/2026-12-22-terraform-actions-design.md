@@ -113,11 +113,13 @@ OIDC 로 안 되는 자원이 나오면 토큰 방식으로 몰래 돌아가지 
 
 | 루트 | 허용 |
 |---|---|
-| `vercel` | `vercel_project_environment_variable` 만들기·고치기, `vercel_project`·`vercel_custom_monitor`·`google_apikeys_key` 고치기 |
-| `staging` | `vercel_project_environment_variable` 만들기·고치기, `vercel_custom_environment`·`vercel_project_domain`·`google_apikeys_key` 고치기 |
+| `vercel` | `vercel_project_environment_variable` 만들기·고치기, `vercel_project`·`google_apikeys_key` 고치기 |
+| `staging` | `vercel_project_environment_variable` 만들기·고치기, `google_apikeys_key` 고치기 |
 
 - 지우기·지우고 다시 만들기·관리에서 빼기는 어느 루트에서도 멈춘다. 꼭 필요하면 운영자가 비상 절차로 한다.
-- `infra/staging/` 의 DB 프로젝트 자원(시험 DB, 서비스 계정, 권한, WIF)이 바뀌면 "운영자가 Cloud Shell 에서 적용" 이라고 적고 멈춘다. 권한으로도 막힌다(§5.3).
+- 아래가 바뀌면 "운영자가 Cloud Shell 에서 적용" 이라고 적고 멈춘다. 권한으로도 막힌다(§5.3). 모두 거의 바뀌지 않는 것들이다.
+  - `infra/staging/` 의 DB 프로젝트 자원(시험 DB, 서비스 계정, 권한, WIF)과 시험 환경 자체·시험 주소(`vercel_custom_environment`·`vercel_project_domain`)
+  - `infra/vercel/` 의 오류 알림 모니터 둘(`vercel_custom_monitor`)
 - 종류와 동작만 보지 않고 값도 본다. 시험 서버 쪽은 이 프로젝트의 `staging` 환경만 가리켜야 하고 `target`(프로덕션·미리보기·개발)이 있으면 멈춘다. 프로덕션 쪽은 `target` 이 `production` 하나여야 한다. 비밀 값을 `sensitive = false` 로 보내는 것도 멈춘다.
 - 요약에는 동작, 어느 환경인지, 자원 주소, 바뀌는 칸 이름만 적는다. 값은 읽어도 내보내지 않는다.
 
@@ -141,7 +143,13 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 - 버킷 권한은 이름 앞부분 조건으로 나눈다. `terraform init` 이 객체 목록을 읽어(소스 확인) 목록 권한은 버킷 전체에 준다. 상태 버킷은 Terraform 이 관리하지 않으므로 이름을 변수로 받고, 균일한 접근을 쓰는지 적용 전에 확인한다.
 - 서비스 계정을 빌린 기록은 지금 필터대로 접속기록 버킷(400일 잠금)에 남는다. 실행마다 몇 줄이라 그대로 두고 `docs/access-log-review.md` 에 정상 모양을 적는다.
 
-**Vercel**: OIDC 정책 넷(Environment 마다 하나). 저장소·브랜치·Environment·워크플로가 맞는 증명서만 받고, 이 프로젝트로만 좁힌다. plan 정책은 읽기 권한만(`read:team` 포함), apply 정책은 필요한 쓰기만. 토큰 수명은 기본 10분. 정책은 "명령" 을 골라 권한이 정해지므로, 실제로 열리는 권한(Scopes enabled)을 보고 고른다. Vercel 정책은 환경(staging/production)별로 나눌 수 없어 그 구분은 §5.2 의 판정이 맡는다.
+**Vercel**: OIDC 정책 넷(Environment 마다 하나). 저장소·브랜치·Environment·워크플로가 맞는 증명서만 받고, 이 프로젝트로만 좁힌다. plan 정책은 읽기 권한만(`read:team` 포함), apply 정책은 필요한 쓰기만. 토큰 수명은 기본 10분. 정책은 "명령" 을 골라 권한이 정해지므로, 실제로 열리는 권한(Scopes enabled)을 보고 고른다. 
+
+정책이 줄 수 있는 권한(2026-12-22 사용자가 Vercel 화면에서 모든 명령을 고르고 읽음, 저장하지 않음):
+- `read-write:project`, `read-write:domain`, `read-write:project-env-vars-production`, `read-write:project-env-vars-non-production`, `read:team`, `read:alerts`, `read:monitoring` 이 있다. 환경 변수 쓰기가 프로덕션과 그 밖으로 나뉜다.
+- 알림은 읽기뿐이라 모니터를 고칠 수 없다. 모니터 변경은 비상 절차(1일 토큰)로 한다.
+- 시험 서버 apply 에는 환경 변수 non-production 쓰기만 주고 `read-write:project` 는 주지 않는다. 시험 쪽 열쇠로는 프로덕션 환경 변수와 프로젝트 설정을 바꿀 수 없다.
+- 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지, 모니터 읽기가 `read:alerts` 로 되는지. 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.
 
 ### 5.4 비밀과 값
 
@@ -164,7 +172,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 
 ## 6. 남는 위험
 
-- **Vercel apply 권한은 여전히 강하다.** 프로젝트의 환경 변수와 설정을 바꿀 수 있고, 그것으로 앱의 동작을 바꾸면 회원 DB 에도 간접으로 닿는다. 저장된 토큰은 없지만, 승인 두 번을 지난 실행에는 10분짜리 권한이 생긴다. 시험 서버 쪽 apply 도 Vercel 권한만 보면 프로덕션 변수를 바꿀 수 있고 §5.2 의 판정이 막는다.
+- **Vercel apply 권한은 여전히 강하다.** 프로젝트의 환경 변수와 설정을 바꿀 수 있고, 그것으로 앱의 동작을 바꾸면 회원 DB 에도 간접으로 닿는다. 저장된 토큰은 없지만, 승인 두 번을 지난 실행에는 10분짜리 권한이 생긴다. 시험 서버 쪽 apply 는 프로덕션 환경 변수를 바꿀 권한이 없고(§5.3), §5.2 의 판정이 한 번 더 막는다.
 - 시험 서버 쪽 신원은 지도 프로젝트의 키를 읽고 고칠 수 있어 프로덕션 지도 키에도 닿는다(키마다 권한을 나눌 수 있는지 확인하지 못했다). 회원 데이터가 아니라 지도 요금·기능의 위험이고, §5.1 의 허용 목록과 승인이 막는다(받아들임, Claude 판단).
 - 승인한 코드가 나쁘면 막지 못한다. 사용자는 코드를 읽지 않으므로 AI 리뷰와 §5.1 의 검사가 거른다. 그래서 승인 ② 앞의 요약은 코드가 아니라 실제 plan 에서 만든다.
 - 세션이 승인할 수 없다는 것은 Claude GitHub 앱에 Deployments 쓰기가 없다는 데 기댄다(2026-12-04 운영자 확인, #203). 앱이 그 권한을 새로 요청하면 승인하지 않는다. 처음 설정 때 한 번 더 확인한다.
@@ -174,7 +182,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 
 ## 7. 순서
 
-1. **Vercel 정책이 되는지 먼저 본다(운영자, Vercel 화면, 약 5분, 저장하지 않음).** Settings → Build and Deployment → OIDC Policies 가 있는지, 명령을 골랐을 때 열리는 권한에 프로젝트·환경 변수·모니터·사용자 지정 환경의 읽기와 쓰기가 있는지. 없는 것이 있으면 여기서 멈추고 §3 으로 돌아간다.
+1. **Vercel 정책이 되는지 먼저 본다.** 2026-12-22 확인: 모니터 고치기만 빠지고 나머지는 된다(§5.3).
 2. **코드 PR → `dev` → 출시 PR → `main`.** `.github/`·`infra/` 를 건드려 두 PR 모두 `human-approved` 가 필요하다. 스위치가 꺼져 있어 아무것도 돌지 않고, 앱도 다시 빌드되지 않는다.
 3. **처음 설정(운영자, 한 번, 명령은 README 에 그대로 준다).**
    1. `infra/` 적용(보관함 둘·감사 설정). 보관함에 값 둘, 상태 버킷에 값 파일 둘과 `plans/` 수명 규칙.
