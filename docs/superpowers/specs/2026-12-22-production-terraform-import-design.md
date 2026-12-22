@@ -1,0 +1,97 @@
+# 이미 있는 프로덕션 설정을 Terraform 으로 가져오기 — #299
+
+상태: 사용자 승인 대기.
+
+## 1. 왜
+
+#292 에서 정한 "사람이 콘솔에서만 할 수 있는 것 빼고 모두 Terraform" 의 두 번째 단계다. 지금 Vercel 프로덕션 설정은 대시보드에서 손으로 고친다. 2026-12-21 에는 시험 서버 키를 고치려다 프로덕션 줄을 고쳐 지도 기능이 약 1시간 40분 멈췄다. 코드로 두면 바뀌는 것이 PR 과 plan 에 먼저 보인다.
+
+남는 것: 그 사고의 줄(`GOOGLE_MAPS_SERVER_KEY`)은 비밀이라 이번에도 콘솔에 남는다(§3). 그 사고를 막는 것은 여전히 `infra/README.md` '대시보드에서 환경 변수를 고칠 때' 다.
+
+## 2. 목표·비목표·실패 조건
+
+목표
+- Vercel 프로젝트 설정·로그인 보호, 비밀 아닌 프로덕션 환경 변수 11개, 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키가 코드에 있고, 적용 뒤 plan 이 `No changes.` 다.
+- 콘솔에 남는 비밀 11개가 무엇이고 잃어버리면 어떻게 하는지 README 에 있다.
+
+비목표
+- 비밀 값 바꾸기·비밀번호 관리자에 옮기기. Actions 로 적용하기(#300). 프로덕션 도메인(#274 에서 바꿀 때 함께).
+
+실패 조건
+- 값이 틀린 채 프로덕션에 들어간다. 적용이 Vercel 프로젝트나 환경 변수를 지우거나 새로 만든다. Git 연결이 끊긴다.
+- 비밀 값이 상태·plan·저장소에 남는다.
+
+## 3. 비밀을 어떻게 할지 (고른 방법)
+
+프로덕션 환경 변수 22개 가운데 19개가 Sensitive 라 Vercel 이 값을 돌려주지 않는다. Terraform 에 넣으려면 첫 적용 때 값을 다시 보내야 한다.
+
+| 방법 | 얻는 것 | 잃는 것 |
+|---|---|---|
+| **A. 비밀은 콘솔에 두고 나머지만 (고름)** | 손으로 넣는 비밀이 없다 | 비밀 11개는 코드에 없고 README 표로만 보인다 |
+| B. 비밀까지 모두 | 전부 코드에 | 값이 비밀번호 관리자에 없어(사용자 확인 2026-12-22) 로그인 비밀 등을 새로 만들어야 한다 — 회원이 모두 로그아웃된다. plan 때마다 11개를 넣어야 하고, 하나만 틀려도 그 기능이 멈춘다 |
+| C. 환경 변수는 빼고 설정만 | 가장 작다 | 연결 정보가 계속 손 관리로 남는다. 얻는 것이 적다 |
+
+콘솔에 남는 비밀 11개: `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `CRON_SECRET`, `STATS_API_KEY`, `GOOGLE_MAPS_SERVER_KEY`, `KAKAO_REST_API_KEY`, `NAVER_SEARCH_CLIENT_ID`, `NAVER_SEARCH_CLIENT_SECRET`, `DATA_GO_KR_SERVICE_KEY`, `OPERATOR_EMAIL`(비밀은 아니지만 개인정보).
+
+## 4. 만드는 것 — 새 루트 `infra/vercel/`
+
+루트를 따로 둔다. `infra/`(GCP)에 넣으면 GCP 만 고칠 때도 Vercel 토큰이 필요하고, #300 에서 루트마다 권한을 나눌 수 없다. 상태는 같은 버킷, prefix `vercel`. provider 는 `infra/staging/` 과 같은 판.
+
+| 자원 | 내용 |
+|---|---|
+| `vercel_project`(가져오기) | 프레임워크, Node 판, Git 저장소·프로덕션 브랜치 `main`, OIDC 발급 방식, 로그인 보호 `standard_protection_new`(API 이름 `all_except_custom_domains`). 빌드 명령은 비워 둔다(덮어쓰지 않음 = `vercel-build` 가 돈다). 함수 지역은 `vercel.json` 의 `icn1` 이 정하므로 프로젝트 칸은 지금 값만 적는다. `prevent_destroy` |
+| `vercel_project_environment_variable`(가져오기) 연결 정보 8개 | `sensitive = true` 그대로, Production 만. 아래 표. `prevent_destroy` |
+| 같은 자원, 공개 값 3개 | `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID`. `sensitive = false` 그대로 |
+| `vercel_custom_monitor` 둘(가져오기) | '서버 오류(5xx)'·'앱 오류'. Production 만 세는지 이때 확인한다 |
+| `google_apikeys_key`(가져오기, 지도 프로젝트) | "trip-planner 운영 브라우저". 브라우저로 나가는 공개 값이라 상태에 있어도 된다(#292 와 같은 해석) |
+
+연결 정보 8개의 값은 사람이 입력하지 않는다.
+
+| 값의 출처 | 변수 |
+|---|---|
+| GCP 를 읽어서(`data`) 또는 `infra/` 와 같은 이름 규칙으로 | `CLOUD_SQL_INSTANCE`, `CLOUD_SQL_DATABASE`, `CLOUD_SQL_IAM_USER`, `GCP_WIF_AUDIENCE`, `GCP_SERVICE_ACCOUNT_EMAIL`, `MEMBER_ACCESS_BUCKET` |
+| 코드에 적은 고정값 | `DB_CONNECTION`(`cloudsql`), `BETTER_AUTH_URL`(프로덕션 주소) |
+
+이 값들은 비밀이 아니라 이름·주소라 상태 버킷(운영자만)에 남아도 된다(Claude 해석. `infra/` 상태에 이미 같은 값이 있다). 저장소에는 프로젝트 ID 를 적지 않고 `terraform.tfvars` 로 받는다.
+
+함께: `ci.yml` 에 이 루트의 `init`·`validate`, `infra/README.md`(루트 표, 적용 절차, 비밀 표), `docs/access-rights.md` 줄, `infra/staging/` 과 README 의 "#299" 문장 정리.
+
+## 5. 확인한 것 (2026-12-22, provider 5.33.3)
+
+실제 Vercel 이 아니라 컨테이너 안에 세운 가짜 API 로 가져오기 plan·apply 를 돌렸다. 진짜 응답과 칸이 다를 수 있으니 실제 판단은 운영자의 plan 으로 한다.
+
+- Sensitive 변수는 가져오면 첫 plan 이 `update`(지우고 새로 만들기가 아님)이고, 적용은 그 줄 하나에 값을 다시 보낸다. 그다음 plan 은 `No changes.`
+- 공개 값 변수는 가져와도 바뀌는 것이 없다.
+- 프로젝트는 지금 값을 다 적으면 바뀌는 것이 없다. **`git_repository` 를 빼면 연결을 지우는 plan 이 나온다.**
+- 로그인 보호를 `vercel_project_deployment_protection` 으로 나누면 프로젝트에 `manage_deployment_protection` 을 바꾸는 `update` 가 생긴다. 그래서 프로젝트 자원 안에 적는다.
+- `framework` 를 글자로 바로 적으면 `validate` 가 외부 주소(`api-frameworks.zeit.sh`)를 부른다. CI 가 그 주소에 매이지 않게 변수로 받는다.
+
+## 6. 순서
+
+1. **읽기(운영자, Cloud Shell).** 모니터의 식·브라우저 키의 제한·프로젝트의 지금 값을 Terraform 이 코드로 뽑게 한다(`plan -generate-config-out`). 아무것도 바꾸지 않는다. 비밀은 나오지 않는다. 결과를 세션에 붙인다.
+2. **코드(세션).** 붙인 값으로 코드를 맞춘다. PR → CI·리뷰 → `dev` → 출시 PR. `infra/` 만 바뀌므로 앱은 다시 빌드되지 않는다.
+3. **적용(운영자).** plan 요약이 아래와 같을 때만 적용한다.
+   - 프로젝트·공개 값 3개·모니터 둘·지도 키: 가져오기만, 바뀜 0
+   - 연결 정보 8개: `update`
+   - `create`·`delete`·`replace` 가 하나라도 있으면 멈추고 세션에 붙인다.
+4. **적용 확인.** 환경 변수는 새 배포부터 들어가므로, 적용만으로는 지금 서비스가 바뀌지 않는다. 바로 이어 프로덕션을 Redeploy 해 틀린 값이 뒤늦은 출시에서 터지지 않게 한다.
+   - DB 연결 여섯(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘)은 하나라도 틀리면 빌드의 `migrate:` 단계에서 멈추고 지금 배포가 그대로 남는다.
+   - `BETTER_AUTH_URL`·`MEMBER_ACCESS_BUCKET` 은 빌드가 잡지 못한다. 로그아웃 뒤 다시 로그인되는지, 회원 접속기록 파일이 새로 생기는지 본다.
+   - 틀렸으면 앞 배포로 Instant Rollback(배포는 만들 때의 값을 품는다. 롤백 금지선 확인), 값을 고쳐 다시.
+5. `terraform plan` 이 `No changes.` 면 권한 기록에 줄을 더하고 #299 를 닫는다.
+
+**언제(제안)**: 1·2 는 지금 한다. 3·4 는 부산 여행(12/31~1/2) **뒤**에 한다. 급하지 않은 정리인데, 여행 중 쓸 앱의 접속 정보를 여행 직전에 다시 보낼 이유가 없다.
+
+## 7. 권한·위험
+
+- 적용용 Vercel 토큰은 팀 전체 범위라 프로덕션 환경 변수·배포를 바꿀 수 있다(#292 와 같음). 만료 1일, 끝나면 지운다. 만든 날·지운 날을 권한 기록에 적는다.
+- `vercel_project` 를 Terraform 이 지우면 Vercel 프로젝트가 지워진다. `prevent_destroy` 는 코드에서 자원 블록째 지우면 막지 못하므로, README 에 "plan 에 `delete` 가 있으면 멈춘다"를 적는다. Terraform 관리에서 뺄 때는 `removed { lifecycle { destroy = false } }` 를 쓴다.
+- 적용 뒤 이 설정들을 대시보드에서 고치면 다음 적용이 되돌린다. README '대시보드에서 환경 변수를 고칠 때' 에 코드로 고칠 이름을 적는다.
+- PR 은 `infra/**`(위험 경로)와 `.github/**`(통제면)를 건드려 `dev` PR 과 출시 PR 모두 `human-approved` 가 필요하다.
+- 회원 데이터·처리방침에는 바뀌는 것이 없다.
+
+## 8. 만드는 사람에게 맡기는 것
+
+- 파일 나누기·변수 이름, `import` 블록 모양, README 문장.
+- 모니터가 옛 형식이라 가져올 수 없으면(문서: `querySupported: false`) 콘솔에 두고 README 표에 적는다. 새로 만들지 않는다(알림이 끊기거나 두 번 온다).
+- 비밀 표의 '잃어버리면' 칸: 다시 받는 곳과 바꿀 때 생기는 일(예: `BETTER_AUTH_SECRET` 을 바꾸면 모두 다시 로그인).
