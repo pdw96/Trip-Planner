@@ -2,7 +2,7 @@
 
 운영자 DB 접속기록(안전성 확보조치 기준 제8조)과 DB 서울 이전을 위한 GCP 자원. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6·§5.10·§5.11, 계획 Task 6.
 
-- Terraform 루트는 셋이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름). 뒤 둘은 아래 '시험 서버·GitHub 흐름 (#292)'.
+- Terraform 루트는 넷이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름), `vercel/`(프로덕션 Vercel 설정). `staging/`·`github/` 는 아래 '시험 서버·GitHub 흐름 (#292)', `vercel/` 은 '프로덕션 Vercel 설정 (#299)'.
 - **적용은 운영자가 Cloud Shell 에서** 한다. 세션·CI 에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
 - 프로덕션을 가리키는 값(`terraform.tfvars`, `backend.hcl`)은 커밋하지 않는다. 출력값(연결 이름 등)도 저장소·세션에 붙이지 않는다.
 - Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키가 없다. 상태 파일에 비밀이 없다.
@@ -148,17 +148,60 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 남는 global: `_Required`(Admin Activity·System Event, 400일, 바꿀 수 없음 — 운영자·서비스 계정의 관리 조작이고 회원 값은 들어가지 않는다고 본다), 로그 탐색기의 최근·저장한 쿼리(조직 없는 프로젝트는 위치를 정할 수 없다). 그래서 로그 탐색기 필터에 회원 값(이메일 등)을 직접 쓰지 않는다.
 
+## 프로덕션 Vercel 설정 (#299, `infra/vercel/`)
+
+설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 비밀이 아닌 프로덕션 환경 변수 11개, 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. **비밀 11개는 아직 대시보드에 있다**(2단계에서 Secret Manager 로 옮긴다).
+
+첫 적용은 부산 여행 뒤(2027-01-03 이후)에 한다. 출시 PR 이 머지된 `main` 에서 한다.
+
+1. Vercel 토큰(팀 범위, 만료 1일)을 만든다. 프로덕션을 바꿀 수 있는 열쇠다(만드는 법은 아래 '시험 서버' 의 '적용 순서' 3).
+2. 값 파일과 plan. tfvars 의 여섯 값은 `infra/staging/terraform.tfvars` 에서 옮긴다.
+
+   ```sh
+   cd ~/Trip-Planner && git checkout main && git pull && cd infra/vercel
+   grep -E '^(project_id|maps_project_id|vercel_team_id|vercel_project_id|kakao_js_key|google_maps_map_id) ' ../staging/terraform.tfvars > terraform.tfvars && wc -l terraform.tfvars   # 6
+   sed 's/^prefix.*/prefix = "vercel"/' ../staging/backend.hcl > backend.hcl && grep prefix backend.hcl
+   read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
+   terraform init -backend-config=backend.hcl
+   terraform plan -out=plan.out
+   terraform show -json plan.out | jq -r '.resource_changes[] | . as $r | (.change.before // {}) as $b | (.change.after // {}) as $a | "\(.change.actions | join(",")) \(.address) [\([$a | keys[] | select($a[.] != $b[.])] | join(","))]"'
+   ```
+
+   첫 적용의 예상(`Plan: 15 to import, 0 to add, 10 to change, 0 to destroy`). 대괄호는 바뀌는 칸이다(값은 나오지 않는다):
+
+   | 자원 | 예상 |
+   |---|---|
+   | `vercel_project.this`, `google_apikeys_key.browser`, `vercel_project_environment_variable.public[…]` 3개 | `no-op`, `[]` |
+   | `vercel_project_environment_variable.connection[…]` 8개 | `update`, `[value]` — Vercel 이 Sensitive 값을 돌려주지 않아 같은 값을 다시 보낸다 |
+   | `vercel_custom_monitor.server_error`·`.app_error` | `update`, `[investigation_prompt]` — 빈 메모를 비우고 태그 `terraform-provider-vercel` 를 붙인다. 알림 조건은 그대로 |
+
+   **이 표와 하나라도 다르면 적용하지 않고 세션에 붙인다.** 특히 `create`·`delete` 가 있거나, `vercel_project.this` 가 `update` 이거나, 연결 정보에 `value` 말고 다른 칸이 있을 때.
+3. 연결 정보가 지금 프로덕션과 같은지 plan 은 알려 주지 못한다(Vercel 이 옛 값을 숨긴다). 프로덕션에 넣었던 원본인 `infra/` 출력과 견준다. 값은 나오지 않는다. 여섯 줄 모두 `같음` 이어야 하고, `다름` 이 있거나 여섯 줄이 아니면 적용하지 않는다:
+
+   ```sh
+   O=$(cd .. && terraform output -json)
+   terraform show -json plan.out | jq -r --argjson o "$O" '{CLOUD_SQL_INSTANCE: "cloud_sql_instance_connection_name", CLOUD_SQL_DATABASE: "cloud_sql_database", CLOUD_SQL_IAM_USER: "cloud_sql_iam_user", GCP_WIF_AUDIENCE: "gcp_wif_audience", GCP_SERVICE_ACCOUNT_EMAIL: "gcp_service_account_email", MEMBER_ACCESS_BUCKET: "member_access_bucket"} as $m | .resource_changes[].change.after | select(.key? and $m[.key]) | "\(if .value == $o[$m[.key]].value then "같음" else "다름" end) \(.key)"'
+   ```
+
+   나머지 둘(`DB_CONNECTION` = `cloudsql`, `BETTER_AUTH_URL` = 프로덕션 주소)은 코드에 적힌 값이다.
+4. 세션 확인 뒤 `terraform apply plan.out`. 이어서 `terraform plan` 이 `No changes.` 인지 본다. `unset VERCEL_API_TOKEN` 하고 토큰을 지운다.
+5. **바로 프로덕션을 Redeploy 한다.** 환경 변수는 새 배포부터 들어가, 미루면 틀린 값이 다음 출시에서 터진다. 빌드 로그의 `migrate:` 줄과 READY(세션), 로그아웃 뒤 Google 로그인과 여행 열기, 회원 접속기록 버킷에 새 파일이 생기는지(운영자)를 본다. 틀렸으면 아래 '대시보드에서 환경 변수를 고칠 때' 의 되돌리기를 따른다.
+6. 세션이 `docs/access-rights.md` 에 줄을 더한다.
+
+그 뒤로 이 설정은 코드로만 바꾼다. 대시보드에서 고치면 다음 적용이 되돌린다. 관리에서 뺄 때는 블록을 그냥 지우지 말고 `removed { lifecycle { destroy = false } }` 를 쓴다 — 블록째 지우면 `prevent_destroy` 도 함께 사라져 Vercel 프로젝트가 지워질 수 있다.
+
 ## 시험 서버·GitHub 흐름 (#292)
 
 설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`(§6 Terraform, §7 DB SQL, §9 순서, §10 세션). `dev` 에 머지된 코드가 시험 서버(Vercel 사용자 지정 환경 `staging`, 같은 Cloud SQL 의 `trip_planner_staging`)에 배포되고, 출시 PR(`dev`→`main`)에 사람이 `human-approved` 를 붙여야 프로덕션에 나간다.
 
-Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
+Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
 
 | 루트 | 무엇 | prefix |
 |---|---|---|
 | `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
 | `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·고정 주소·환경 변수 | `staging` |
 | `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨 | `github` |
+| `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(아래 '프로덕션 Vercel 설정') | `vercel` |
 
 비밀 값은 상태·plan·저장소에 남지 않는다: Vercel 비밀 환경 변수는 쓰기 전용 인자(`value_wo` + `value_wo_version`), 입력은 ephemeral 변수(`TF_VAR_…` 환경 변수로 넣는다), `BETTER_AUTH_SECRET` 은 ephemeral `random_password`. 시험 **서버** 지도 키와 Vercel 보호 우회 값은 Terraform 밖에서 만든다(아래 표).
 
@@ -245,7 +288,6 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 | 비밀 값 입력(적용 때) | 값 자체 |
 | 클라우드 세션 환경: 시험 주소 허용 호스트, 네트워크 시크릿(아래 '세션이 시험 서버를 여는 길') | claude.ai 설정 |
 | Vercel 'Protection Bypass for Automation' 만들기(보호가 시험 주소를 막을 때만) | Terraform 자원은 있지만 값이 상태에 남는다 |
-| Vercel 오류 알림 모니터가 production 만 거르는지 확인 | provider 자원 확인 전(#299 에서 다시 봄) |
 
 ### §7 DB 권한 SQL (운영자, Cloud SQL Studio, 처음 한 번)
 
@@ -331,6 +373,7 @@ Terraform 루트는 셋이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 - Environment Variables 목록 위 환경 고르기로 **먼저 거른다**(`staging` 또는 Production). 시험 서버 줄은 설명이 "시험 서버(#292, infra/staging)…" 이고, 프로덕션 줄은 설명이 비어 있다. Edit 창에서 환경 체크를 바꾸지 않는다.
 - 지도 키 이름(지도 프로젝트 → 사용자 인증 정보): 프로덕션 서버 키 = **Maps Platform API Key**(앱 제한 없음, API 3개), 프로덕션 브라우저 키 = "trip-planner 운영 브라우저"(HTTP 리퍼러 제한 — 서버 칸에 넣으면 403 `PERMISSION_DENIED`), 시험 서버 키 = `trip-planner-staging-server`, 시험 브라우저 키 = "Trip-Planner staging browser (#292)"(Terraform).
+- `infra/vercel/` 을 적용한 뒤에는 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 나머지 비밀 11개는 여전히 여기서 고친다.
 - 환경 변수는 새 배포부터 들어간다. Redeploy 는 고친 환경의 배포에서 누르고 창의 대상 환경을 본다(시험 서버 = 브랜치 `dev`, 환경 표시가 Production 이 아닌 것).
 - 프로덕션이 깨졌으면 먼저 같은 커밋의 앞 프로덕션 배포로 Instant Rollback 한다(배포는 만들 때의 환경 변수를 품는다. 롤백 금지선 확인). **롤백 뒤에는 새 프로덕션 배포가 자동으로 올라가지 않는다** — 고친 뒤 Redeploy 한 배포를 Promote 해야 프로덕션이 바뀌고 롤백 상태도 풀린다. 어느 배포가 응답하는지는 프로덕션 주소의 캐시 안 되는 경로(없는 페이지)의 응답 안 `dpl_…` 로 본다.
 
