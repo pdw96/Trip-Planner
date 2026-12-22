@@ -1,4 +1,4 @@
-# Vercel 시험 환경(설계 §6.2). 이미 있는 프로젝트는 id 로 가리키기만 한다(프로덕션 설정 가져오기는 #299).
+# Vercel 시험 환경(설계 §6.2). 이미 있는 프로젝트는 id 로 가리키기만 한다(프로젝트 설정·프로덕션 환경 변수는 ../vercel/).
 
 # dev 브랜치에 머지될 때마다 이 환경으로 배포된다. 앱은 VERCEL_ENV=preview·VERCEL_TARGET_ENV=staging 으로 시험 서버를 안다(src/lib/staging.ts).
 resource "vercel_custom_environment" "staging" {

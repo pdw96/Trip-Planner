@@ -1,0 +1,43 @@
+# 프로덕션 Vercel 설정과 프로덕션 지도 브라우저 키(#299, 설계 docs/superpowers/specs/2026-12-22-production-terraform-import-design.md).
+# 콘솔에서 만든 것을 가져와(import) 관리한다. 적용은 운영자가 Cloud Shell 에서 한다(../README.md '프로덕션 Vercel 설정').
+# plan 에 create·delete·replace 가 하나라도 있으면 적용하지 않는다.
+terraform {
+  # 쓰기 전용 인자(value_wo)는 1.11 부터(2단계 비밀에서 쓴다). infra/staging 과 맞춘다.
+  required_version = ">= 1.11"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 8.11"
+    }
+    vercel = {
+      source  = "vercel/vercel"
+      version = "~> 5.33"
+    }
+  }
+
+  # 다른 루트와 같은 상태 버킷, prefix 만 다르다(backend.hcl, 커밋하지 않음).
+  backend "gcs" {}
+}
+
+# DB 프로젝트. 연결 정보 값을 읽기만 한다.
+provider "google" {
+  project               = var.project_id
+  region                = var.region
+  user_project_override = true
+  billing_project       = var.project_id
+}
+
+# 지도 프로젝트(Google 지도 키가 있는 곳).
+provider "google" {
+  alias                 = "maps"
+  project               = var.maps_project_id
+  region                = var.region
+  user_project_override = true
+  billing_project       = var.maps_project_id
+}
+
+# 토큰은 VERCEL_API_TOKEN 환경 변수로만 준다(저장소·tfvars 에 적지 않는다).
+provider "vercel" {
+  team = var.vercel_team_id
+}
