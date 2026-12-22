@@ -119,7 +119,7 @@
 - GCP 지도 프로젝트(`google.maps`): **시험 브라우저 키**(`google_apikeys_key`, 허용 주소 = 시험 주소 하나, Maps JavaScript·Places (New)). 브라우저 키는 브라우저로 나가는 공개 값이라 상태에 있어도 된다(Claude 해석). 지도 키와 회원 DB 를 다른 프로젝트에 둔 분리(2026-12-03)는 자원 위치의 분리라 그대로 지켜진다.
 - Vercel(기존 프로젝트는 id 로 가리키기만):
   - `vercel_custom_environment` `staging`, `branch_tracking = { type = "equals", pattern = "dev" }`.
-  - `vercel_project_domain` 고정 주소(예: `trip-planner-staging.vercel.app`, 비어 있는 이름은 적용 때), `custom_environment_id`.
+  - `vercel_project_domain` 고정 주소(예: `trip-planner-staging.vercel.app`, 비어 있는 이름은 적용 때), `custom_environment_id`. (2026-12-22 Terraform 관리에서 뺌, `infra/README.md` '시험 주소')
   - 환경 변수(`custom_environment_ids` = staging 만):
     - 비밀 아님(`sensitive = false`): `DB_CONNECTION=cloudsql`, `CLOUD_SQL_INSTANCE`, `CLOUD_SQL_DATABASE=trip_planner_staging`, `CLOUD_SQL_IAM_USER`, `GCP_WIF_AUDIENCE`(새 provider), `GCP_SERVICE_ACCOUNT_EMAIL`, `KAKAO_MAPS_DEV=1`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`(위 시험 키), `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID`.
     - 비밀(`sensitive = true`, `value_wo` + `value_wo_version`, 적용 때 ephemeral 변수로 입력): `BETTER_AUTH_SECRET`(시험 전용 — ephemeral `random_password`), `STAGING_LOGIN_PASSWORD`(운영자가 정해 비밀번호 관리자에), `GOOGLE_MAPS_SERVER_KEY`(시험 서버 키, 아래), `KAKAO_REST_API_KEY`, `NAVER_SEARCH_CLIENT_ID`·`SECRET`, `DATA_GO_KR_SERVICE_KEY`(프로덕션과 같은 값).

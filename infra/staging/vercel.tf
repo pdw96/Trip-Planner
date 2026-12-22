@@ -12,12 +12,9 @@ resource "vercel_custom_environment" "staging" {
   }
 }
 
-# 고정 주소. 지도 키 허용 주소·카카오 JS 도메인·BETTER_AUTH_URL 이 모두 이 주소 하나다.
-resource "vercel_project_domain" "staging" {
-  project_id            = var.vercel_project_id
-  domain                = var.staging_domain
-  custom_environment_id = vercel_custom_environment.staging.id
-}
+# 고정 주소(var.staging_domain)는 여기서 관리하지 않는다(#300, 2026-12-22): Actions 의 Vercel 신원으로 주소의 DNS 설정을
+# 읽지 못해 이 루트의 plan 이 모두 멈췄다. Vercel 에서 손으로 이 환경에 붙인다(../README.md '시험 주소').
+# 지도 키 허용 주소·카카오 JS 도메인·BETTER_AUTH_URL 이 모두 이 주소 하나다.
 
 locals {
   # 비밀 아님(sensitive = false). 브라우저로 나가는 공개 값과 연결 대상 이름뿐이다.
@@ -46,5 +43,5 @@ resource "vercel_project_environment_variable" "public" {
   value                  = local.public_env[each.key]
   sensitive              = false
   custom_environment_ids = [vercel_custom_environment.staging.id]
-  comment                = "시험 서버(#292, infra/staging)"
+  comment                = "시험 서버(#292). 여기서 고치지 말고 infra/staging/vercel.tf 를 고친다"
 }

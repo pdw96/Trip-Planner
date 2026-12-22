@@ -119,7 +119,7 @@ OIDC 로 안 되는 자원이 나오면 토큰 방식으로 몰래 돌아가지 
 
 - 지우기·지우고 다시 만들기·관리에서 빼기는 어느 루트에서도 멈춘다. 꼭 필요하면 운영자가 비상 절차로 한다.
 - 아래가 바뀌면 "운영자가 Cloud Shell 에서 적용" 이라고 적고 멈춘다. 권한으로도 막힌다(§5.3). 모두 거의 바뀌지 않는 것들이다.
-  - `infra/staging/` 의 DB 프로젝트 자원(시험 DB, 서비스 계정, 권한, WIF)과 시험 환경 자체·시험 주소(`vercel_custom_environment`·`vercel_project_domain`)
+  - `infra/staging/` 의 DB 프로젝트 자원(시험 DB, 서비스 계정, 권한, WIF)과 시험 환경 자체(`vercel_custom_environment`)
   - `infra/vercel/` 의 오류 알림 모니터 둘(`vercel_custom_monitor`)
 - 종류와 동작만 보지 않고 값도 본다. 시험 서버 쪽은 이 프로젝트의 `staging` 환경만 가리켜야 하고 `target`(프로덕션·미리보기·개발)이 있으면 멈춘다. 프로덕션 쪽은 `target` 이 `production` 하나여야 한다. 비밀 값을 `sensitive = false` 로 보내는 것도 멈춘다. `vercel_project` 의 옛 `environment` 칸은 이 검사를 지나지 않고 환경 변수를 만들고 지우므로 쓰면 멈춘다.
 - 요약에는 동작, 어느 환경인지, 자원 주소, 바뀌는 칸 이름만 적는다. 있던 값이 없어지는 칸은 `(비움)` 으로 적는다. 값은 읽어도 내보내지 않는다.
@@ -150,9 +150,10 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 정책이 줄 수 있는 권한(2026-12-22 사용자가 Vercel 화면에서 모든 명령을 고르고 읽음, 저장하지 않음):
 - `read-write:project`, `read-write:domain`, `read-write:project-env-vars-production`, `read-write:project-env-vars-non-production`, `read:team`, `read:alerts`, `read:monitoring` 이 있다. 환경 변수 쓰기가 프로덕션과 그 밖으로 나뉜다.
 - **프로덕션 환경 변수 쓰기만 따로 받을 수는 없다**(2026-12-22 처음 적용이 postcondition 으로 멈춘 뒤 사용자가 화면에서 확인): `env add`·`env update`·`env rm` 의 production 명령이 모두 `read-write:project-env-vars-production` 과 `-non-production` 을 함께 준다. 그래서 프로덕션 apply 의 쓰기는 `read-write:project` 와 이 둘, 모두 셋이다. **사용자가 받아들였다(2026-12-22)**: 더 강한 열쇠가 덜 중요한 쪽까지 닿는 것이고, 프로덕션 루트의 plan 판정이 `production` 아닌 대상을 멈춘다. 고르지 않은 것: 프로덕션 환경 변수를 Cloud Shell 에 남기기(자동화의 이점이 거의 없다), 토큰 저장(팀 전체 범위라 더 넓다).
+- **시험 주소(`vercel_project_domain`)는 Terraform 관리에서 뺐다**(2026-12-22 첫 실행 뒤 사용자 결정). provider 가 주소를 읽을 때 부르는 `GET /v6/domains/{domain}/config` 가 시험 쪽 plan 신원에게 `not_found` 로 답해 plan 이 모두 멈췄다. 권한 부족으로 보이지만(Claude 짐작) Vercel 문서에는 이 호출에 필요한 권한도, 명령마다 주는 권한의 표도 없다. `alias list`·`inspect`·`ls` 는 `read:domain` 을 주지 않는다(사용자가 화면에서 확인). 고르지 않은 것: `read-write:domain` 주기(시험 쪽 열쇠가 필요 이상으로 세진다), `-minimal-refresh`(시험 서버의 모든 설정에서 밖에서 바뀐 것을 놓친다). 방법은 `infra/README.md` '시험 주소'.
 - 알림은 읽기뿐이라 모니터를 고칠 수 없다. 모니터 변경은 비상 절차(1일 토큰)로 한다.
 - 시험 서버 apply 에는 환경 변수 non-production 쓰기만 주고 `read-write:project` 는 주지 않는다. 시험 쪽 열쇠로는 프로덕션 환경 변수와 프로젝트 설정을 바꿀 수 없다.
-- 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지, 모니터 읽기가 `read:alerts` 로 되는지. 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.
+- 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지(읽기는 된다 — 2026-12-22 `dev` 실행, 쓰기는 '처음 설정' 8 에서 본다), 모니터 읽기가 `read:alerts` 로 되는지(된다 — 2026-12-22 `main` 첫 실행). 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.
 
 ### 5.4 비밀과 값
 
