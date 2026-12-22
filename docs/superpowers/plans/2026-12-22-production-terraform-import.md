@@ -30,7 +30,7 @@
 
 ### Task 1: 지금 설정 읽기 (운영자)
 
-- [ ] 운영자가 Vercel 팀 토큰(1일)을 만들고 세션이 준 읽기 명령을 Cloud Shell 에서 돌려 결과를 붙인다. 가짜 API 로 시험해 쓰기 요청이 0건임을 확인한 명령이다.
+- [x] 운영자가 Vercel 팀 토큰(1일)을 만들고 세션이 준 읽기 명령을 Cloud Shell 에서 돌려 결과를 붙인다. 가짜 API 로 시험해 쓰기 요청이 0건임을 확인한 명령이다.
 - [ ] 운영자가 토큰을 지운다. 세션은 토큰을 만든 날·지운 날을 `docs/access-rights.md` 에 적는다.
 
 ### Task 2: `infra/vercel/` 루트
@@ -39,18 +39,18 @@
 
 **Interfaces — Produces:** 자원 `vercel_project.this`, `vercel_project_environment_variable.connection[<이름>]`(8), `.public[<이름>]`(3), `vercel_custom_monitor.server_error`·`.app_error`, `google_apikeys_key.browser`. 변수 `project_id`, `maps_project_id`, `region`, `instance_name`, `vercel_team_id`, `vercel_project_id`, `production_url`, `kakao_js_key`, `google_maps_map_id`, `framework`(기본 `nextjs`).
 
-- [ ] **Step 1:** Task 1 결과의 값 그대로 자원을 적고, 자원마다 `import` 블록을 둔다. 연결 정보의 값은 `infra/iam.tf`·`sql.tf`·`member-access.tf` 와 같은 규칙으로 만든다(`trip-planner-app@…`, WIF provider `vercel`, `<project_id>-member-access`).
-- [ ] **Step 2:** `terraform fmt -check -recursive infra`, `init -backend=false`, `validate` 통과. 잠금 파일에 `linux_amd64` 해시.
-- [ ] **Step 3:** `ci.yml` 에 `infra/vercel` 의 `init -backend=false -lockfile=readonly`·`validate` 두 줄과 머리 주석.
-- [ ] **Step 4:** 가짜 API(실제 응답과 같은 값)로 plan: 프로젝트·공개 값·모니터 바뀜 0, 연결 정보 8개 `update`. id 하나를 다른 줄로 바꾸면, `git_repository` 를 빼면 plan 에 그 차이가 보이는지도 본다.
-- [ ] **Step 5:** 커밋.
+- [x] **Step 1:** Task 1 결과의 값 그대로 자원을 적고, 자원마다 `import` 블록을 둔다. 연결 정보의 값은 `infra/iam.tf`·`sql.tf`·`member-access.tf` 와 같은 규칙으로 만든다(`trip-planner-app@…`, WIF provider `vercel`, `<project_id>-member-access`).
+- [x] **Step 2:** `terraform fmt -check -recursive infra`, `init -backend=false`, `validate` 통과. 잠금 파일에 `linux_amd64` 해시.
+- [x] **Step 3:** `ci.yml` 에 `infra/vercel` 의 `init -backend=false -lockfile=readonly`·`validate` 두 줄과 머리 주석.
+- [x] **Step 4:** 가짜 API(실제 응답과 같은 값)로 plan: 프로젝트·공개 값·지도 키 바뀜 0, 연결 정보 8개 `update`, 모니터 둘 `update`(빈 메모 칸·provider 태그). id 하나를 다른 줄로 바꾸면, `git_repository` 를 빼면 plan 에 그 차이가 보이는지도 본다.
+- [x] **Step 5:** 커밋.
 
 ### Task 3: 문서
 
 **Files:** Modify `infra/README.md`, `docs/access-rights.md`, `docs/status.md`, `infra/staging/vercel.tf`(머리 주석), 이 설계 문서의 상태 줄.
 
-- [ ] README: 루트 표에 `infra/vercel/`(prefix `vercel`), 적용 절차(tfvars·토큰·plan 요약 명령·예상 결과·멈출 조건·Redeploy·확인·되돌리기), '대시보드에서 환경 변수를 고칠 때' 에 코드로 고칠 이름.
-- [ ] status: '다음 할 일' 에 "여행 뒤(2027-01-03~): #299 1단계 적용 → 2단계".
+- [x] README: 루트 표에 `infra/vercel/`(prefix `vercel`), 적용 절차(tfvars·토큰·plan 요약 명령·예상 결과·멈출 조건·Redeploy·확인·되돌리기), '대시보드에서 환경 변수를 고칠 때' 에 코드로 고칠 이름.
+- [x] status: '다음 할 일' 에 "여행 뒤(2027-01-03~): #299 1단계 적용 → 2단계".
 - [ ] `/code-review`, draft 해제, Codex, `human-approved`(통제면 `ci.yml`), `dev` 머지, 출시 PR.
 
 ### 1단계 적용 (운영자, 2027-01-03 이후)
