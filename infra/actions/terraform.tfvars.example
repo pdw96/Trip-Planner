@@ -1,0 +1,6 @@
+# terraform.tfvars 로 복사해 값을 채운다. terraform.tfvars 는 커밋하지 않는다(.gitignore).
+project_id        = "<DB 프로젝트 ID, infra/ 와 같은 값>"
+maps_project_id   = "<지도 프로젝트 ID>"
+state_bucket      = "<Terraform 상태 버킷 이름, backend.hcl 의 bucket>"
+vercel_team_id    = "<Vercel 팀 ID, team_...>"
+vercel_project_id = "<Vercel 프로젝트 ID, prj_...>"

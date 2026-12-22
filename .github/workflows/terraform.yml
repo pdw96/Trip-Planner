@@ -1,0 +1,132 @@
+# infra/vercel/(프로덕션 Vercel 설정)·infra/staging/(시험 서버)를 적용합니다(#300).
+# 머지 → 준비(열쇠 없음) → 승인 ① → plan 과 요약 → 승인 ② → 승인한 plan 그대로 적용 → 남은 차이 확인.
+# 설계: docs/superpowers/specs/2026-12-22-terraform-actions-design.md, 쓰는 법: infra/README.md 'Actions 로 적용하기'
+#
+# - main 은 infra/vercel/, dev 는 infra/staging/ 만 봅니다. 손으로 시작할 때는 브랜치를 고릅니다.
+# - 저장소 변수 TERRAFORM_ACTIONS 가 on 일 때만 돕니다. 승인 규칙(Environment)이 없을 때 돌면 GitHub 가 규칙 없는 Environment 를 만들기 때문입니다.
+# - 승인 규칙·신원은 infra/actions/ 가 만들고, 그 폴더는 운영자가 Cloud Shell 에서만 적용합니다.
+# - plan 도 코드를 실행합니다. 그래서 pull_request 로 시작하지 않고, 열쇠를 받기 전에 코드 검사(terraform-code.mjs)를 지납니다.
+# - 기록은 공개됩니다. plan 파일은 산출물로 올리지 않고 상태 버킷에 둡니다.
+# - concurrency 를 두지 않습니다: 승인을 기다리는 실행이 새 실행을 막습니다. 옛 실행은 fresh 단계가, 겹친 적용은 Terraform 상태 잠금이 막습니다.
+name: terraform
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - "infra/vercel/**"
+      - "infra/staging/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: vars.TERRAFORM_ACTIONS == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      root: ${{ steps.prepare.outputs.root }}
+      needed: ${{ steps.prepare.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        run: bash .github/scripts/terraform-run.sh prepare
+        env:
+          BEFORE: ${{ github.event.before }}
+
+  # plan 과 apply 의 앞 단계(체크아웃 ~ init)는 같게 둡니다.
+  plan:
+    needs: prepare
+    if: needs.prepare.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: terraform-${{ needs.prepare.outputs.root }}-plan
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+      plan_object: ${{ steps.plan.outputs.plan_object }}
+      plan_sha: ${{ steps.plan.outputs.plan_sha }}
+    env:
+      ROOT: ${{ needs.prepare.outputs.root }}
+      BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/terraform-run.sh fresh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node .github/scripts/terraform-code.mjs "$ROOT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          # ci.yml 과 함께 올린다.
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      # 저장된 키가 아니라 이 작업의 짧은 증명서로 받는다. 승인을 지난 Environment 만 통한다(infra/actions/gcp.tf).
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: terraform-${{ needs.prepare.outputs.root }}-plan@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 900s
+      - run: bash .github/scripts/terraform-run.sh init
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.access_token }}
+      - id: plan
+        run: bash .github/scripts/terraform-run.sh plan
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.access_token }}
+
+  apply:
+    needs: [prepare, plan]
+    if: needs.plan.outputs.status == 'apply'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: terraform-${{ needs.prepare.outputs.root }}-apply
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ROOT: ${{ needs.prepare.outputs.root }}
+      BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/terraform-run.sh fresh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: node .github/scripts/terraform-code.mjs "$ROOT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          # ci.yml 과 함께 올린다.
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      # 저장된 키가 아니라 이 작업의 짧은 증명서로 받는다. 승인을 지난 Environment 만 통한다(infra/actions/gcp.tf).
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: terraform-${{ needs.prepare.outputs.root }}-apply@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 900s
+      - run: bash .github/scripts/terraform-run.sh init
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.access_token }}
+      - run: bash .github/scripts/terraform-run.sh apply
+        env:
+          GCS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PLAN_OBJECT: ${{ needs.plan.outputs.plan_object }}
+          PLAN_SHA: ${{ needs.plan.outputs.plan_sha }}

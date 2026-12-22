@@ -1,4 +1,4 @@
-# GCP 자원(#146). 적용은 운영자가 Cloud Shell 에서 한다(README.md). 세션·CI 에는 GCP 자격이 없다.
+# GCP 자원(#146). 적용은 운영자가 Cloud Shell 에서 한다(README.md). 세션·PR 검사와 Terraform Actions(#300)는 이 폴더를 적용할 자격이 없다.
 terraform {
   required_version = ">= 1.9"
 

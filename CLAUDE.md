@@ -80,6 +80,7 @@
 - `dev` 머지 뒤: Vercel MCP 로 시험 서버 배포의 READY 와 빌드 로그 `migrate:` 줄을 본다. 화면을 볼 때는 시험 계정으로 들어간다(주소와 여는 길은 `infra/README.md` '세션이 시험 서버를 여는 길'. 허용 호스트·네트워크 시크릿이 없으면 사용자에게 알린다). 그다음 열린 출시 PR(`dev`→`main`, 늘 하나, 없으면 만든다)의 본문을 고치고, 사용자에게 시험 서버 주소와 눌러 볼 것을 알린다.
 - 출시 PR 본문: 담긴 것(PR 목록), 써 볼 것, 위험 경로, 마이그레이션(이름·파괴적 여부·옛 코드와 새 DB 판정), 시험 서버에 올라간 커밋과 그 뒤 바뀐 빌드 밖 파일 목록(문서·`.github`·`.claude`·`infra`·`*.test.mjs` 만 바뀐 머지는 시험 서버를 다시 빌드하지 않는다. 그 뒤 빌드에 들어가는 파일이 바뀌었으면 다시 배포될 때까지 확인을 기다리라고 적는다).
 - 출시 PR 은 사용자가 시험 서버를 써 본 뒤 `human-approved` 를 붙여야 통과하므로 세션이 자동 머지를 켜도 된다. 병합은 일반 merge(`gh pr merge --auto --merge`)다. 프로덕션 배포 확인 댓글은 출시 PR 에, 그때 열린 세션이(없으면 다음 세션이 시작할 때) 남긴다.
+- `infra/staging/`·`infra/vercel/` 의 설정을 고친 PR 은 본문에 plan 예상(자원 주소와 바뀌는 칸)을 적는다. 머지 뒤 Actions `terraform` 이 사용자 승인 두 번을 받아 적용한다(#300, 스위치가 켜진 뒤부터. `infra/README.md` 'Actions 로 적용하기'). 세션은 승인할 때와 볼 것을 알리고, 요약이 예상과 같은지 읽어 알려 준다.
 - 급한 수정: `dev` 에 확인 안 된 것이 쌓여 출시할 수 없을 때만 `main` 에서 가지를 내 `main` 으로 PR 을 연다(`human-approved` 필요). 머지 뒤 `main` 을 `dev` 로 되합치는 PR(일반 merge)을 연다.
 
 **리뷰 종료 기준.** 횟수가 아니라 결과로 멈춘다.
@@ -91,7 +92,7 @@
 
 **사람 확인.** PR 의 기준 브랜치에 따라 `human-approved` 라벨이 있어야 `human-gate` 검사가 통과한다: `main`(출시·급한 수정)은 늘(승인은 PR 머리 커밋에 묶여, `dev` 에 새 머지가 들어오면 풀린다), `dev` 는 통제면을 건드렸을 때만, 그 밖은 위험 경로를 건드렸을 때만. 위험 경로·통제면의 기준은 `.github/scripts/human-gate.mjs`(`isRisky`·`isControlPlane`) 하나뿐이고, 이 파일에는 목록을 옮기지 않는다. 커밋한 뒤 `git fetch origin <기준 브랜치>` 하고 `node -e 'import("./.github/scripts/human-gate.mjs").then(m=>{const b=process.argv[1],f=m.changedFiles("origin/"+b,"HEAD",".");console.log(m.gatePolicy(b),"판정 대상:",m.gatedFiles(m.gatePolicy(b),f),"위험 경로:",f.filter(m.isRisky))})' <기준 브랜치>` 로 본다(`release` 는 늘 라벨, 그 밖은 판정 대상이 있을 때. 커밋하지 않은 변경은 세지 않는다). 승인 뒤 판정 대상이 바뀌면 게이트가 라벨을 떼므로, PR 에 무엇이 바뀌었는지 적고 사람에게 다시 확인을 요청한다.
 
-**Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. `main`·`dev` 에 직접 push 하지 않고, `staging` 브랜치에 push 하지 않는다(시험 서버는 `dev` 를 따라간다). `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
+**Claude 가 하지 않는 것.** `human-approved` 라벨을 붙이거나 떼지 않는다. Terraform 실행의 승인(GitHub Environment)과 스위치 `TERRAFORM_ACTIONS` 를 건드리지 않는다. `main`·`dev` 에 직접 push 하지 않고, `staging` 브랜치에 push 하지 않는다(시험 서버는 `dev` 를 따라간다). `human-gate` 가 실패하면 게이트 스크립트·워크플로를 고쳐 통과시키지 않고 사용자에게 알린다.
 
 ## 정리 원칙
 - 이 파일에는 모든 세션에 필요하고, 코드에서 알아낼 수 없고, 어기면 사고가 나는 것만 둔다. 여러 단계 절차는 스킬(`.claude/skills/`), 특정 파일에만 필요한 규칙은 경로 규칙(`.claude/rules/`), 설명과 이유는 `docs/` 에 둔다(공식 권고: https://code.claude.com/docs/en/memory). 스킬·경로 규칙·훅도 Claude Code 의 공식 기능이다. 직접 자동화(외부 스크립트·Action)를 더하기 전에 공식 기능(Claude Code, 공식 플러그인, GitHub·Vercel)으로 되는지 먼저 본다.
