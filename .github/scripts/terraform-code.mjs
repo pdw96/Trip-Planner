@@ -32,8 +32,10 @@ export const ROOTS = Object.freeze({
       ephemeral: ["google_secret_manager_secret_version"],
     },
     pins: {
-      "versions.tf": "15e37632898238715f52544eb29fd14bc343ff9a491776f6a8d89a488242a62e",
-      ".terraform.lock.hcl": "9977d028656c3afef14e8fe332ec5967a1e58ae68cbb6c4a60a882c699809de0",
+      "versions.tf":
+        "15e37632898238715f52544eb29fd14bc343ff9a491776f6a8d89a488242a62e",
+      ".terraform.lock.hcl":
+        "9977d028656c3afef14e8fe332ec5967a1e58ae68cbb6c4a60a882c699809de0",
     },
   },
   // 시험 서버
@@ -59,8 +61,10 @@ export const ROOTS = Object.freeze({
       ephemeral: ["google_secret_manager_secret_version", "random_password"],
     },
     pins: {
-      "versions.tf": "621d126dd1247d456f7a963572e256ff07164efd312b1c53bc223005aafe2d07",
-      ".terraform.lock.hcl": "a5cdfa55a2787b264e9ef64c5ab9b305a9a174fd7998e0be18bd51bcb18b31e4",
+      "versions.tf":
+        "621d126dd1247d456f7a963572e256ff07164efd312b1c53bc223005aafe2d07",
+      ".terraform.lock.hcl":
+        "a5cdfa55a2787b264e9ef64c5ab9b305a9a174fd7998e0be18bd51bcb18b31e4",
     },
   },
 });
