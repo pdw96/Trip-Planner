@@ -149,6 +149,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 
 정책이 줄 수 있는 권한(2026-12-22 사용자가 Vercel 화면에서 모든 명령을 고르고 읽음, 저장하지 않음):
 - `read-write:project`, `read-write:domain`, `read-write:project-env-vars-production`, `read-write:project-env-vars-non-production`, `read:team`, `read:alerts`, `read:monitoring` 이 있다. 환경 변수 쓰기가 프로덕션과 그 밖으로 나뉜다.
+- **프로덕션 환경 변수 쓰기만 따로 받을 수는 없다**(2026-12-22 처음 적용이 postcondition 으로 멈춘 뒤 사용자가 화면에서 확인): `env add`·`env update`·`env rm` 의 production 명령이 모두 `read-write:project-env-vars-production` 과 `-non-production` 을 함께 준다. 그래서 프로덕션 apply 의 쓰기는 `read-write:project` 와 이 둘, 모두 셋이다. **사용자가 받아들였다(2026-12-22)**: 더 강한 열쇠가 덜 중요한 쪽까지 닿는 것이고, 프로덕션 루트의 plan 판정이 `production` 아닌 대상을 멈춘다. 고르지 않은 것: 프로덕션 환경 변수를 Cloud Shell 에 남기기(자동화의 이점이 거의 없다), 토큰 저장(팀 전체 범위라 더 넓다).
 - 알림은 읽기뿐이라 모니터를 고칠 수 없다. 모니터 변경은 비상 절차(1일 토큰)로 한다.
 - 시험 서버 apply 에는 환경 변수 non-production 쓰기만 주고 `read-write:project` 는 주지 않는다. 시험 쪽 열쇠로는 프로덕션 환경 변수와 프로젝트 설정을 바꿀 수 없다.
 - 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지, 모니터 읽기가 `read:alerts` 로 되는지. 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.

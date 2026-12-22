@@ -12,13 +12,14 @@ locals {
         "env add (production)", "env ls (production)", "env update (production)",
         "firewall alerts list", "project add", "project inspect", "teams list",
       ]
-      writes = ["read-write:project", "read-write:project-env-vars-production"]
+      # Vercel 은 프로덕션 환경 변수를 고치는 명령(add·update·rm) 모두에 non-production 쓰기를 함께 준다(2026-12-22 화면 확인). 명령을 바꿔서는 뺄 수 없어 받아들인다(설계 §5.3).
+      writes = ["read-write:project", "read-write:project-env-vars-non-production", "read-write:project-env-vars-production"]
     }
     staging-plan = {
       commands = ["env ls (non-production)", "project inspect", "teams list"]
       writes   = []
     }
-    # 프로젝트 설정 쓰기를 주지 않는다: 시험 쪽 열쇠로 프로덕션 설정을 바꿀 수 없다.
+    # 프로젝트 설정·프로덕션 환경 변수 쓰기를 주지 않는다: 시험 쪽 열쇠로 프로덕션을 바꿀 수 없다. 여기에 쓰기가 늘면 받아들이지 않는다.
     staging-apply = {
       commands = ["env add (non-production)", "env ls (non-production)", "env update (non-production)", "project inspect", "teams list"]
       writes   = ["read-write:project-env-vars-non-production"]
