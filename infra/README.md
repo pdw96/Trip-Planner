@@ -150,7 +150,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 ## 프로덕션 Vercel 설정 (#299, `infra/vercel/`)
 
-설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 프로덕션 환경 변수 22개(비밀이 아닌 11개, 비밀 11개), 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. 비밀 11개의 원본은 Secret Manager 에 있다(아래 '비밀 11개를 보관함으로 옮기기'·'비밀 바꾸기'. 옮기기 전에는 대시보드에만 있다).
+설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 프로덕션 환경 변수 22개(비밀이 아닌 11개, 비밀 11개), 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. 비밀 11개의 원본은 Secret Manager 에 있다(아래 '비밀 11개를 보관함으로 옮기기'·'비밀 바꾸기'. 2026-12-22 에 옮겼다).
 
 1단계(비밀 아닌 것) 첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 PR 이 `main` 에 머지된 뒤 같은 순서로 하되, 예상 결과는 그 PR 에 적은 것과 견준다(3번은 연결 정보를 바꿀 때만).
 
@@ -191,6 +191,8 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 그 뒤로 이 설정은 코드로만 바꾼다. 대시보드에서 고치면 다음 적용이 되돌린다. 관리에서 뺄 때는 블록을 그냥 지우지 말고 `removed { lifecycle { destroy = false } }` 를 쓴다 — 블록째 지우면 `prevent_destroy` 도 함께 사라져 Vercel 프로젝트가 지워질 수 있다.
 
 ### 비밀 11개를 보관함으로 옮기기 (처음 한 번, #299 2단계)
+
+2026-12-22 에 끝났다. 아래는 그때 한 순서다. 다음부터는 '비밀 바꾸기' 를 따른다.
 
 원본을 Secret Manager(`infra/secrets.tf` 가 만드는 `vercel-production-<이름>`, 서울)에 두고 `infra/vercel/secrets.tf` 가 읽어 Vercel 로 보낸다. 읽을 수 있는 것은 프로젝트 소유자(운영자)뿐이다. PR 이 `main` 에 머지된 뒤, 만료 세션 정리 감시(매일 14:23)가 지나간 다음에 한다. **회원이 모두 한 번 로그아웃된다**(`BETTER_AUTH_SECRET` 을 새로 만든다. 데이터는 그대로).
 
