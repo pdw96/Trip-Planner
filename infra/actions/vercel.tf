@@ -65,3 +65,8 @@ resource "vercel_oidc_federation_policy" "terraform" {
     github_repository_environment_deployment_policy.terraform,
   ]
 }
+
+# 정책마다 실제로 열린 권한. 비밀이 아니다. 처음 적용한 뒤 세션이 설계 §5.3 과 견준다.
+output "vercel_permissions" {
+  value = { for key, policy in vercel_oidc_federation_policy.terraform : key => sort(policy.permissions) }
+}

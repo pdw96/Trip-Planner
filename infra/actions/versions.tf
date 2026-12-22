@@ -23,7 +23,7 @@ terraform {
   backend "gcs" {}
 }
 
-# 토큰은 GITHUB_TOKEN 환경 변수로만 준다: 이 저장소만, 1일 만료 fine-grained 토큰(Administration·Environments·Secrets 쓰기).
+# 토큰은 GITHUB_TOKEN 환경 변수로만 준다: 이 저장소만, 1일 만료 fine-grained 토큰(Administration·Secrets 쓰기, Actions 읽기).
 provider "github" {
   owner = "pdw96"
 }

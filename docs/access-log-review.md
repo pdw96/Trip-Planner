@@ -92,7 +92,7 @@ echo "회원 접속기록 버킷 읽기(Q4) 실행자:"; q 'protoPayload.service
 echo "Q2·Q3 메서드:"; q 'protoPayload.methodName:("export" OR "import" OR "clone" OR "restoreBackup" OR "instances.update" OR "instances.patch" OR "cloudsql.users" OR "backupRuns" OR "SetIamPolicy" OR "CreateServiceAccountKey" OR "GenerateAccessToken" OR "ConfigServiceV2" OR "WorkloadIdentityPool" OR "Lien" OR "DeleteProject" OR "Bucket" OR "Sink" OR "Exclusion")' protoPayload.methodName | sort | uniq -c
 ```
 
-**평소 모습**(이상이 아님): `GenerateAccessToken` 은 앱 서비스 계정(Vercel 빌드·함수가 Workload Identity 로 받는 토큰). 앱의 `connect`·로그인은 싱크에서 빠져 버킷에 없다(`_Required` 에는 `connect` 가 남는다). 사람의 `GenerateAccessToken`·서비스 계정 키는 이상(기준 6).
+**평소 모습**(이상이 아님): `GenerateAccessToken` 은 앱 서비스 계정(Vercel 빌드·함수가 Workload Identity 로 받는 토큰). 앱의 `connect`·로그인은 싱크에서 빠져 버킷에 없다(`_Required` 에는 `connect` 가 남는다). 사람의 `GenerateAccessToken`·서비스 계정 키는 이상(기준 6). Terraform 을 돌리는 GitHub Actions(#300, 처음 설정 뒤부터)도 평소 모습이다: 승인한 실행마다 서비스 계정 `terraform-{vercel,staging}-{plan,apply}` 의 `GenerateAccessToken`, 그 계정들의 `cloudsql.users.list` 같은 설정 읽기. 시각이 GitHub Actions `terraform` 실행과 맞아야 하고, 실행이 없는데 있으면 이상이다. 이 계정들의 Q1(접속·문장)과 Q2 의 쓰기는 이상이다.
 
 세션(읽기 전용 커넥터)이 매월 함께 보는 것: 접속기록 버킷의 `locked = true`·보관 400일(`get_bucket`), `_Required` 의 Q2·Q3 (싱크가 바뀌어 접속기록 버킷에 안 들어온 것이 있는지 대조), 인스턴스 플래그(`pgaudit.log = none`, `pgaudit.log_parameter = off`, `log_connections`·`log_disconnections` on, `cloudsql.enable_pgaudit` on)와 승인된 네트워크 없음(`get_instance`).
 

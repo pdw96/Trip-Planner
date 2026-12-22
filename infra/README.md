@@ -2,10 +2,10 @@
 
 운영자 DB 접속기록(안전성 확보조치 기준 제8조)과 DB 서울 이전을 위한 GCP 자원. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6·§5.10·§5.11, 계획 Task 6.
 
-- Terraform 루트는 넷이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름), `vercel/`(프로덕션 Vercel 설정). `staging/`·`github/` 는 아래 '시험 서버·GitHub 흐름 (#292)', `vercel/` 은 '프로덕션 Vercel 설정 (#299)'.
-- **적용은 운영자가 Cloud Shell 에서** 한다. 세션·CI 에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
+- Terraform 루트는 다섯이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름), `vercel/`(프로덕션 Vercel 설정), `actions/`(적용하는 GitHub Actions 의 승인 규칙·신원). `staging/`·`github/` 는 아래 '시험 서버·GitHub 흐름 (#292)', `vercel/` 은 '프로덕션 Vercel 설정 (#299)'.
+- **적용**: `vercel/`·`staging/` 은 GitHub Actions 가 운영자의 승인 두 번을 받아 한다(아래 'Actions 로 적용하기'). 나머지는 **운영자가 Cloud Shell 에서** 한다. 세션과 PR 검사(CI)에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
 - 프로덕션을 가리키는 값(`terraform.tfvars`, `backend.hcl`)은 커밋하지 않는다. 출력값(연결 이름 등)도 저장소·세션에 붙이지 않는다.
-- Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키·보관함의 값(판)이 없다. 상태 파일에 비밀이 없다.
+- Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키·보관함의 값(판)이 없다(예외: 시험 서버의 `BETTER_AUTH_SECRET` 은 ephemeral 로 만들어 저장하지 않는다). 상태 파일에 비밀이 없다.
 
 ## 처음 한 번 (운영자, 콘솔)
 
@@ -148,11 +148,144 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 남는 global: `_Required`(Admin Activity·System Event, 400일, 바꿀 수 없음 — 운영자·서비스 계정의 관리 조작이고 회원 값은 들어가지 않는다고 본다), 로그 탐색기의 최근·저장한 쿼리(조직 없는 프로젝트는 위치를 정할 수 없다). 그래서 로그 탐색기 필터에 회원 값(이메일 등)을 직접 쓰지 않는다.
 
+## Actions 로 적용하기 (#300)
+
+`infra/vercel/`(프로덕션 Vercel 설정)과 `infra/staging/`(시험 서버)은 GitHub Actions(`.github/workflows/terraform.yml`)가 적용한다. 설계 `docs/superpowers/specs/2026-12-22-terraform-actions-design.md`. `infra/`·`infra/github/`·`infra/actions/` 는 지금처럼 운영자가 Cloud Shell 에서 적용한다(Actions 가 회원 DB 와 자기 승인 규칙을 바꾸지 못하게).
+
+아래 '처음 설정' 이 끝나고 저장소 변수 `TERRAFORM_ACTIONS` 가 `on` 이 되기 전에는 아무것도 돌지 않는다. 그때까지는 '비상 절차' 로 적용한다.
+
+### 평소 흐름
+
+1. 설정을 고친 PR 이 머지된다. `infra/staging/` 은 `dev` 머지 뒤, `infra/vercel/` 은 출시 PR 이 `main` 에 머지된 뒤 돈다. 그 폴더의 `.tf` 가 바뀌지 않은 머지는 승인을 묻지 않는다.
+2. **승인 ①**(`terraform-…-plan`): 저장소 Actions → `terraform` 실행 → Review deployments. 무엇을 고친 머지인지 요약에 나온다. 승인해야 비밀을 읽을 수 있다.
+3. plan 이 돌고 바뀌는 것이 요약에 나온다. 바뀌는 것이 없으면 여기서 끝난다. 지우기·다시 만들기·허용 목록에 없는 바뀜은 **적용하지 않고 멈춘다**. 세션에 알린다.
+4. **승인 ②**(`terraform-…-apply`): 요약이 PR 에 적힌 것과 같을 때만 승인한다. 승인한 plan 그대로 적용하고, 다시 plan 해 남은 차이가 없는지 본다.
+5. 환경 변수가 바뀌었으면 그 환경의 배포를 Redeploy 한다(환경 변수는 새 배포부터 들어간다).
+
+- 승인은 운영자만 한다. 세션은 요약을 읽고 PR 에 적은 예상과 같은지 알려 준다.
+- 승인을 미룬 사이 설정이 또 바뀌었으면 옛 실행은 "더 새 실행을 쓰세요" 로 멈춘다. 새 실행이 없으면 손으로 시작한다: Actions → `terraform` → Run workflow → 브랜치 `main`(프로덕션) 또는 `dev`(시험 서버).
+- apply 가 실패하면 일부만 적용됐을 수 있다. 손으로 다시 시작해 남은 차이를 본다.
+- **Actions 가 적용하지 않는 것**: 오류 알림 모니터 둘(Vercel 이 알림을 고치는 권한을 주지 않는다), 시험 환경 자체·시험 주소·시험 DB·시험 서비스 계정. 요약에 "운영자가 Cloud Shell 에서 적용합니다" 가 나오면 '비상 절차' 로 한다.
+- 실행 기록은 누구나 본다. 요약에는 자원 주소와 바뀌는 칸 이름만 나오고 값은 나오지 않는다.
+
+### 처음 설정 (운영자, 한 번)
+
+코드가 `main` 에 출시된 뒤, 한 단계씩 하고 결과를 세션에 알린다. 1~6 은 같은 Cloud Shell 창에서 한다(창을 다시 열었으면 1 의 첫 블록부터).
+
+**먼저 볼 것(콘솔).** GitHub·Google 계정에 2단계 인증이 켜져 있다. GitHub → Settings → Applications → Installed GitHub Apps → Claude → Configure 의 권한에 **Deployments 쓰기가 없다**(있으면 세션이 승인할 수 있게 되니 멈추고 알린다).
+
+1. **보관함 둘과 읽기 기록(`infra/`).**
+
+   ```sh
+   export PATH="$HOME/bin:$PATH"; cd ~/Trip-Planner && git checkout main && git pull && cd infra
+   P=$(terraform output -raw cloud_sql_instance_connection_name | cut -d: -f1)
+   B=$(sed -nE 's/^bucket *= *"([^"]+)".*/\1/p' backend.hcl); [ -n "$P" ] && [ -n "$B" ] && echo 준비됨
+   ```
+
+   이어서 위 '적용' 4·5 대로 plan·apply 한다. 예상은 `create` 3개뿐이다: `google_secret_manager_secret.vercel_staging[…]` 2개, `google_project_iam_audit_config.secretmanager`. 새 보관함 둘은 **지우기 전까지 월 약 $0.12 가 든다.**
+
+2. **상태 버킷 확인과 plan 파일 자동 지우기.**
+
+   ```sh
+   gcloud storage buckets describe "gs://$B" --format=json | jq '{uniform_bucket_level_access, public_access_prevention, versioning_enabled, lifecycle_config}'
+   ```
+
+   `uniform_bucket_level_access` 가 `true` 여야 한다(아니면 멈춘다. 폴더별 권한이 걸리지 않는다). 아래는 `plans/` 만 하루 뒤 지우고 옛 판도 하루 뒤 지우는 규칙을 **있는 규칙에 더한다**. 상태 파일은 건드리지 않는다.
+
+   ```sh
+   gcloud storage buckets describe "gs://$B" --format=json | jq '{rule: ([(.lifecycle_config.rule // [])[] | select(.condition.matchesPrefix != ["plans/"])] + [
+     {action: {type: "Delete"}, condition: {age: 1, isLive: true, matchesPrefix: ["plans/"]}},
+     {action: {type: "Delete"}, condition: {daysSinceNoncurrentTime: 1, matchesPrefix: ["plans/"]}}])}' > ~/lifecycle.json
+   cat ~/lifecycle.json
+   ```
+
+   새로 더한 두 규칙에 모두 `plans/` 가 있는지 보고:
+
+   ```sh
+   gcloud storage buckets update "gs://$B" --lifecycle-file="$HOME/lifecycle.json" && rm ~/lifecycle.json
+   ```
+
+3. **값 파일 올리기.** 먼저 시험 서버 파일의 `secrets_version` 을 본다. `1` 이거나 아무것도 나오지 않아야 한다. 다른 숫자면 멈추고 세션에 알린다(코드의 판 번호를 맞춰야 한다).
+
+   ```sh
+   cd ~/Trip-Planner/infra
+   grep -E '^secrets_version' staging/terraform.tfvars
+   ```
+
+   ```sh
+   sed -i '/^secrets_version/d' staging/terraform.tfvars
+   for r in vercel staging; do gcloud storage cp "$r/terraform.tfvars" "gs://$B/vars/$r.tfvars"; done
+   gcloud storage ls "gs://$B/vars/"   # 두 줄
+   ```
+
+4. **시험 서버 비밀 둘을 보관함에.** 지금 시험 서버가 쓰는 값 그대로 넣는다(비밀번호 관리자의 시험 비밀번호, 지도 프로젝트의 `trip-planner-staging-server` 키). 글자는 보이지 않고 길이만 나온다. 두 줄 모두 `version [1]` 이어야 한다. 아니면 멈춘다.
+
+   ```sh
+   ask() { local v; read -rsp "$1: " v; echo; v=$(printf %s "$v" | tr -d '[:space:]'); printf -v "$1" %s "$v"; echo "  길이 ${#v}"; }
+   put() { printf %s "$2" | gcloud secrets versions add "$1" --project="$P" --data-file=- 2>&1 | grep -oE 'version \[[0-9]+\]|ERROR.*' | sed "s/^/$1 /"; }
+   ask STAGING_LOGIN_PASSWORD; ask GOOGLE_MAPS_SERVER_KEY
+   ```
+
+   길이는 시험 비밀번호 32 이상, 지도 키 39 다. 맞으면:
+
+   ```sh
+   put vercel-staging-STAGING_LOGIN_PASSWORD "$STAGING_LOGIN_PASSWORD"; put vercel-staging-GOOGLE_MAPS_SERVER_KEY "$GOOGLE_MAPS_SERVER_KEY"
+   unset STAGING_LOGIN_PASSWORD GOOGLE_MAPS_SERVER_KEY
+   ```
+
+5. **승인 규칙과 신원(`infra/actions/`).** 토큰 둘을 만든다. 둘 다 만료 1일이고 끝나면 지운다.
+   - GitHub: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 권한 Administration 읽기·쓰기, Secrets 읽기·쓰기, Actions 읽기.
+   - Vercel: Account Settings → Tokens, 범위 팀.
+
+   ```sh
+   cd ~/Trip-Planner/infra/actions
+   { grep -E '^(project_id|maps_project_id|vercel_team_id|vercel_project_id) ' ../staging/terraform.tfvars; echo "state_bucket = \"$B\""; } > terraform.tfvars && wc -l terraform.tfvars   # 5
+   sed 's/^prefix.*/prefix = "actions"/' ../staging/backend.hcl > backend.hcl && grep prefix backend.hcl
+   gcloud services enable iam.googleapis.com --project="$(sed -nE 's/^maps_project_id *= *"([^"]+)".*/\1/p' terraform.tfvars)"
+   read -rsp 'GitHub 토큰: ' GITHUB_TOKEN; echo; export GITHUB_TOKEN
+   read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
+   terraform init -backend-config=backend.hcl
+   terraform plan -out=plan.out
+   terraform show -json plan.out | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.type)"' | sort | uniq -c
+   ```
+
+   예상은 모두 `create`, 합계 92개다. 세션에 붙이고 확인을 받은 뒤:
+
+   ```sh
+   terraform apply plan.out
+   terraform output -json vercel_permissions
+   ```
+
+   `정책 … 의 쓰기 권한이 정한 것과 다릅니다` 로 멈추거나 권한 출력이 설계 §5.3 과 다르면 6 으로 가지 않는다. 출력에는 비밀이 없으니 세션에 붙인다.
+
+   끝나면 `unset GITHUB_TOKEN VERCEL_API_TOKEN` 하고 토큰 둘을 지운다. 그다음 GitHub → 저장소 Settings → Environments 에서 `terraform-` 넷을 하나씩 열어 본다: Required reviewers 가 나, Allow administrators to bypass 가 **꺼짐**, 브랜치가 `vercel` 은 `main`·`staging` 은 `dev` 하나뿐.
+6. **스위치.** GitHub → 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable: 이름 `TERRAFORM_ACTIONS`, 값 `on`.
+7. **첫 실행.** Actions → `terraform` → Run workflow 를 `dev` 로 한 번, `main` 으로 한 번. 승인 ① 뒤 둘 다 "바뀌는 것 없음" 이어야 한다. 아니면 승인 ② 를 누르지 않고 세션에 알린다.
+   - 시험 서버의 `BETTER_AUTH_SECRET` 이 바뀐다고 나오면 3 의 번호가 맞지 않은 것이다.
+   - 권한이 모자라 멈추면(`403`, `PERMISSION_DENIED`) 콘솔에서 넓은 역할을 주지 않는다. 세션이 모자란 권한만 코드에 더한다.
+8. **한 바퀴.** 세션이 해 없는 변경 하나를 `dev` 에 올리면 승인 ①·② 로 적용까지 해 본다. 세션이 `docs/access-rights.md` 에 줄을 더한다.
+
+### 멈추기와 비상 절차
+
+- **멈추기**: 변수 `TERRAFORM_ACTIONS` 를 지우거나 `off` 로 바꾼다. 열쇠까지 없애려면 `infra/actions/` 에서 `terraform destroy -target=vercel_oidc_federation_policy.terraform -target=google_service_account_iam_member.wif`(5 처럼 토큰을 넣고. `create`·`update` 가 없는지 보고 승인).
+- **Cloud Shell 에서 적용**(Actions 가 고장 났을 때, Actions 가 적용하지 않는 것을 바꿀 때). 폴더는 `vercel` 이나 `staging`, 브랜치는 `vercel` 이면 `main`·`staging` 이면 `dev`. 비밀은 보관함에서 읽으므로 넣지 않는다. Vercel 토큰(팀 범위, 만료 1일)은 **프로덕션을 바꿀 수 있는 열쇠다**. 끝나면 바로 지운다.
+
+  ```sh
+  R=staging; export PATH="$HOME/bin:$PATH"
+  cd ~/Trip-Planner && git checkout dev && git pull && cd "infra/$R"
+  read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
+  terraform init -backend-config=backend.hcl
+  terraform plan -out=plan.out
+  terraform show -json plan.out | jq -r '.resource_changes[] | . as $r | (.change.before // {}) as $b | (.change.after // {}) as $a | "\(.change.actions | join(",")) \(.address) [\([$a | keys[] | select($a[.] != $b[.])] | join(","))]"' | grep -v '^no-op'
+  ```
+
+  PR 에 적힌 예상과 같은지 세션과 본 뒤 `terraform apply plan.out`, 이어서 `terraform plan` 이 `No changes.` 인지 보고 `unset VERCEL_API_TOKEN`, 토큰 지우기. `terraform.tfvars` 를 고쳤으면 '처음 설정' 3 의 `cp` 로 버킷에도 올린다(올리지 않으면 Actions 가 옛 값으로 되돌린다).
+
 ## 프로덕션 Vercel 설정 (#299, `infra/vercel/`)
 
 설계 `docs/superpowers/specs/2026-12-22-production-terraform-import-design.md`. 콘솔에서 만든 것을 가져와(import) 관리한다: Vercel 프로젝트 설정·로그인 보호, 프로덕션 환경 변수 22개(비밀이 아닌 11개, 비밀 11개), 오류 알림 모니터 둘, 프로덕션 지도 브라우저 키. 비밀 11개의 원본은 Secret Manager 에 있다(아래 '비밀 11개를 보관함으로 옮기기'·'비밀 바꾸기'. 2026-12-22 에 옮겼다).
 
-1단계(비밀 아닌 것) 첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 PR 이 `main` 에 머지된 뒤 같은 순서로 하되, 예상 결과는 그 PR 에 적은 것과 견준다(3번은 연결 정보를 바꿀 때만).
+1단계(비밀 아닌 것) 첫 적용은 2026-12-22 에 끝났다: 가져오기 15·바뀜 10, 이어서 `No changes.`, Redeploy 뒤 빌드의 `migrate:`·로그인·지도 정상. 아래는 그때 한 순서다. 다음부터는 위 'Actions 로 적용하기' 를 따른다(3번은 연결 정보를 바꿀 때 '비상 절차' 로 plan 해서 본다).
 
 1. Vercel 토큰(팀 범위, 만료 1일)을 만든다. 프로덕션을 바꿀 수 있는 열쇠다(만드는 법은 아래 '시험 서버' 의 '적용 순서' 3).
 2. 값 파일과 plan. tfvars 의 여섯 값은 `infra/staging/terraform.tfvars` 에서 옮긴다.
@@ -194,7 +327,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 2026-12-22 에 끝났다. 아래는 그때 한 순서다. 다음부터는 '비밀 바꾸기' 를 따른다.
 
-원본을 Secret Manager(`infra/secrets.tf` 가 만드는 `vercel-production-<이름>`, 서울)에 두고 `infra/vercel/secrets.tf` 가 읽어 Vercel 로 보낸다. 읽을 수 있는 것은 프로젝트 소유자(운영자)뿐이다. PR 이 `main` 에 머지된 뒤, 만료 세션 정리 감시(매일 14:23)가 지나간 다음에 한다. **회원이 모두 한 번 로그아웃된다**(`BETTER_AUTH_SECRET` 을 새로 만든다. 데이터는 그대로).
+원본을 Secret Manager(`infra/secrets.tf` 가 만드는 `vercel-production-<이름>`, 서울)에 두고 `infra/vercel/secrets.tf` 가 읽어 Vercel 로 보낸다. 그때 읽을 수 있는 것은 프로젝트 소유자(운영자)뿐이었다(#300 의 처음 설정 뒤로는 승인받은 Actions 신원도 자기 폴더의 것을 읽는다). PR 이 `main` 에 머지된 뒤, 만료 세션 정리 감시(매일 14:23)가 지나간 다음에 한다. **회원이 모두 한 번 로그아웃된다**(`BETTER_AUTH_SECRET` 을 새로 만든다. 데이터는 그대로).
 
 1. **보관함 만들기.** `cd ~/Trip-Planner && git checkout main && git pull && cd infra` 뒤 위 '적용' 4·5 대로 plan·apply 한다. 예상은 `create` 12개뿐이다: `google_project_service.apis["secretmanager.googleapis.com"]` 과 `google_secret_manager_secret.vercel_production[…]` 11개. 막 켠 API 가 퍼지는 중이면 `API has not been used` 로 멈춘다 — 몇 분 뒤 plan 부터 다시 한다.
 
@@ -254,10 +387,13 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 ### 비밀 바꾸기
 
-1. 보관함에 새 판을 넣는다(위 3·5 의 `ask`·`P`·`put` 으로 그 이름 하나만. 가능하면 4 로 먼저 시험). 나온 판 번호를 적어 둔다.
-2. `infra/vercel/secrets.tf` 의 `secret_versions` 에서 그 이름의 번호를 올리는 PR → `main` 출시 → `infra/vercel/` 적용. plan 에는 그 줄 하나만 `update` 로 나온다. **보관함만 바꾸면 Vercel 은 그대로다.**
-3. Redeploy 하고 그 기능을 써 본다. `STATS_API_KEY` 면 세션 환경의 네트워크 시크릿도 함께 바꾼다. `BETTER_AUTH_SECRET` 이면 회원이 모두 로그아웃된다.
-4. 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=vercel-production-<이름> --project="$P"`. 끄기(disable)만 하면 요금이 계속 든다.
+1. 보관함에 새 판을 넣는다('처음 설정' 1 의 첫 블록과 4 의 `ask`·`put` 으로 그 이름 하나만. 가능하면 위 '비밀 11개를…' 의 4 로 먼저 시험). 나온 판 번호를 적어 둔다.
+2. 번호를 올리는 PR. `infra/vercel/secrets.tf` 의 `secret_versions`, 카카오·네이버 둘·공공데이터는 `infra/staging/secrets.tf` 도 **같은 PR 에서** 함께 올린다(다르면 CI 가 실패한다). 시험 서버에만 있는 둘(`vercel-staging-*`)은 `infra/staging/` 만. **보관함만 바꾸면 Vercel 은 그대로다.**
+3. `dev` 머지 → 시험 서버 적용, 출시 → 프로덕션 적용('Actions 로 적용하기' 의 승인 ①·②). 요약에는 그 이름의 줄만 나온다.
+4. Redeploy 하고 그 기능을 써 본다. `STATS_API_KEY` 면 세션 환경의 네트워크 시크릿도 함께 바꾼다. `BETTER_AUTH_SECRET` 이면 회원이 모두 로그아웃된다.
+5. **두 곳 모두** 새 값이 도는 것을 본 뒤 옛 판을 없앤다: `gcloud secrets versions destroy <옛 번호> --secret=<보관함 이름> --project="$P"`. 먼저 없애면 아직 옛 번호를 읽는 쪽의 plan 이 모두 멈춘다. 끄기(disable)만 하면 요금이 계속 든다.
+
+시험 서버의 `BETTER_AUTH_SECRET` 은 보관함에 없고 새로 만드는 값이다. 바꾸려면 `infra/staging/secrets.tf` 의 `better_auth_secret_version` 을 올린다(시험 계정이 로그아웃될 뿐이다).
 
 값이 비었거나 앞뒤에 공백·줄바꿈이 있거나 없는 번호를 적으면 plan 이 멈춘다. 급하게 막아야 할 때(열쇠가 새었을 때)는 그 열쇠를 발급한 콘솔에서 먼저 끊고 이 순서를 따른다.
 
@@ -265,20 +401,23 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`(§6 Terraform, §7 DB SQL, §9 순서, §10 세션). `dev` 에 머지된 코드가 시험 서버(Vercel 사용자 지정 환경 `staging`, 같은 Cloud SQL 의 `trip_planner_staging`)에 배포되고, 출시 PR(`dev`→`main`)에 사람이 `human-approved` 를 붙여야 프로덕션에 나간다.
 
-Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
+Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
 
 | 루트 | 무엇 | prefix |
 |---|---|---|
 | `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
 | `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·고정 주소·환경 변수 | `staging` |
 | `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨 | `github` |
-| `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(아래 '프로덕션 Vercel 설정') | `vercel` |
+| `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(위 '프로덕션 Vercel 설정') | `vercel` |
+| `infra/actions/` | Actions 의 승인 규칙(Environment 넷), GCP 신원 넷, Vercel 정책 넷(위 'Actions 로 적용하기') | `actions` |
 
-비밀 값은 상태·plan·저장소에 남지 않는다: Vercel 비밀 환경 변수는 쓰기 전용 인자(`value_wo` + `value_wo_version`), 입력은 ephemeral 변수(`TF_VAR_…` 환경 변수로 넣는다), `BETTER_AUTH_SECRET` 은 ephemeral `random_password`. 시험 **서버** 지도 키와 Vercel 보호 우회 값은 Terraform 밖에서 만든다(아래 표).
+비밀 값은 상태·plan·저장소에 남지 않는다: Vercel 비밀 환경 변수는 쓰기 전용 인자(`value_wo` + `value_wo_version`), 값은 보관함에서 ephemeral 로 읽고, 시험 서버의 `BETTER_AUTH_SECRET` 은 ephemeral `random_password`. 시험 **서버** 지도 키와 Vercel 보호 우회 값은 Terraform 밖에서 만든다(아래 표).
 
 ### 적용 순서 (운영자, Cloud Shell, 설계 §9-2)
 
-이 PR 브랜치에서 한다: `cd ~/Trip-Planner && git fetch && git checkout <PR 브랜치> && git pull`. 각 plan 요약을 세션에 붙이고, 세션 확인 뒤 apply 한다.
+2026-12-21 에 끝났다. 아래는 그때 한 순서다(비밀 입력만 #300 에 맞게 고쳤다). 시험 서버 설정을 바꿀 때는 'Actions 로 적용하기' 를 따른다.
+
+그때는 PR 브랜치에서 했다: `cd ~/Trip-Planner && git fetch && git checkout <PR 브랜치> && git pull`. 각 plan 요약을 세션에 붙이고, 세션 확인 뒤 apply 한다.
 
 1. **`infra/` — 접속기록 필터.** 시험 루트보다 **먼저** 적용한다(시험 계정이 먼저 생기면 콜드 스타트마다 붙는 기록이 잠근 `access-log` 버킷에 쌓인다). 위 '적용' 4·5 그대로. 예상: `update google_logging_project_sink.access_log` 하나.
 2. **지도 프로젝트 — 시험 서버 키(콘솔).** 콘솔 프로젝트 선택기를 지도 프로젝트로 → API 및 서비스 → 사용자 인증 정보 → API 키 만들기 → 이름 `trip-planner-staging-server`, 애플리케이션 제한: **없음**(Vercel 서버 함수는 나가는 IP 가 고정되지 않고, 웹사이트(Referer) 제한은 서버 호출에 걸리지 않는다), API 제한: Routes API·Places API (New)·Geocoding API. 같은 프로젝트에서 **API Keys API 도 미리 켠다**(3 의 브라우저 키를 Terraform 이 만든다): `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>`. 키 값은 비밀번호 관리자에만 둔다(3 에서 넣는다). 리뷰 전 코드가 잘못 반복 호출하면 이 키만 지워 끊는다.
@@ -294,16 +433,10 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    Vercel 적용용 토큰: Vercel Account Settings → Tokens, 범위는 **팀**(프로젝트 하나로 좁힌 토큰은 팀을 읽지 못해 plan 이 `team_unauthorized` 로 멈춘다), 만료는 가장 짧게(1일). **팀 전체 토큰이라 프로덕션 환경 변수·배포도 바꿀 수 있는 열쇠다**(권한 기록 `docs/access-rights.md`). 적용이 끝나면 바로 지운다.
 
-   비밀 값은 화면에 보이지 않게 넣는다(같은 셸에서 plan 과 apply 를 한다 — ephemeral 값은 `plan.out` 에 저장되지 않아 apply 때도 다시 읽는다). 시험 비밀번호는 새로 만들어 비밀번호 관리자에 둔다(`openssl rand -hex 24` = 48자, 32자 이상이어야 앱이 시험 계정 로그인을 연다). 나머지는 프로덕션과 같은 값이다.
+   비밀은 넣지 않는다: 보관함에서 읽는다(`infra/staging/secrets.tf`, 값 넣기는 'Actions 로 적용하기' 의 '처음 설정' 4. 시험 비밀번호는 `openssl rand -hex 24` 로 만들어 비밀번호 관리자에도 둔다. 32자 이상이어야 앱이 시험 계정 로그인을 연다).
 
    ```sh
    read -rsp 'Vercel 토큰: ' VERCEL_API_TOKEN; echo; export VERCEL_API_TOKEN
-   read -rsp '시험 비밀번호: ' TF_VAR_staging_login_password; echo; export TF_VAR_staging_login_password
-   read -rsp '시험 서버 지도 키: ' TF_VAR_google_maps_server_key; echo; export TF_VAR_google_maps_server_key
-   read -rsp '카카오 REST 키: ' TF_VAR_kakao_rest_api_key; echo; export TF_VAR_kakao_rest_api_key
-   read -rsp '네이버 검색 Client ID: ' TF_VAR_naver_search_client_id; echo; export TF_VAR_naver_search_client_id
-   read -rsp '네이버 검색 Client Secret: ' TF_VAR_naver_search_client_secret; echo; export TF_VAR_naver_search_client_secret
-   read -rsp '공공데이터 서비스 키: ' TF_VAR_data_go_kr_service_key; echo; export TF_VAR_data_go_kr_service_key
 
    terraform init -backend-config=backend.hcl
    terraform plan -out=plan.out
@@ -312,13 +445,13 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 
    예상(`delete`·`update` 0, 모두 `create`): `google_sql_database.staging`, `google_service_account.staging`, `google_project_iam_member.staging["roles/cloudsql.client"]`·`["roles/cloudsql.instanceUser"]`, `google_sql_user.staging`, `google_iam_workload_identity_pool_provider.vercel_staging`, `google_service_account_iam_member.staging_wif`, `google_apikeys_key.staging_browser`, `vercel_custom_environment.staging`, `vercel_project_domain.staging`, `vercel_project_environment_variable.public[…]` 11개, `vercel_project_environment_variable.secret[…]` 7개. 프로덕션 자원(인스턴스·WIF 풀·Vercel 프로젝트)은 `data` 로 읽기만 해 목록에 없다.
 
-   세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN ${!TF_VAR_@}` 하고 Vercel 토큰을 지운다.
+   세션 확인 뒤 `terraform apply plan.out`. plan·apply 중 `API Keys API has not been used in project …` 가 나오면 지도 프로젝트에서 `gcloud services enable apikeys.googleapis.com --project=<지도 프로젝트 ID>` 뒤 plan 부터 다시 한다. apply 가 중간에 멈춘 뒤 다시 할 때 브라우저 키에서 `Resource already exists` 가 나오면 키는 만들어졌는데 상태에 안 남은 것이니, 새로 만들지 말고 `terraform import google_apikeys_key.staging_browser projects/<지도 프로젝트 ID>/locations/global/keys/trip-planner-staging-browser` 로 가져온 뒤 plan 부터 다시 한다. 끝나면 `unset VERCEL_API_TOKEN` 하고 Vercel 토큰을 지운다.
 
    적용 뒤 확인(운영자, Vercel 대시보드 → 프로젝트 → Settings → Environment Variables·Domains. CLI 로는 `vercel env list --environment staging`): ① 이 루트가 만든 열여덟 변수가 모두 `staging` 환경에만 있고 Production·Preview 에는 없다 ② Preview 에만 있는 변수(예: `GOOGLE_CLIENT_ID`)가 `staging` 에 보이지 않는다 — 보이면 Preview 전체에 건 변수가 시험 서버에도 들어간 것이니 세션에 알린다(Google 로그인 키가 시험 서버에 들어가면 진짜 사람 계정이 생길 수 있다) ③ 시험 주소가 Domains 에서 `staging` 환경에 붙어 있고 Production 이 아니다.
 
-   첫 배포 뒤 시험 서버에서 **해외 장소를 하나 넣어** 서버 키를 확인한다. '장소를 찾지 못했어요' 이고 Vercel 로그(Logs → Environment **Preview** — 사용자 지정 환경은 Preview 로 묶여 보인다 → `[places]`)가 `400 INVALID_ARGUMENT` 면 키 문자열이 틀렸다(2026-12-21 실제로 그랬다). 다시 apply 하지 않고 아래 '대시보드에서 환경 변수를 고칠 때' 대로 값만 바꾼다(값은 Terraform 상태에 없어 plan 이 달라지지 않는다).
+   첫 배포 뒤 시험 서버에서 **해외 장소를 하나 넣어** 서버 키를 확인한다. '장소를 찾지 못했어요' 이고 Vercel 로그(Logs → Environment **Preview** — 사용자 지정 환경은 Preview 로 묶여 보인다 → `[places]`)가 `400 INVALID_ARGUMENT` 면 키 문자열이 틀렸다(2026-12-21 실제로 그랬다). 위 '비밀 바꾸기' 로 바꾼다.
 
-   나중에: 이 루트는 plan 마다 비밀 변수를 넣어야 한다(없으면 묻는다). `secrets_version` 이 그대로면 Vercel 로 보내지 않는다. 비밀 값을 바꿀 때만 `secrets_version` 을 1 올린다 — 그러면 일곱 비밀을 모두 다시 보내고 `BETTER_AUTH_SECRET` 도 새로 만든다(시험 계정이 로그아웃될 뿐이다). 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
+   나중에: 바꾸는 일은 'Actions 로 적용하기' 를 따른다. 꺼 둔 기능을 시험 서버에서 켜는 `<이름>_DEV=1` 은 `vercel.tf` 의 `public_env` 에 더한다.
 4. **`infra/github/`.** 적용용 GitHub 토큰: Settings → Developer settings → Fine-grained tokens, 저장소 `pdw96/Trip-Planner` 하나, 만료 1일, 권한 Administration·Contents·Issues 읽기·쓰기. 코드 저장소 설정이라 권한 기록 대상이 아니다.
 
    ```sh
@@ -356,7 +489,8 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 | 지도 프로젝트: 시험 서버 키(Routes·Places (New)·Geocoding), 위 2 | Terraform 으로 만들면 키 값(`key_string`)이 상태에 남는다. 따로 두는 이유: 리뷰 전 코드의 잘못된 반복 호출을 그 키만 지워 끊으려고 |
 | Cloud SQL Studio: DB 권한 SQL(아래 §7) | 소유자 바꾸기에 `postgres` 가 필요하고 그 비밀번호는 아무도 모르게 버려 둔다 |
 | 적용용 토큰 만들기·지우기(Vercel, GitHub) | 토큰은 사람이 만든다 |
-| 비밀 값 입력(적용 때) | 값 자체 |
+| 비밀 값을 보관함에 넣기 | 값 자체 |
+| Actions 승인 ①·② 와 스위치 `TERRAFORM_ACTIONS` | 사람의 확인이다. 세션은 누르지 않는다 |
 | 클라우드 세션 환경: 시험 주소 허용 호스트, 네트워크 시크릿(아래 '세션이 시험 서버를 여는 길') | claude.ai 설정 |
 | Vercel 'Protection Bypass for Automation' 만들기(보호가 시험 주소를 막을 때만) | Terraform 자원은 있지만 값이 상태에 남는다 |
 
@@ -444,7 +578,7 @@ Terraform 루트는 넷이다. 상태는 같은 버킷, prefix 만 다르다(각
 
 - Environment Variables 목록 위 환경 고르기로 **먼저 거른다**(`staging` 또는 Production). 시험 서버 줄은 설명이 "시험 서버(#292, infra/staging)…" 이고, 프로덕션 줄은 설명이 비어 있다. Edit 창에서 환경 체크를 바꾸지 않는다.
 - 지도 키 이름(지도 프로젝트 → 사용자 인증 정보): 프로덕션 서버 키 = **Maps Platform API Key**(앱 제한 없음, API 3개), 프로덕션 브라우저 키 = "trip-planner 운영 브라우저"(HTTP 리퍼러 제한 — 서버 칸에 넣으면 403 `PERMISSION_DENIED`), 시험 서버 키 = `trip-planner-staging-server`, 시험 브라우저 키 = "Trip-Planner staging browser (#292)"(Terraform).
-- `infra/vercel/` 이 관리하므로(2026-12-22 적용) 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 비밀 11개도 보관함으로 옮긴 뒤에는 위 '비밀 바꾸기' 로만 바꾼다.
+- `infra/vercel/` 이 관리하므로(2026-12-22 적용) 프로덕션 줄 가운데 연결 정보 8개(`DB_CONNECTION`, `CLOUD_SQL_*` 셋, `GCP_*` 둘, `MEMBER_ACCESS_BUCKET`, `BETTER_AUTH_URL`)와 `NEXT_PUBLIC_*` 셋을 대시보드에서 고치지 않는다(코드로 고친다). 비밀 11개도 위 '비밀 바꾸기' 로만 바꾼다. `staging` 줄도 `infra/staging/` 이 관리해 대시보드에서 고치지 않는다.
 - 환경 변수는 새 배포부터 들어간다. Redeploy 는 고친 환경의 배포에서 누르고 창의 대상 환경을 본다(시험 서버 = 브랜치 `dev`, 환경 표시가 Production 이 아닌 것).
 - 프로덕션이 깨졌으면 먼저 같은 커밋의 앞 프로덕션 배포로 Instant Rollback 한다(배포는 만들 때의 환경 변수를 품는다. 롤백 금지선 확인). **롤백 뒤에는 새 프로덕션 배포가 자동으로 올라가지 않는다** — 고친 뒤 Redeploy 한 배포를 Promote 해야 프로덕션이 바뀌고 롤백 상태도 풀린다. 어느 배포가 응답하는지는 프로덕션 주소의 캐시 안 되는 경로(없는 페이지)의 응답 안 `dpl_…` 로 본다.
 
@@ -478,5 +612,5 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
 
 ## 나중에 바꾸기
 
-- 바꾸는 PR 을 세션이 올리고, 머지 뒤 운영자가 같은 순서(`plan` → 세션 검토 → `apply`)로 적용한다.
+- 이 폴더(`infra/`)·`infra/github/`·`infra/actions/` 는 바꾸는 PR 을 세션이 올리고, 머지 뒤 운영자가 같은 순서(`plan` → 세션 검토 → `apply`)로 적용한다.
 - 읽기 전용 계정에 MCP 도구를 더할 때는 `readonly_mcp_tools` 에 **읽기 도구만** 더하고, 쓰기 도구는 `.claude/settings.json` deny 에도 더한다.

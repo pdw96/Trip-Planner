@@ -94,7 +94,7 @@ OIDC 로 안 되는 자원이 나오면 토큰 방식으로 몰래 돌아가지 
 
 ### 5.1 워크플로 `.github/workflows/terraform.yml`
 
-- 시작: `push`(`main` 의 `infra/vercel/**`, `dev` 의 `infra/staging/**`)와 `workflow_dispatch`(루트 고르기). 루트와 브랜치가 맞지 않으면 돌지 않는다. `pull_request` 로는 시작하지 않는다.
+- 시작: `push`(`main` 의 `infra/vercel/**`, `dev` 의 `infra/staging/**`)와 `workflow_dispatch`(고르는 것은 브랜치뿐: `main` 이면 `vercel`, `dev` 면 `staging`. 다른 브랜치면 돌지 않는다). `pull_request` 로는 시작하지 않는다.
 - 저장소 변수 `TERRAFORM_ACTIONS` 가 `on` 일 때만 돈다. 처음 설정(§7)이 끝나기 전의 머지에서 돌지 않게 한다. **없는 Environment 를 부르면 GitHub 가 보호 규칙 없이 만들어 버리므로** 필요하다.
 - 작업 셋: `prepare`(열쇠 없음) → `plan`(Environment `terraform-<루트>-plan`) → `apply`(Environment `terraform-<루트>-apply`). 휴대폰 승인 화면에 Environment 이름이 보여 어느 단계인지 알 수 있다.
 - 권한은 `contents: read`, `plan`·`apply` 에만 `id-token: write`. 외부 액션은 커밋 SHA 로 고정하고 `npm install` 을 하지 않는다. 체크아웃은 `persist-credentials: false`.
@@ -139,6 +139,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 | 보관함 | 자기 루트의 비밀만(§5.4) | 같음(apply 도 다시 읽는다) |
 
 - DB 로그인, 로그, 회원 접속기록 버킷, 서비스 계정 가장, IAM 쓰기 권한은 주지 않는다. `roles/viewer` 같은 넓은 역할을 쓰지 않는다.
+- 구현하며 정한 것: WIF 풀·provider 설정 읽기는 읽기 전용 기본 역할 `roles/iam.workloadIdentityPoolViewer` 로 준다(그 권한 이름은 모양이 달라 사용자 정의 역할에 넣는 표기를 확인하지 못했다). Vercel 정책의 쓰기 권한이 정한 것과 다르면 `infra/actions/` 적용이 오류로 멈춘다.
 - 보관함 권한은 비밀마다 따로 주는 사용자 정의 역할이다(`versions.get` + `versions.access`). provider 가 판 정보를 먼저 읽어 `secretAccessor` 만으로는 부족하다(provider 소스 확인).
 - 버킷 권한은 이름 앞부분 조건으로 나눈다. `terraform init` 이 객체 목록을 읽어(소스 확인) 목록 권한은 버킷 전체에 준다. 상태 버킷은 Terraform 이 관리하지 않으므로 이름을 변수로 받고, 균일한 접근을 쓰는지 적용 전에 확인한다.
 - 서비스 계정을 빌린 기록은 지금 필터대로 접속기록 버킷(400일 잠금)에 남는다. 실행마다 몇 줄이라 그대로 두고 `docs/access-log-review.md` 에 정상 모양을 적는다.
@@ -159,7 +160,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 - 함께 쓰는 4개의 판 번호가 두 루트에서 다르면 CI 가 실패하게 시험을 둔다. 비밀을 바꿀 때는 한 PR 로 둘을 올리고, 시험 서버(`dev` 머지)와 프로덕션(출시) **둘 다 적용된 뒤에** 옛 판을 없앤다. 먼저 없애면 시험 서버의 모든 plan 이 멈춘다.
 - Secret Manager 읽기 감사(`DATA_READ`)를 `infra/` 에서 켠다. 누가 언제 어느 비밀을 읽었는지 `default-seoul` 에 30일 남는다(값은 남지 않는다).
 - 값 파일(`terraform.tfvars`)은 비밀은 아니지만 저장소에 적지 않는 이름들이다. 상태 버킷 `vars/` 에 한 번 올려 Actions 와 비상 절차가 함께 쓴다.
-- GitHub 저장소 시크릿 칸에는 연결에 쓰는 이름(WIF provider, 서비스 계정, 상태 버킷)만 둔다. 비밀이 아니지만 기록에서 가려지게 이 칸을 쓴다. 이것만으로는 아무것도 열 수 없다.
+- GitHub 저장소 시크릿 칸에는 연결에 쓰는 이름(WIF provider, DB 프로젝트, 상태 버킷)만 두고, `infra/actions/` 가 넣는다(손으로 넣지 않는다). 비밀이 아니지만 기록에서 가려지게 이 칸을 쓴다. 이것만으로는 아무것도 열 수 없다.
 
 ### 5.6 문서
 
@@ -187,7 +188,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 3. **처음 설정(운영자, 한 번, 명령은 README 에 그대로 준다).**
    1. `infra/` 적용(보관함 둘·감사 설정). 보관함에 값 둘, 상태 버킷에 값 파일 둘과 `plans/` 수명 규칙.
    2. `infra/actions/` 적용(Environment → 신원 → 정책). GitHub 설정에서 승인자·우회 끔·브랜치를 눈으로 확인한다.
-   3. GitHub 시크릿 칸에 이름들, 변수 `TERRAFORM_ACTIONS=on`.
+   3. 변수 `TERRAFORM_ACTIONS=on`(시크릿 칸의 이름들은 2 가 넣는다).
 4. **첫 실행(손으로 시작).** 두 루트 모두 승인 ① 뒤 "바뀌는 것 없음" 이어야 한다. 아니면 적용하지 않고 원인을 본다.
 5. **한 바퀴 확인.** 시험 서버의 해 없는 변경 하나(예: 환경 변수 설명)로 승인 ② 와 적용까지 돌린다. 승인 알림이 휴대폰에 오는지 본다(내가 시작한 실행에도 오는지는 문서로 확인하지 못했다). 공개 기록에 ID·이메일이 없는지 세션이 읽는다.
 6. 권한 기록·README 를 결과대로 고치고 #300 을 닫는다.
