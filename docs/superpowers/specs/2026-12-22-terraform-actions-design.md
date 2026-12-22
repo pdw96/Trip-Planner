@@ -153,7 +153,7 @@ Actions 에 맡긴 열쇠를 한 폴더에 모은다. 승인 규칙이 열쇠보
 - **시험 주소(`vercel_project_domain`)는 Terraform 관리에서 뺐다**(2026-12-22 첫 실행 뒤 사용자 결정). provider 가 주소를 읽을 때 부르는 `GET /v6/domains/{domain}/config` 가 시험 쪽 plan 신원에게 `not_found` 로 답해 plan 이 모두 멈췄다. 권한 부족으로 보이지만(Claude 짐작) Vercel 문서에는 이 호출에 필요한 권한도, 명령마다 주는 권한의 표도 없다. `alias list`·`inspect`·`ls` 는 `read:domain` 을 주지 않는다(사용자가 화면에서 확인). 고르지 않은 것: `read-write:domain` 주기(시험 쪽 열쇠가 필요 이상으로 세진다), `-minimal-refresh`(시험 서버의 모든 설정에서 밖에서 바뀐 것을 놓친다). 방법은 `infra/README.md` '시험 주소'.
 - 알림은 읽기뿐이라 모니터를 고칠 수 없다. 모니터 변경은 비상 절차(1일 토큰)로 한다.
 - 시험 서버 apply 에는 환경 변수 non-production 쓰기만 주고 `read-write:project` 는 주지 않는다. 시험 쪽 열쇠로는 프로덕션 환경 변수와 프로젝트 설정을 바꿀 수 없다.
-- 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지, 모니터 읽기가 `read:alerts` 로 되는지(된다 — 2026-12-22 `main` 첫 실행). 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.
+- 실제 실행으로 확인할 것(Claude 해석): 사용자 지정 환경 `staging` 이 non-production 에 드는지(읽기는 된다 — 2026-12-22 `dev` 실행, 쓰기는 '처음 설정' 8 에서 본다), 모니터 읽기가 `read:alerts` 로 되는지(된다 — 2026-12-22 `main` 첫 실행). 안 되면 넓은 권한으로 바꾸지 않고 멈춰서 사용자에게 묻는다.
 
 ### 5.4 비밀과 값
 
