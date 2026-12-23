@@ -16,6 +16,7 @@ import { encodePolyline } from "@/lib/polyline";
 // - 대중교통 경로: https://developers.kakao.com/docs/latest/ko/kakaomap/rest-api
 // 키는 머리글로만 보낸다(값은 Vercel Production 의 Sensitive 환경 변수). 로그에는 HTTP 상태·카카오 오류 code·오류 이름만 남긴다 —
 // 검색어·장소 이름·좌표는 쓰지 않는다. 켜짐(kakaoMapsEnabled) 확인은 부르는 쪽이 한다.
+// 회원이 눌러서 부르는 새 길은 바로 앞에서 allowExternalCall(external-call-limit.ts, #332)로 회원별 횟수를 센다.
 
 const KEYWORD_URL = "https://dapi.kakao.com/v2/local/search/keyword.json";
 const REGION_URL = "https://dapi.kakao.com/v2/local/geo/coord2regioncode.json";

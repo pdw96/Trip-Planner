@@ -19,6 +19,7 @@ import { regionIsMetroCounty } from "@/lib/region-lookup";
 
 // Google Places API (New) Place Details, Routes API computeRoutes, Geocoding API v4 역지오코딩 호출.
 // 서버 키는 머리글로만 보내고, 로그에는 태그·동작·HTTP 상태·Google 의 error.status 만 남긴다.
+// 회원이 눌러서 부르는 새 길은 바로 앞에서 allowExternalCall(external-call-limit.ts, #332)로 회원별 횟수를 센다.
 
 const PLACES_URL = "https://places.googleapis.com/v1/places";
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
