@@ -192,6 +192,9 @@ export function patchHash(baseRef, sha, files, cwd) {
       ? ""
       : git(
           [
+            // 파일 이름을 글자 그대로 읽는다. 없으면 `:(exclude,glob)**/CLAUDE.md` 같은 이름의 파일이
+            // 다른 파일의 변경을 해시에서 빼, 승인 뒤의 변경이 같은 내용으로 보인다(#203).
+            "--literal-pathspecs",
             "diff",
             "--text",
             "--no-renames",

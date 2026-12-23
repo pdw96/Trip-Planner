@@ -4,7 +4,7 @@
 
 **Goal:** 사용자가 GitHub 의 Approve 를 눌러야만 승인이 필요한 PR 이 머지되고, 그 통과 신호는 전용 앱만 보낼 수 있게 한다.
 
-**Architecture:** `human-gate.yml` 에 작업 셋(`judge`→`approve`→`report`)을 옛 작업 옆에 세운다. 판정은 새 스크립트 `human-gate-app.mjs` 가 맡고, 목록·해시 함수는 `human-gate.mjs` 것을 그대로 쓴다. 시험이 끝나면 ruleset 의 필수 검사를 앱 번호로 바꾸고 옛 작업을 지운다.
+**Architecture:** `human-gate.yml` 에 작업 셋(`judge`→`approve`→`report`)을 옛 작업 옆에 세운다. 판정은 새 스크립트 `human-gate-app.mjs` 가 맡고, 통제면·위험 경로 목록은 `human-gate.mjs` 것을 그대로 쓴다. 시험이 끝나면 ruleset 의 필수 검사를 앱 번호로 바꾸고 옛 작업을 지운다.
 
 **Tech Stack:** GitHub Actions, Node 26(의존성 없음), `actions/create-github-app-token` v3.5.0, Terraform 1.17.3(provider github 6.13).
 
@@ -105,5 +105,5 @@
 
 ## Task 7: PR 3 — 옛 문 치우기, 출시
 
-- [ ] 옛 작업, `labeled`·`unlabeled`, 스위치, `human-gate.mjs` 의 라벨 코드와 그 시험을 지운다. `isRisky`·`isControlPlane`·`gatePolicy`·`gatedFiles`·`changedFiles`·`patchHash` 는 남긴다(CLAUDE.md 의 확인 명령이 쓴다).
+- [ ] 옛 작업, `labeled`·`unlabeled`, 스위치, `human-gate.mjs` 의 라벨 코드와 그 시험을 지운다. `isRisky`·`isControlPlane`·`gatePolicy`·`gatedFiles`·`changedFiles` 는 남긴다(CLAUDE.md 의 확인 명령과 새 스크립트가 쓴다). `patchHash` 는 지운다.
 - [ ] 설계 §5.5 의 문서를 모두 고친다. `Closes #203`. 새 버튼으로 승인받아 머지하고 출시 PR 을 연다.

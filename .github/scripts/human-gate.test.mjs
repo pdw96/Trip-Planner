@@ -699,3 +699,22 @@ test("changedFiles·patchHash: dev 기준 통제면 해시는 통제면 밖 변�
   commit("control plane edited again");
   assert.notEqual(controlHash("HEAD"), controlHash(approved));
 });
+
+test("patchHash: git 특수 경로처럼 보이는 파일 이름이 다른 파일의 변경을 숨기지 않는다 (#203)", () => {
+  const { dir, git, write, commit } = makeRepo();
+  // 이름이 CLAUDE.md 로 끝나 통제면이고, pathspec 으로 읽히면 모든 CLAUDE.md 를 뺀다.
+  write(":(exclude,glob)**/CLAUDE.md", "x\n");
+  write("CLAUDE.md", "one\n");
+  const first = commit("one");
+  write("CLAUDE.md", "two\n");
+  const second = commit("two");
+  const hash = (sha) =>
+    patchHash(
+      "main",
+      sha,
+      gatedFiles("control", changedFiles("main", sha, dir)),
+      dir,
+    );
+  assert.equal(git("rev-parse", "HEAD"), second);
+  assert.notEqual(hash(first), hash(second));
+});

@@ -6,7 +6,7 @@
 // human-gate.mjs 에 있다.
 //
 // 승인 기록은 GitHub 이 실행마다 남기는 것(actions/runs/{id}/approvals)을 읽는다. 세션·워크플로가 써 넣을 수 없다.
-// 승인받은 내용(`main` 은 머리 커밋, `dev` 는 통제면의 변경 내용)이 그대로면 다시 묻지 않는다.
+// 승인받은 내용(`main` 은 머리 커밋, `dev` 는 통제면 파일의 앞뒤 내용)이 그대로면 다시 묻지 않는다.
 // 모르거나 실패하면 신호를 보내지 않거나 다시 묻는다(막는 쪽으로 틀린다).
 //
 // 워크플로(.github/workflows/human-gate.yml)가 부른다:
@@ -20,7 +20,7 @@ import {
   changedFiles,
   gatedFiles,
   gatePolicy,
-  patchHash,
+  isControlPlane,
 } from "./human-gate.mjs";
 
 // 승인할 수 있는 사람(저장소 소유자)의 GitHub 번호. infra/github/environments.tf 의 승인자와 같다.
@@ -64,10 +64,14 @@ export async function findApproval({
   approvalsOf,
 }) {
   let last = null;
+  // 한 커밋에 실행이 여러 번 쌓이므로 비교는 커밋마다 한 번만 한다.
+  const same = new Map();
   for (const run of runs) {
     if (run.event !== "pull_request_target" || run.display_title !== title)
       continue;
-    if (!sameContent(run.head_sha)) continue;
+    if (!same.has(run.head_sha))
+      same.set(run.head_sha, sameContent(run.head_sha));
+    if (!same.get(run.head_sha)) continue;
     for (const job of await jobsOf(run.id)) {
       if (job.name !== APPROVE_JOB || !DECIDED.includes(job.conclusion))
         continue;
@@ -84,8 +88,10 @@ export async function findApproval({
   return hasUserApproval(await approvalsOf(last.runId));
 }
 
-// 파일 이름의 제어 문자를 지운다. 이름에 줄바꿈이 있으면 로그에 워크플로 명령(`::…`)을 끼워 넣을 수 있다.
-const printable = (file) => file.replace(/\p{Cc}/gu, "?");
+// 요약에 보일 파일 이름. PR 이 정하는 글자라 코드로 감싸, 승인 화면에 링크나 굵은 글씨를 꾸며 넣지 못하게 한다.
+// 줄바꿈 등 제어 문자(로그에 워크플로 명령 `::…` 을 끼워 넣을 수 있다)와 보이지 않는 글자, 백틱은 바꾼다.
+const printable = (file) =>
+  `\`${file.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, "?")}\``;
 
 // policy: human-gate.mjs 의 gatePolicy(여기서는 release·control 만). gated: 사람이 볼 파일.
 export function decide({ policy, gated, approved }) {
@@ -126,6 +132,31 @@ const git = (args, cwd) =>
 // 객체만 가져온다. 작업 폴더의 파일은 바뀌지 않는다(PR 의 코드를 실행하지 않는다).
 const fetchObjects = (repoUrl, ref, cwd) =>
   git(["fetch", "--no-tags", "--no-write-fetch-head", repoUrl, ref], cwd);
+
+// PR 쪽에서 바뀐 통제면 파일의 앞뒤 내용(파일마다 모드·blob 번호·이름). 승인은 이것에 묶인다.
+// 변경한 줄이 아니라 내용 전체를 비교한다: 줄만 비교하면 같은 변경을 다른 자리로 옮겨도 같게 보인다.
+// 기준 브랜치가 고친 같은 파일을 합치면 다시 묻는다(안전한 쪽으로 틀린다).
+// 파일 이름을 git 에 넘기지 않고 전체 목록에서 고른다. latin1: 어떤 바이트든 서로 다르게 읽는다.
+function controlContent(baseRef, sha, cwd) {
+  const raw = execFileSync(
+    "git",
+    [
+      "diff",
+      "--raw",
+      "-z",
+      "--no-abbrev",
+      "--no-renames",
+      `${baseRef}...${sha}`,
+    ],
+    { cwd, encoding: "latin1", maxBuffer: 64 << 20, stdio: "pipe" },
+  );
+  // `:모드 모드 blob blob 상태`, 이름, …
+  const parts = raw.split("\0");
+  const entries = [];
+  for (let i = 0; i + 1 < parts.length; i += 2)
+    if (isControlPlane(parts[i + 1])) entries.push(parts[i], parts[i + 1]);
+  return entries.join("\0");
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TRIES = 3;
@@ -188,17 +219,15 @@ export async function runJudge({ event, api, repoUrl, cwd, delayMs = 5_000 }) {
   const gated = gatedFiles(policy, changedFiles(baseRef, sha, cwd));
   let approved = false;
   if (policy === "release" || gated.length > 0) {
-    // 승인이 묶이는 내용. main 은 머리 커밋, dev 는 통제면의 변경 내용.
-    const contentOf = (commit, files) =>
-      policy === "release" ? commit : patchHash(baseRef, commit, files, cwd);
-    const current = contentOf(sha, gated);
+    const current =
+      policy === "control" ? controlContent(baseRef, sha, cwd) : null;
     const sameContent = (old) => {
       if (old === sha) return true;
-      if (policy === "release" || !/^[0-9a-f]{40}$/.test(old)) return false;
+      // main 의 승인은 머리 커밋에만 쓴다.
+      if (policy !== "control" || !/^[0-9a-f]{40}$/.test(old)) return false;
       try {
         fetchObjects(repoUrl, old, cwd);
-        const files = gatedFiles(policy, changedFiles(baseRef, old, cwd));
-        return contentOf(old, files) === current;
+        return controlContent(baseRef, old, cwd) === current;
       } catch {
         // 강제 push 로 사라진 커밋 등. 비교할 수 없으면 다시 묻는다.
         return false;

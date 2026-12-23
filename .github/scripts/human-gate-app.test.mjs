@@ -209,7 +209,7 @@ test("decide: 설명은 GitHub 한도 안이고 문구에 파일 목록이 있�
       for (const gated of [[], ["CLAUDE.md"]]) {
         const { description, message } = decide({ policy, gated, approved });
         assert.ok(description.length > 0 && description.length <= 140);
-        for (const file of gated) assert.match(message, /- CLAUDE\.md/, file);
+        for (const file of gated) assert.match(message, /- `CLAUDE\.md`/, file);
       }
 });
 
@@ -225,7 +225,7 @@ function makePr({ base = "dev" } = {}) {
       mkdirSync(path.dirname(path.join(remote, file)), { recursive: true });
       writeFileSync(path.join(remote, file), content);
     }
-    git("add", "-A");
+    git("--literal-pathspecs", "add", "-A");
     git("commit", "-q", "-m", "c");
     return git("rev-parse", "HEAD");
   };
@@ -243,6 +243,11 @@ function makePr({ base = "dev" } = {}) {
     remote,
     cwd,
     git,
+    // dev 를 앞으로 옮긴다. 복제본에도 받아 둔다.
+    commitDev(files) {
+      git("update-ref", "refs/heads/dev", commit(files));
+      execFileSync("git", ["fetch", "-q", "origin"], { cwd });
+    },
     commitPr(files) {
       const sha = commit(files);
       git("update-ref", "refs/pull/12/head", sha);
@@ -355,7 +360,7 @@ test("runJudge: dev 는 통제면이 그대로면 다시 묻지 않고, 바뀌�
   const asked = await judge(pr, pr.event(approved), first.api);
   assert.equal(asked.outputs.state, "pending");
   assert.equal(asked.outputs.needed, "true");
-  assert.match(asked.message, /- CLAUDE\.md/);
+  assert.match(asked.message, /- `CLAUDE\.md`/);
   // 브랜치 이름으로 좁혀 찾는다.
   assert.ok(first.calls.some((url) => url.includes("branch=claude%2Fwork")));
 
@@ -411,6 +416,133 @@ test("runJudge: 파일 이름의 줄바꿈은 출력과 문구에 새지 않는�
   assert.equal(outputs.state, "pending");
   assert.doesNotMatch(message, /^::/m);
   assert.doesNotMatch(formatOutputs(outputs), /success/);
+});
+
+// 작업 둘에 같은 단계가 되풀이되는 워크플로. dropAt 번째 작업에서 persist-credentials 를 뺀다.
+const workflow = (dropAt) =>
+  `jobs:\n${[0, 1]
+    .map((i) =>
+      [
+        `  j${i}:`,
+        "    steps:",
+        "      - uses: checkout",
+        "        with:",
+        "          fetch-depth: 0",
+        ...(i === dropAt ? [] : ["          persist-credentials: false"]),
+        "      - uses: setup-node",
+        "        with:",
+        "          node-version: 26",
+      ].join("\n"),
+    )
+    .join("\n")}\n`;
+
+test("runJudge: 승인 뒤 통제면의 내용이 조금이라도 다르면 다시 묻는다", async () => {
+  const cases = [
+    [
+      "같은 변경을 다른 자리로",
+      { ".github/workflows/w.yml": workflow(0) },
+      { ".github/workflows/w.yml": workflow(1) },
+    ],
+    [
+      "UTF-8 이 아닌 바이트",
+      { ".github/x": Buffer.from([0xff]) },
+      { ".github/x": Buffer.from([0xfe]) },
+    ],
+    [
+      "git 특수 경로 이름",
+      { ":(exclude,glob)**/CLAUDE.md": "x\n", "CLAUDE.md": "one\n" },
+      { "CLAUDE.md": "two\n" },
+    ],
+  ];
+  for (const [why, before, after] of cases) {
+    const pr = makePr();
+    pr.commitDev({ ".github/workflows/w.yml": workflow() });
+    const approved = pr.commitPr(before);
+    const runs = { 7: { sha: approved } };
+    const same = pr.commitPr({ "README.md": "safe\n" });
+    assert.equal(
+      (await judge(pr, pr.event(same), makeApi(same, { runs }).api)).outputs
+        .state,
+      "success",
+      why,
+    );
+    const next = pr.commitPr(after);
+    assert.equal(
+      (await judge(pr, pr.event(next), makeApi(next, { runs }).api)).outputs
+        .state,
+      "pending",
+      why,
+    );
+  }
+});
+
+test("runJudge: dev 의 다른 통제면 변경을 합쳐도 다시 묻지 않는다", async () => {
+  const pr = makePr();
+  const approved = pr.commitPr({ "CLAUDE.md": "one\n" });
+  const work = pr.git("rev-parse", "HEAD");
+  pr.git("checkout", "-q", "dev");
+  pr.git("checkout", "-q", "--detach");
+  pr.commitDev({ ".github/other.yml": "x\n" });
+  pr.git("checkout", "-q", work);
+  pr.git("merge", "-q", "-m", "m", "dev");
+  const sha = pr.commitPr({ "README.md": "safe\n" });
+  const { outputs } = await judge(
+    pr,
+    pr.event(sha),
+    makeApi(sha, { runs: { 7: { sha: approved } } }).api,
+  );
+  assert.equal(outputs.state, "success");
+});
+
+test("runJudge: 이미 받은 커밋은 다시 가져오지 않는다", async () => {
+  const pr = makePr();
+  const approved = pr.commitPr({ "CLAUDE.md": "one\n" });
+  const sha = pr.commitPr({ "README.md": "safe\n" });
+  // 커밋 번호로 가져오는 것을 막는다. PR 머리를 받을 때 그 앞 커밋도 함께 온다.
+  pr.git("config", "uploadpack.allowAnySHA1InWant", "false");
+  const { outputs } = await judge(
+    pr,
+    pr.event(sha),
+    makeApi(sha, { runs: { 7: { sha: approved } } }).api,
+  );
+  assert.equal(outputs.state, "success");
+});
+
+test("runJudge: 강제 push 로 머리에서 떨어진 커밋은 가져와 비교한다", async () => {
+  const pr = makePr();
+  const approved = pr.commitPr({ "CLAUDE.md": "one\n" });
+  pr.git("reset", "-q", "--hard", "HEAD~1");
+  const sha = pr.commitPr({ "CLAUDE.md": "one\n", "README.md": "safe\n" });
+  const { outputs } = await judge(
+    pr,
+    pr.event(sha),
+    makeApi(sha, { runs: { 7: { sha: approved } } }).api,
+  );
+  assert.equal(outputs.state, "success");
+});
+
+test("findApproval: 같은 커밋의 내용은 한 번만 비교한다", async () => {
+  const jobs = [["cancelled", "2026-12-23"]];
+  const h = history(...Array.from({ length: 50 }, (_, id) => ({ id, jobs })));
+  let compared = 0;
+  h.sameContent = () => {
+    compared++;
+    return true;
+  };
+  assert.equal(await findApproval(h), false);
+  assert.equal(compared, 1);
+});
+
+test("decide: 파일 이름은 코드로 보이고 마크다운으로 읽히지 않는다", () => {
+  const { message } = decide({
+    policy: "control",
+    gated: [".github/`**확인 끝** [승인](x)`\u202e\u200b"],
+    approved: false,
+  });
+  assert.ok(
+    message.endsWith("\n- `.github/?**확인 끝** [승인](x)???`"),
+    message,
+  );
 });
 
 test("formatOutputs: 한 줄에 하나, 값에 줄바꿈이 있으면 던진다", () => {
