@@ -9,6 +9,7 @@ import {
 
 // NAVER API HUB 지역 검색(#109). 공식 문서: https://api.ncloud-docs.com/docs/naver-api-hub-search-local
 // 키는 머리글로만 보낸다(값은 Vercel Production 의 Sensitive 환경 변수). 로그에는 HTTP 상태만 남긴다 — 검색어(장소 이름표)는 쓰지 않는다(#149).
+// 회원이 눌러서 부르는 새 길은 바로 앞에서 allowExternalCall(external-call-limit.ts, #332)로 회원별 횟수를 센다.
 
 const LOCAL_URL = "https://naverapihub.apigw.ntruss.com/search/v1/local";
 const TIMEOUT_MS = 5000;

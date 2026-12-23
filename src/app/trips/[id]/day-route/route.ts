@@ -9,7 +9,7 @@ import { type DayRouteResult, loadDayRoute } from "../../day-route-loader";
 // 인자는 경로의 여행 id 와 날짜뿐이다(§5.7). 구간은 서버가 이 사용자의 여행 장소로만 만든다.
 // 캐시하지 않는다: getCurrentUser() 가 connection()·headers() 를 읽으므로 Cache Components 에서도
 // 요청 때마다 실행되고(미리 그리지 않음), 응답에는 Cache-Control: no-store 를 붙인다.
-// 상태 코드: 비로그인 401, 찾을 수 없음(형식 틀림·없음·남의 것 모두 같게) 404, DB·그 밖의 오류 500.
+// 상태 코드: 비로그인 401, 찾을 수 없음(형식 틀림·없음·남의 것 모두 같게) 404, 회원별 횟수를 넘음(#332) 429, DB·그 밖의 오류 500.
 // 본문은 성공이면 DayRouteResult, 아니면 { ok: false } 뿐이다(자세한 사정은 내보내지 않는다).
 
 const FAILED: DayRouteResult = { ok: false };
@@ -35,6 +35,7 @@ export async function GET(
 
     const result = await loadDayRoute(user.id, id, date);
     if (result === null) return json(FAILED, 404);
+    if (result === "limited") return json(FAILED, 429);
     return json(result, result.ok ? 200 : 500);
   } catch (error) {
     // 오류 내용(쿼리·주소 등)은 응답에도 로그에도 남기지 않는다.
