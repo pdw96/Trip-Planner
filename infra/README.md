@@ -412,7 +412,7 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
 |---|---|---|
 | `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
 | `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·환경 변수(고정 주소는 뺐다, 아래 '시험 주소') | `staging` |
-| `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨 | `github` |
+| `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨, 승인 버튼의 Environment 둘(#203) | `github` |
 | `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(위 '프로덕션 Vercel 설정') | `vercel` |
 | `infra/actions/` | Actions 의 승인 규칙(Environment 넷), GCP 신원 넷, Vercel 정책 넷(위 'Actions 로 적용하기') | `actions` |
 
@@ -614,6 +614,37 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
 - `Content-Type: application/json` 이 있어야 한다. 사람이 열쇠를 직접 줄 때는 `-H "x-staging-login-key: $KEY"` 를 더한다.
 - 쿠키를 실은(`-b jar`) POST 를 다시 보낼 때는 `-H "Origin: $URL"` 도 준다. 없으면 Better Auth 가 `403 MISSING_OR_NULL_ORIGIN` 으로 거절한다. GET 화면은 Origin 이 필요 없다.
 - 배포된 빌드(프로덕션 모드)에서는 세션 쿠키 이름에 `__Secure-` 접두어가 붙는다(`__Secure-better-auth.session_token`). 로컬 `next dev` 에서는 접두어가 없다.
+
+### 사람 승인 버튼 처음 설정 (운영자, 한 번, #203)
+
+설계 `docs/superpowers/specs/2026-12-22-human-gate-approval-design.md`. 승인을 `human-approved` 라벨에서 GitHub 의 Approve 버튼으로 바꾸고, 통과 신호는 전용 GitHub 앱만 보내게 한다. 아래를 다 마치고 규칙을 바꾸는 PR 을 적용할 때까지는 **지금의 라벨 방식이 머지를 막는다.** 하나라도 적힌 것과 다르면 멈추고 세션에 알린다.
+
+1. **세션이 쓰는 GitHub 연결의 권한 보기.** GitHub → 내 사진 → Settings → Applications.
+   - Installed GitHub Apps 와 Authorized GitHub Apps 에서 Claude 쪽 앱을 하나씩 연다. 권한에 **Deployments 쓰기도 Administration 쓰기도 없어야 한다.** 있으면 세션이 승인하거나 규칙을 바꿀 수 있다.
+   - Authorized OAuth Apps 에 `repo` 범위를 가진 Claude 쪽 앱이 없어야 한다.
+   - 뒤에 Claude 쪽 앱이 새 권한을 요청하거나 새로 연결할 때도 허락하기 전에 이 셋을 먼저 본다.
+2. **Environment 둘 만들기.** 위 '적용 순서' 4 의 명령을 그대로 한다. 토큰도 그것과 같고 권한에 **Actions 읽기**를 더한다(Environment 를 읽을 때 쓴다). plan 의 예상은 `create` 넷과 `update` 하나이고 `delete` 는 없다:
+   - `github_repository_environment.human_approval`·`.human_gate_app`
+   - `github_repository_environment_deployment_policy.human_approval`·`.human_gate_app`
+   - `update github_repository_ruleset.dev rules` — `strict_required_status_checks_policy` 가 `false` → `true` 하나. `dev` 의 최신을 담은 PR 만 머지되게 한다.
+
+   적용 뒤 저장소 Settings → Environments 에서 본다. 둘 다 Allow administrators to bypass 가 **꺼짐**, 브랜치는 `dev` 하나. Required reviewers 는 `human-approval` 에만 있고 나 한 사람이다. 세션은 `gh api repos/pdw96/Trip-Planner/rulesets/30108899 --jq '.rules[].parameters'` 로 `dev` 규칙의 다른 칸이 그대로인지 본다.
+3. **가짜 열쇠로 시험.** Settings → Environments → `human-gate-app` → Add environment secret: 이름 `HUMAN_GATE_APP_KEY`, 값 `fake`. 세션에 알리면 작업 브랜치의 워크플로가 이 값을 읽지 못하는지 시험한다. **세션이 거절을 확인하기 전에는 진짜 열쇠를 넣지 않는다.**
+4. **전용 앱 만들기.** 내 사진 → Settings → Developer settings → GitHub Apps → New GitHub App.
+   - GitHub App name: `trip-planner-human-gate`(이미 쓰는 이름이면 뒤에 아무 글자나 붙인다). Homepage URL: 저장소 주소.
+   - Webhook 의 **Active 를 끈다.**
+   - Repository permissions → **Commit statuses: Read and write** 하나만. Metadata 는 저절로 읽기가 된다.
+   - Where can this GitHub App be installed: **Only on this account** → Create GitHub App.
+   - 만든 화면의 **App ID**(숫자)를 세션에 알려 준다. 비밀이 아니다. **Client ID** 는 다음 단계에서 쓴다.
+   - 왼쪽 Install App → Install → **Only select repositories** → `Trip-Planner`.
+5. **진짜 열쇠 넣기.** 앱 설정(General)의 Private keys → Generate a private key 로 `.pem` 파일을 받는다. 텍스트 편집기로 열어 `-----BEGIN` 줄부터 `-----END` 줄까지 모두 복사한다.
+   - `human-gate-app` 의 시크릿 `HUMAN_GATE_APP_KEY` 를 이 값으로 바꾼다.
+   - 같은 화면의 Add environment variable: 이름 `HUMAN_GATE_APP_CLIENT_ID`, 값은 Client ID.
+   - 받은 파일을 지우고 휴지통도 비운다. **열쇠를 채팅에 붙이지 않는다.**
+6. **스위치.** 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable: 이름 `HUMAN_GATE_APP`, 값 `on`. 세션에 알리면 시험 PR 로 승인·거절을 함께 눌러 본다.
+
+- **열쇠 바꾸기**(새었거나 잃어버렸을 때): 앱 설정에서 새 열쇠를 만들어 5 처럼 넣고, Private keys 목록에서 옛 열쇠를 지운다. 이 열쇠로는 통과 신호만 보낼 수 있고 회원 데이터·코드·배포에는 직접 닿지 않는다.
+- **멈추기**(규칙을 바꾸기 전까지): 변수 `HUMAN_GATE_APP` 을 지운다. 새 방식의 작업이 돌지 않고 라벨 방식은 그대로다.
 
 ### 새 흐름으로 바뀔 때 알아 둘 것
 

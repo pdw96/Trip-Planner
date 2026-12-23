@@ -8,7 +8,13 @@
 #
 # pull_request_target 을 쓰는 이유: 워크플로와 스크립트를 PR 이 아니라 PR 의 기준 브랜치(dev·main)에서 읽어야
 # PR 이 게이트 자신을 고쳐 스스로 통과시키지 못합니다. PR 의 코드는 실행하지 않고 git 객체만 비교합니다.
+#
+# #203: 승인을 라벨에서 버튼(Environment 승인)과 전용 앱으로 바꾸는 중입니다. 아래 judge·approve·report 가 새 방식이고,
+# 저장소 변수 HUMAN_GATE_APP 이 on 일 때만 돕니다. 브랜치 규칙이 새 방식으로 바뀔 때까지 머지를 막는 것은 옛 작업(human-gate)입니다.
+# 설계: docs/superpowers/specs/2026-12-22-human-gate-approval-design.md
 name: human-gate
+# 지난 승인을 찾을 때 이 이름으로 PR 과 기준 브랜치를 가립니다(human-gate-app.mjs 의 runTitle 과 같아야 합니다). PR 제목은 넣지 않습니다.
+run-name: "human-gate #${{ github.event.pull_request.number }} → ${{ github.event.pull_request.base.ref }}"
 
 on:
   pull_request_target:
@@ -41,3 +47,101 @@ jobs:
       - run: node .github/scripts/human-gate.mjs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # 바뀐 파일과 지난 승인을 보고 PR 머리 커밋에 상태(human-gate/main·human-gate/dev)를 남깁니다.
+  # 워크플로와 스크립트는 기본 브랜치(dev)에서 옵니다. PR 쪽은 스크립트가 git 객체로만 가져와 비교합니다.
+  # 제목·본문만 고친 edited 에는 돌지 않습니다. 앱이 남긴 상태는 그대로라, 건너뛰어도 통과로 바뀌지 않습니다.
+  judge:
+    if: >-
+      vars.HUMAN_GATE_APP == 'on' && (
+        contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action) ||
+        (github.event.action == 'edited' && github.event.changes.base.ref.from != '')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: human-gate-app
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      needed: ${{ steps.judge.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          # 열쇠를 쓰는 작업은 캐시를 읽지 않습니다. 캐시는 사람이 보지 않은 코드가 만들 수 있습니다.
+          package-manager-cache: false
+      - id: judge
+        run: node .github/scripts/human-gate-app.mjs judge
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - id: app
+        if: steps.judge.outputs.state != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HUMAN_GATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HUMAN_GATE_APP_KEY }}
+          permission-statuses: write
+      - if: steps.judge.outputs.state != ''
+        run: node .github/scripts/human-gate-app.mjs status
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          STATE: ${{ steps.judge.outputs.state }}
+          DESCRIPTION: ${{ steps.judge.outputs.description }}
+
+  # 사용자가 Review deployments 에서 승인해야 시작합니다. 하는 일은 없습니다.
+  approve:
+    needs: judge
+    if: needs.judge.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: human-approval
+    permissions: {}
+    # 같은 PR 에 새 커밋이 오면 앞에서 기다리던 승인 요청을 거둡니다.
+    concurrency:
+      group: human-gate-approve-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "사람이 승인했습니다."
+
+  # 승인 뒤 통과를 알립니다. approve 가 거절·취소되면 돌지 않아 상태가 노랑으로 남습니다.
+  report:
+    needs: [judge, approve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: human-gate-app
+      deployment: false
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - id: report
+        run: node .github/scripts/human-gate-app.mjs report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.HUMAN_GATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HUMAN_GATE_APP_KEY }}
+          permission-statuses: write
+      - run: node .github/scripts/human-gate-app.mjs status
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          STATE: ${{ steps.report.outputs.state }}
+          DESCRIPTION: ${{ steps.report.outputs.description }}

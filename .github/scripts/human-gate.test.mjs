@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   approvalMarker,
+  baseRefOf,
   changedFiles,
   decide,
   findApprovalHash,
@@ -698,4 +699,46 @@ test("changedFiles·patchHash: dev 기준 통제면 해시는 통제면 밖 변�
   write("CLAUDE.md", editLine(lines("rule"), 31, "later edit"));
   commit("control plane edited again");
   assert.notEqual(controlHash("HEAD"), controlHash(approved));
+});
+
+test("patchHash: git 특수 경로처럼 보이는 파일 이름이 다른 파일의 변경을 숨기지 않는다 (#203)", () => {
+  const { dir, git, write, commit } = makeRepo();
+  // 이름이 CLAUDE.md 로 끝나 통제면이고, pathspec 으로 읽히면 모든 CLAUDE.md 를 뺀다.
+  write(":(exclude,glob)**/CLAUDE.md", "x\n");
+  write("CLAUDE.md", "one\n");
+  const first = commit("one");
+  write("CLAUDE.md", "two\n");
+  const second = commit("two");
+  const hash = (sha) =>
+    patchHash(
+      "main",
+      sha,
+      gatedFiles("control", changedFiles("main", sha, dir)),
+      dir,
+    );
+  assert.equal(git("rev-parse", "HEAD"), second);
+  assert.notEqual(hash(first), hash(second));
+});
+
+test("baseRefOf: 같은 이름의 태그가 기준 브랜치를 가로채지 못한다 (#203)", () => {
+  const { dir, git, write, commit } = makeRepo();
+  git("update-ref", "refs/remotes/origin/dev", "main");
+  write("CLAUDE.md", "evil\n");
+  const sha = commit("evil");
+  // git 은 `origin/dev` 를 refs/tags/origin/dev 에서 먼저 찾는다.
+  git("tag", "origin/dev", sha);
+  assert.deepEqual(changedFiles(baseRefOf("dev"), sha, dir), ["CLAUDE.md"]);
+});
+
+test("isControlPlane: 체크아웃한 게이트를 바꾸는 .gitattributes, .claude 라는 링크 (#203)", () => {
+  // .gitattributes 의 working-tree-encoding 은 체크아웃할 때 스크립트의 글자를 바꾼다.
+  for (const f of [
+    ".gitattributes",
+    "src/.gitattributes",
+    ".claude",
+    "src/.claude",
+  ])
+    assert.equal(isControlPlane(f), true, f);
+  for (const f of [".gitignore", "docs/gitattributes.md", "src/claude"])
+    assert.equal(isControlPlane(f), false, f);
 });

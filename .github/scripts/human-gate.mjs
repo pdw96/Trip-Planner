@@ -105,6 +105,7 @@ export function isRisky(file) {
 
 // #292: 통제면 — 세션·리뷰어의 권한·규칙과 게이트 자신. `dev` 로 가는 PR 은 이것만 사람이 본다.
 // 기준은 여기 한 곳이다.
+// - 이름이 .gitattributes 인 파일은 깊이와 상관없이: 체크아웃할 때 게이트 스크립트의 글자를 바꿀 수 있다(#203).
 // - 이름이 CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md 인 파일은 깊이와 상관없이: Claude Code 는 하위 폴더의 CLAUDE.md 를,
 //   Codex 는 하위 폴더의 AGENTS.md 와, 같은 폴더에서 그보다 먼저 찾는 AGENTS.override.md 를 지시로 읽는다.
 // - 어느 깊이든 `.claude/` 폴더 안: Claude Code 가 하위 폴더의 `.claude/skills/` 등도 찾아 쓴다.
@@ -116,6 +117,8 @@ export const CONTROL_PLANE_NAMES = Object.freeze([
   "CLAUDE.local.md",
   "AGENTS.md",
   "AGENTS.override.md",
+  // #203: working-tree-encoding 등은 체크아웃할 때 파일의 글자를 바꾼다. 게이트 스크립트를 아무 일도 하지 않게 만들 수 있다.
+  ".gitattributes",
 ]);
 export const CONTROL_PLANE_DIRS = Object.freeze([".claude"]);
 export const CONTROL_PLANE_FILES = Object.freeze([".mcp.json"]);
@@ -125,7 +128,8 @@ export function isControlPlane(file) {
   const segments = file.split("/");
   return (
     CONTROL_PLANE_NAMES.includes(segments.at(-1)) ||
-    segments.slice(0, -1).some((dir) => CONTROL_PLANE_DIRS.includes(dir)) ||
+    // 마지막 칸도 본다: `.claude` 라는 이름의 링크는 다른 폴더를 설정 폴더로 만든다(#203).
+    segments.some((name) => CONTROL_PLANE_DIRS.includes(name)) ||
     CONTROL_PLANE_FILES.includes(file) ||
     CONTROL_PLANE_PREFIXES.some((prefix) => file.startsWith(prefix))
   );
@@ -164,6 +168,10 @@ export function isHumanApprovalEvent(event) {
 const git = (args, cwd) =>
   execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 << 20 });
 
+// 기준 브랜치의 ref. 줄여 쓰면(`origin/dev`) git 이 같은 이름의 태그(refs/tags/origin/dev)를 먼저 골라,
+// 태그를 올릴 수 있는 쪽이 비교 기준을 바꿔 변경을 숨길 수 있다(#203). checkout 은 태그도 모두 받는다.
+export const baseRefOf = (base) => `refs/remotes/origin/${base}`;
+
 const mergeBase = (baseRef, sha, cwd) =>
   git(["merge-base", baseRef, sha], cwd).trim();
 
@@ -192,6 +200,9 @@ export function patchHash(baseRef, sha, files, cwd) {
       ? ""
       : git(
           [
+            // 파일 이름을 글자 그대로 읽는다. 없으면 `:(exclude,glob)**/CLAUDE.md` 같은 이름의 파일이
+            // 다른 파일의 변경을 해시에서 빼, 승인 뒤의 변경이 같은 내용으로 보인다(#203).
+            "--literal-pathspecs",
             "diff",
             "--text",
             "--no-renames",
@@ -335,7 +346,7 @@ const POLICY_NOTE = {
   release: () =>
     "기준 브랜치 `main`: 출시 PR 은 늘 사람 승인이 필요하고, 승인은 머리 커밋에 묶입니다.",
   control: () =>
-    "기준 브랜치 `dev`: 통제면(.github/·.mcp.json, 어느 폴더든 .claude/·CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md)을 건드렸을 때만 사람 승인이 필요합니다.",
+    "기준 브랜치 `dev`: 통제면(.github/·.mcp.json, 어느 폴더든 .claude/·CLAUDE.md·CLAUDE.local.md·AGENTS.md·AGENTS.override.md·.gitattributes)을 건드렸을 때만 사람 승인이 필요합니다.",
   risky: (base) =>
     `기준 브랜치 \`${base}\`: 위험 경로를 건드렸을 때만 사람 승인이 필요합니다.`,
 };
@@ -353,7 +364,7 @@ async function main() {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const pr = event.pull_request;
   const n = pr.number;
-  const baseRef = `origin/${pr.base.ref}`;
+  const baseRef = baseRefOf(pr.base.ref);
   // 워크플로가 refs/remotes/pr/head 로 PR head 를 가져온다. 이벤트의 head.sha 와 같아야 한다.
   const sha = pr.head.sha;
 
