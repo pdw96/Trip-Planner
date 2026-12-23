@@ -186,3 +186,29 @@ test("dev 의 최신을 담은 PR 만 머지된다(infra/github)", () => {
   const dev = tf.split('resource "github_repository_ruleset" "dev" {')[1];
   assert.match(dev, /\n {6}strict_required_status_checks_policy = true\n/);
 });
+
+test("필수 검사는 전용 앱이 보낸 신호만 인정한다(infra/github)", () => {
+  // Actions(15368)가 보낸 신호는 쓰기 권한이 있으면 누구나 흉내 낼 수 있다. 이름이나 앱 번호가 틀리면 게이트가 없는 것과 같다.
+  const tf = readFileSync(
+    new URL("../../infra/github/rulesets.tf", import.meta.url),
+    "utf8",
+  );
+  const [, main, dev] = tf.split(
+    /resource "github_repository_ruleset" "(?:main|dev)" \{/,
+  );
+  const checks = (text) =>
+    [
+      ...text.matchAll(
+        /required_check \{\s*context += "([^"]+)"\s*integration_id = (\S+)\s*\}/g,
+      ),
+    ].map((m) => [m[1], m[2]]);
+  assert.deepEqual(checks(main), [
+    ["check", "15368"],
+    ["human-gate/main", "local.human_gate_app_id"],
+  ]);
+  assert.deepEqual(checks(dev), [
+    ["check", "15368"],
+    ["human-gate/dev", "local.human_gate_app_id"],
+  ]);
+  assert.match(tf, /\n {2}human_gate_app_id = 6358442\n/);
+});

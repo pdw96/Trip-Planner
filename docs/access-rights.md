@@ -101,3 +101,6 @@
 - 2026-12-22 · `infra/actions/` 적용: GitHub Actions 신원 넷(GCP 서비스 계정·Workload Identity, Vercel OIDC 정책 넷)과 승인 규칙(GitHub Environment 넷)을 만들었다. 다시 plan 했을 때 바뀔 것 0, 승인자가 운영자 한 사람이고 관리자 우회가 꺼진 것을 확인했다. 프로덕션 apply 의 Vercel 정책은 프로덕션이 아닌 환경 변수 쓰기도 함께 갖는다(Vercel 이 따로 주지 않아 사용자가 허용) · #300 처음 설정 5 · 사용자(Cloud Shell), 세션이 확인
 - 2026-12-22 · 위 적용에 쓴 GitHub 토큰(이 저장소만, Administration·Secrets 쓰기)과 Vercel 토큰(팀 범위)을 만들었다가 같은 날 지움. 쓰는 동안 저장소 설정과 프로덕션 환경 변수·배포를 바꿀 수 있는 열쇠 · `infra/actions/` 적용 · 사용자, 세션 안내
 - 2026-12-22 · 저장소 변수 `TERRAFORM_ACTIONS` 를 켬. 프로덕션 쪽 첫 실행은 승인 ① 뒤 "바뀌는 것 없음", 시험 쪽은 시험 주소를 읽지 못해 멈춤(바뀐 것 없음) · #300 처음 설정 6·7 · 사용자, 세션이 실행 기록 확인
+- 2026-12-23 · 프로덕션 배포(`main` 출시)를 여는 사람 승인에 쓸 전용 GitHub 앱 `trip-planner-human-gate`(App ID 6358442, 이 저장소만, 커밋 상태 쓰기만)와 GitHub Environment `human-approval`(승인자 운영자 한 사람)·`human-gate-app`(앱 열쇠 보관)을 만들었다. 둘 다 `dev` 의 워크플로만 쓰고 관리자 우회는 껐다. 작업 브랜치와 `dev` 라는 이름의 태그에서는 열쇠를 읽지 못하는 것을 확인했다. 앱은 회원 데이터·코드·배포에 직접 닿지 않는다 · #203 처음 설정 · 사용자(Cloud Shell·GitHub 화면), 세션이 plan 과 실행 기록 확인
+- 2026-12-23 · 위 적용에 쓴 GitHub 토큰(이 저장소만, Administration·Contents·Issues 쓰기, 만료 1일)을 만들었다. 쓰는 동안 저장소 설정과 코드를 바꿀 수 있는 열쇠 · `infra/github/` 적용(#203) · 사용자, 세션 안내
+- 2026-12-23 · (이 PR, 운영자 적용 전 — 적용한 날은 적용 뒤 새 줄로 채운다) `main`·`dev` 머지에 필요한 사람 승인을 `human-approved` 라벨에서 위 앱이 보낸 신호(`human-approval` 승인 버튼)로 바꾼다 · 세션이 승인 장치를 흉내 낼 수 없게(#203) · 사용자가 적용

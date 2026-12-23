@@ -642,6 +642,11 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
    - 같은 화면의 Add environment variable: 이름 `HUMAN_GATE_APP_CLIENT_ID`, 값은 Client ID.
    - 받은 파일을 지우고 휴지통도 비운다. **열쇠를 채팅에 붙이지 않는다.**
 6. **스위치.** 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable: 이름 `HUMAN_GATE_APP`, 값 `on`. 세션에 알리면 시험 PR 로 승인·거절을 함께 눌러 본다.
+7. **규칙 바꾸기.** 시험(진짜 Dependabot PR 하나까지)이 모두 예상대로일 때만 한다. 위 '적용 순서' 4 의 명령과 토큰(1일짜리를 새로 만든다. 권한은 2 와 같다)으로 적용한다. plan 의 예상은 `update` 둘이고 `create`·`delete` 는 없다:
+   - `update github_repository_ruleset.main rules` — 필수 검사 `human-gate`(15368) → `human-gate/main`(6358442)
+   - `update github_repository_ruleset.dev rules` — 필수 검사 `human-gate`(15368) → `human-gate/dev`(6358442)
+
+   적용한 순간부터 버튼이 머지를 지키고 라벨은 쓰이지 않는다. 세션은 두 규칙의 `require_extra_approval_for_unattributed_changes` 가 `true` 그대로인지 보고, 시험 PR 에서 Actions 로 가짜 통과 신호를 보내도 머지가 막히는지 본다. 막히지 않으면 이 PR 을 되돌려 다시 적용한다(라벨 방식으로 돌아간다).
 
 - **열쇠 바꾸기**(새었거나 잃어버렸을 때): 앱 설정에서 새 열쇠를 만들어 5 처럼 넣고, 같은 화면(Credentials → Key pairs)에서 옛 열쇠를 지운다. 이 열쇠로는 통과 신호만 보낼 수 있고 회원 데이터·코드·배포에는 직접 닿지 않는다.
 - **다시 묻게 하기**(잘못 거절했거나 스위치를 켜기 전에 연 PR): 그 PR 의 `human-gate` 실행 화면에서 Re-run jobs. 제목·본문만 고치면 새 방식은 돌지 않는다.
