@@ -14,6 +14,7 @@ import {
 } from "@/db/queries/places";
 import { setTripBase } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
+import { allowExternalCall } from "@/lib/external-call-limit";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
@@ -195,6 +196,8 @@ export async function createPlaceAction(
   ) {
     return failed(PLACE_NOT_FOUND);
   }
+  // 여기부터 카카오나 Google 을 부른다. 회원별 횟수(#332)를 넘으면 부르지 않는다.
+  if (!(await allowExternalCall("search", user.id))) return failed(SAVE_FAILED);
   if (input.source === "kakao") {
     // 같은 검색을 다시 불러 고른 id 가 그 결과에 있을 때만 그 좌표·이름을 쓴다. 없으면 다른 장소를 저장하지 않는다.
     const search = await searchKakaoKeyword(input.pick.query, input.pick.page);
@@ -354,6 +357,7 @@ export async function previewPlaceRegionAction(
   } catch {
     return null;
   }
+  if (!(await allowExternalCall("search", user.id))) return null;
   const coords = await fetchPlaceCoords(googlePlaceId);
   if (!coords.ok) return null;
   const region = await fetchRegionIds({ lat: coords.lat, lng: coords.lng });

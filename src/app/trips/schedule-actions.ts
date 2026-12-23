@@ -47,6 +47,7 @@ import {
   parseSide,
 } from "@/lib/budget-input";
 import type { Side } from "@/lib/budget-wallets";
+import { allowExternalCall } from "@/lib/external-call-limit";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
@@ -449,6 +450,10 @@ async function resolveGooglePlace(
   } catch {
     return { kind: "error", message: SAVE_FAILED };
   }
+  // 회원별 횟수(#332). 넘으면 Google 을 부르지 않는다.
+  if (!(await allowExternalCall("search", userId))) {
+    return { kind: "error", message: SAVE_FAILED };
+  }
   const coords = await fetchPlaceCoords(googlePlaceId);
   if (!coords.ok) {
     return {
@@ -477,8 +482,13 @@ type KakaoResolution =
 // 고른 카카오 장소를 같은 검색으로 다시 찾는다. 그 id 가 결과에 없으면(검색어를 고쳤거나 결과가 바뀜) 다른 장소를 쓰지 않고
 // "장소를 찾지 못했어요". 좌표·이름은 이 결과의 값만 쓴다(양식이 보낸 값은 쓰지 않는다).
 async function refindKakaoPlace(
+  userId: string,
   pick: KakaoSchedulePick,
 ): Promise<{ ok: true; place: KakaoPlace } | { ok: false; message: string }> {
+  // 회원별 횟수(#332). 넘으면 카카오를 부르지 않는다.
+  if (!(await allowExternalCall("search", userId))) {
+    return { ok: false, message: SAVE_FAILED };
+  }
   const search = await searchKakaoKeyword(pick.query, pick.page);
   if (!search.ok) return { ok: false, message: SAVE_FAILED };
   const found = pickFromResults(search.places, pick.kakaoPlaceId);
@@ -507,7 +517,7 @@ async function resolveKakaoPlace(
   } catch {
     return { kind: "error", message: SAVE_FAILED };
   }
-  const found = await refindKakaoPlace(pick);
+  const found = await refindKakaoPlace(userId, pick);
   if (!found.ok) return { kind: "error", message: found.message };
   return {
     kind: "new-kakao",
@@ -556,7 +566,7 @@ async function resolveBonePlace(
     if (existing) {
       return { kind: "ok", place: null, copyFromPlaceId: existing };
     }
-    const found = await refindKakaoPlace(kakao);
+    const found = await refindKakaoPlace(userId, kakao);
     if (!found.ok) return { kind: "error", message: found.message };
     return {
       kind: "ok",
@@ -587,6 +597,9 @@ async function resolveBonePlace(
     }
     if (existing) {
       return { kind: "ok", place: null, copyFromPlaceId: existing };
+    }
+    if (!(await allowExternalCall("search", userId))) {
+      return { kind: "error", message: SAVE_FAILED };
     }
     const coords = await fetchPlaceCoords(google.googlePlaceId);
     if (!coords.ok) {
