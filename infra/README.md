@@ -636,14 +636,15 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
    - Repository permissions → **Commit statuses: Read and write** 하나만. Metadata 는 저절로 읽기가 된다.
    - Where can this GitHub App be installed: **Only on this account** → Create GitHub App.
    - 만든 화면의 **App ID**(숫자)를 세션에 알려 준다. 비밀이 아니다. **Client ID** 는 다음 단계에서 쓴다.
-   - 왼쪽 Install App → Install → **Only select repositories** → `Trip-Planner`.
-5. **진짜 열쇠 넣기.** 앱 설정(General)의 Private keys → Generate a private key 로 `.pem` 파일을 받는다. 텍스트 편집기로 열어 `-----BEGIN` 줄부터 `-----END` 줄까지 모두 복사한다.
+   - 왼쪽 Install App → Install → **Only select repositories** → `Trip-Planner`. 열쇠를 먼저 만들라고 하면 5 를 한 뒤에 한다.
+5. **진짜 열쇠 넣기.** 앱 설정(내 GitHub Apps → Edit) 왼쪽 메뉴의 **Credentials → Key pairs → New key** 로 `.pem` 파일을 받는다(2026-12 에 바뀐 화면. 예전에는 General 의 Private keys 였다). 텍스트 편집기로 열어 `-----BEGIN` 줄부터 `-----END` 줄까지 모두 복사한다.
    - `human-gate-app` 의 시크릿 `HUMAN_GATE_APP_KEY` 를 이 값으로 바꾼다.
    - 같은 화면의 Add environment variable: 이름 `HUMAN_GATE_APP_CLIENT_ID`, 값은 Client ID.
    - 받은 파일을 지우고 휴지통도 비운다. **열쇠를 채팅에 붙이지 않는다.**
 6. **스위치.** 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable: 이름 `HUMAN_GATE_APP`, 값 `on`. 세션에 알리면 시험 PR 로 승인·거절을 함께 눌러 본다.
 
-- **열쇠 바꾸기**(새었거나 잃어버렸을 때): 앱 설정에서 새 열쇠를 만들어 5 처럼 넣고, Private keys 목록에서 옛 열쇠를 지운다. 이 열쇠로는 통과 신호만 보낼 수 있고 회원 데이터·코드·배포에는 직접 닿지 않는다.
+- **열쇠 바꾸기**(새었거나 잃어버렸을 때): 앱 설정에서 새 열쇠를 만들어 5 처럼 넣고, 같은 화면(Credentials → Key pairs)에서 옛 열쇠를 지운다. 이 열쇠로는 통과 신호만 보낼 수 있고 회원 데이터·코드·배포에는 직접 닿지 않는다.
+- **다시 묻게 하기**(잘못 거절했거나 스위치를 켜기 전에 연 PR): 그 PR 의 `human-gate` 실행 화면에서 Re-run jobs. 제목·본문만 고치면 새 방식은 돌지 않는다.
 - **멈추기**(규칙을 바꾸기 전까지): 변수 `HUMAN_GATE_APP` 을 지운다. 새 방식의 작업이 돌지 않고 라벨 방식은 그대로다.
 
 ### 새 흐름으로 바뀔 때 알아 둘 것
