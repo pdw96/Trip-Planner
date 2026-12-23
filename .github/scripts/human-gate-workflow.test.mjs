@@ -188,7 +188,8 @@ test("dev 의 최신을 담은 PR 만 머지된다(infra/github)", () => {
 });
 
 test("필수 검사는 전용 앱이 보낸 신호만 인정한다(infra/github)", () => {
-  // Actions(15368)가 보낸 신호는 쓰기 권한이 있으면 누구나 흉내 낼 수 있다. 이름이나 앱 번호가 틀리면 게이트가 없는 것과 같다.
+  // Actions(15368)의 신호로 되돌리면 저장소에 쓸 수 있는 누구나 승인을 흉내 낼 수 있다.
+  // 이름이나 앱 번호가 다르게 틀리면 신호가 오지 않아 모든 PR 이 막힌다.
   const tf = readFileSync(
     new URL("../../infra/github/rulesets.tf", import.meta.url),
     "utf8",
