@@ -11,6 +11,7 @@ import {
   type TripRange,
   withBonePlaces,
 } from "@/lib/day-route";
+import { allowExternalCall } from "@/lib/external-call-limit";
 import { distanceMeters, formatDistance, type LatLng } from "@/lib/geo";
 import {
   fetchPlaceRegion,
@@ -132,12 +133,13 @@ async function resolveLeg(
 }
 
 // null 은 찾을 수 없음(id·날짜 형식이 틀림, 없는 여행, 남의 여행, 여행 기간 밖 날짜)이다. 셋을 구별하지 않는다.
+// "limited" 는 이 회원이 짧은 시간에 너무 많이 물어 외부 서비스를 부르지 않은 것(#332).
 // DB 조회가 실패하면 { ok: false }. Google 호출 실패는 구간마다 failed 로 담긴다.
 export async function loadDayRoute(
   userId: string,
   tripId: string,
   date: string,
-): Promise<DayRouteResult | null> {
+): Promise<DayRouteResult | "limited" | null> {
   if (!isValidIsoDate(date)) return null;
 
   let placeRows: Awaited<ReturnType<typeof listPlaces>>;
@@ -196,6 +198,14 @@ export async function loadDayRoute(
       if (!kakao && p.googlePlaceId !== null)
         regionPlaces.set(p.id, p.googlePlaceId);
     }
+  }
+  // 카카오나 Google 에 물을 구간이 있을 때만 회원별 횟수(#332)를 센다. 하루 동선 한 번이 1 이다.
+  const asksOutside = kakao
+    ? kakaoMapsEnabled() &&
+      askedLegs.some((leg) => coordsOf(leg.from) && coordsOf(leg.to))
+    : regionPlaces.size > 0;
+  if (asksOutside && !(await allowExternalCall("route", userId))) {
+    return "limited";
   }
   // 국내 여행(카카오)은 Google 을 부르지 않는다(구간은 카카오 대중교통, resolveKakaoLegs).
   const regions = new Map<string, Region | null>(
