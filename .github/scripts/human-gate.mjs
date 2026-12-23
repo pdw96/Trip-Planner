@@ -7,7 +7,7 @@
 // - `dev`(control): 통제면(isControlPlane — .github/·.claude/·CLAUDE(.local).md·AGENTS(.override).md·.mcp.json·.gitattributes)을 건드렸을 때만 필요하다.
 //   세션이 기본 브랜치(dev)의 설정·규칙으로 일하고, dev 의 게이트가 다음 PR 을 판정하기 때문이다.
 //   그 밖의 위험 경로는 dev 에서는 시험 서버에만 닿으므로 출시 PR 에서 본다.
-// - 그 밖(risky): 위험 경로를 건드렸을 때만. 브랜치 규칙이 없어 머지를 막지는 않는다.
+// - 그 밖(risky): 위험 경로 목록만 고른다(확인 명령용). 브랜치 규칙이 없고, 게이트도 판정하지 않는다.
 //
 // 승인을 받고 통과를 알리는 일은 human-gate-app.mjs 가 한다(#203).
 import { execFileSync } from "node:child_process";
