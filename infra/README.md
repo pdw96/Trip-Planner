@@ -406,25 +406,38 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 설계 `docs/superpowers/specs/2026-12-23-external-call-limit-design.md`. 앱은 카카오·네이버·Google 을 부르기 전에 Vercel 방화벽에 회원별 횟수를 묻는다. 규칙은 Terraform 에 없고 아래 화면에만 있다.
 
-**규칙 만들기 (Vercel, 한 번).** 프로젝트 → 왼쪽 **Firewall** → 오른쪽 위 **Configure** → **+ New Rule**. 두 번 한다:
+**규칙 만들기 (Vercel, 2026-12-23 에 만듦. 지워졌을 때만 다시).** 프로젝트 → 왼쪽 **Firewall** → 오른쪽 위 **⋯** → **Configure** → **Add New...** → **Rule**(맨 위 문장 칸과 **Generate Rule** 은 쓰지 않는다). 두 번 한다:
 
 | 칸 | 규칙 1 | 규칙 2 |
 |---|---|---|
 | 이름 | `external-search` | `external-route` |
-| If | `@vercel/firewall`, Rate limit ID `external-search` | `@vercel/firewall`, Rate limit ID `external-route` |
+| If | `@vercel/firewall`, 오른쪽 칸(with rate limit ID)에 `external-search` | `@vercel/firewall`, 오른쪽 칸에 `external-route` |
 | Then | Rate Limit (Fixed Window) | Rate Limit (Fixed Window) |
 | Time Window | 10분(600초) | 10분(600초) |
 | Request Limit | 120 | 60 |
 | 세는 기준(key) | 기본값(IP) 그대로 — 앱이 회원별 값으로 바꿔 센다 | 같음 |
 | 넘었을 때 | 기본값 Too Many Requests (429) 그대로 | 같음 |
 
-**Save Rule** → **Review Changes** → **Publish**. 처음에는 요금 안내(Rate Limiting Pricing)가 뜬다: 서울은 허용된 요청 100만 건당 $0.65. 넘었을 때를 **Deny** 나 **Challenge** 로 바꾸면 앱이 막지 않고 통과시키며 오류 알림을 울린다.
+**Save Rule** → **Review Changes** → **Publish**. 처음에는 요금 안내(Rate Limiting Pricing)가 뜬다: 서울은 허용된 요청 100만 건당 $0.65. 넘었을 때를 **Deny**(403)로 바꾸면 앱이 막지 않고 통과시키며 오류 알림을 울린다(429 만 막는다).
 
 - **상한 바꾸기·풀기**: 같은 규칙의 Request Limit 을 고치고 Publish. 배포가 필요 없다. 규칙을 지우거나 ID 를 바꾸지 않는다(통과는 되지만 오류 알림이 계속 울린다).
 - **로그**: `[limit] <ID> 상한을 넘어 막음`(경고), `확인 실패, 통과 TimeoutError`(경고, 1초 안에 답이 없음), `확인 실패, 통과 not-found`(오류, 규칙 없음)·`blocked`·그 밖(오류).
+- **제대로 세는지 보기**: 장소를 한 번 검색 → Vercel **Logs** 에서 `kakao-places` 줄 → **Compute** 탭 → External APIs 의 `…/rate-limit-api/external-search` 가 204(통과) 또는 429(막음)면 정상(2026-12-23 프로덕션 204, 32ms). 처음 한 번이 느린 것은 DB 인증·연결이다(같은 화면의 `oidc.vercel.com`~`sqladmin.googleapis.com`).
 - 시험 서버도 같은 규칙을 쓴다. Vercel 로그인 보호 뒤에 있어, 시험하는 사람의 Vercel 로그인 쿠키로 묻는다. 그 쿠키 없이 들어온 요청은 세지 못하고 통과하며 `확인 실패, 통과 HTTP 302` 가 남는다.
 
-**Google 하루 상한 (Google Cloud 콘솔, 지도 프로젝트).** Google 비용을 확실히 막는 것은 하루 할당량뿐이다(예산 알림은 막지 않는다). [지도 할당량 화면](https://console.cloud.google.com/project/_/google/maps-apis/quotas)에서 API 를 고르고 **per day** 줄의 값을 낮춘다. 대상은 Places API (New)·Routes API·Geocoding API. 먼저 지도 플랫폼의 Metrics 화면에서 최근 30일의 하루 최고 사용량을 본다. 상한에 닿으면 그 API 는 태평양 시간 자정까지 실패한다. 2027-01-02 까지는 하루 3,000 아래로 낮추지 않는다(부산 여행).
+**Google 하루 상한 (Google Cloud 콘솔, 지도 프로젝트. DB 프로젝트가 아니다).** Google 비용을 확실히 막는 것은 하루 할당량뿐이다(예산 알림은 막지 않는다). 2026-12-23 운영자가 네 줄을 낮췄다:
+
+| API | 줄 이름 | 기본값 | 지금 |
+|---|---|---|---|
+| Places API (New) | `GetPlaceRequest per day` | 125,000 | 3,000 |
+| Places API (New) | `AutocompletePlacesRequest per day` | 175,000 | 3,000 |
+| Routes API | `Directions - ComputeRoutes per request quota per day` | 무제한 | 3,000 |
+| Geocoding API | `v4 GeocodeLocation requests per day` | 무제한 | 3,000 |
+
+- **바꾸기**: [할당량 화면](https://console.cloud.google.com/project/_/google/maps-apis/quotas)에서 API 를 고르고 필터에 `per day` → 줄의 체크박스 → **수정** → 새 값 → **요청 제출**. **할당량 조정자**는 켜지 않는다(사용량에 따라 상한을 저절로 올린다).
+- 상한에 닿으면 그 API 만 태평양 시간 자정(한국 오후 4~5시)까지 실패한다. 사용량은 [Metrics 화면](https://console.cloud.google.com/project/_/google/maps-apis/metrics)에서 본다. 바꿀 때 본 합계(최근 30일 기준): Geocoding 7,148, Places 3,587, Routes 1,314.
+- 지역 표·경계 표 스크립트(`scripts/region-table/`·`scripts/region-geo/`)를 다시 돌릴 때는 Geocoding 을 한꺼번에 많이 불러 걸릴 수 있다. 그날만 올리고 되돌린다.
+- 2027-01-02 까지는 3,000 아래로 낮추지 않는다(부산 여행).
 
 ## 시험 서버·GitHub 흐름 (#292)
 
