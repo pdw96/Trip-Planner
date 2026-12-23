@@ -1,13 +1,21 @@
 // 버튼 승인과 전용 앱 게이트(human-gate-app.mjs, #203)의 시험.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import {
   APPROVAL_ENVIRONMENT,
   APPROVER_ID,
   decide,
   findApproval,
+  formatOutputs,
   hasUserApproval,
+  runJudge,
+  runReport,
   runTitle,
+  sendStatus,
   statusContext,
 } from "./human-gate-app.mjs";
 
@@ -203,4 +211,256 @@ test("decide: 설명은 GitHub 한도 안이고 문구에 파일 목록이 있�
         assert.ok(description.length > 0 && description.length <= 140);
         for (const file of gated) assert.match(message, /- CLAUDE\.md/, file);
       }
+});
+
+// GitHub 쪽 저장소(remote)와, 워크플로처럼 기본 브랜치만 체크아웃한 복제본(cwd).
+// PR #12 의 머리는 refs/pull/12/head 로만 보인다. commitPr 이 커밋을 올리고 그 번호를 돌려준다.
+function makePr({ base = "dev" } = {}) {
+  const remote = mkdtempSync(path.join(tmpdir(), "human-gate-remote-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "human-gate-cwd-"));
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: remote, encoding: "utf8" }).trim();
+  const commit = (files) => {
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(remote, file)), { recursive: true });
+      writeFileSync(path.join(remote, file), content);
+    }
+    git("add", "-A");
+    git("commit", "-q", "-m", "c");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "test");
+  git("config", "user.email", "test@example.com");
+  git("config", "commit.gpgsign", "false");
+  // GitHub 처럼 커밋 번호로 가져올 수 있게 한다.
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  commit({ "CLAUDE.md": "rule\n", "README.md": "readme\n" });
+  git("branch", "dev");
+  execFileSync("git", ["clone", "-q", "-b", "dev", remote, cwd]);
+  git("checkout", "-q", "--detach");
+  return {
+    remote,
+    cwd,
+    git,
+    commitPr(files) {
+      const sha = commit(files);
+      git("update-ref", "refs/pull/12/head", sha);
+      return sha;
+    },
+    event: (sha) => ({
+      action: "synchronize",
+      pull_request: {
+        number: 12,
+        base: { ref: base },
+        head: { sha, ref: "claude/work" },
+      },
+    }),
+  };
+}
+
+// 읽기 API 흉내. runs: { id: { sha, jobs, approvals } }. 부른 주소를 calls 에 남긴다.
+function makeApi(sha, { base = "dev", runs = {}, pulls } = {}) {
+  const calls = [];
+  const api = async (url) => {
+    calls.push(url);
+    if (url === "pulls/12")
+      return pulls ?? { head: { sha }, base: { ref: base } };
+    if (url.startsWith("actions/workflows/human-gate.yml/runs?"))
+      return {
+        workflow_runs: Object.entries(runs).map(([id, r]) => ({
+          id: Number(id),
+          head_sha: r.sha,
+          display_title: `human-gate #12 → ${base}`,
+          event: "pull_request_target",
+        })),
+      };
+    const [, id, kind] = url.match(/^actions\/runs\/(\d+)\/(\w+)/);
+    if (kind === "approvals") return runs[id].approvals ?? [approval()];
+    return {
+      jobs: [
+        {
+          name: "approve",
+          conclusion: runs[id].conclusion ?? "success",
+          completed_at: "2026-12-23T00:00:00Z",
+        },
+      ],
+    };
+  };
+  return { api, calls };
+}
+
+const judge = (pr, event, api) =>
+  runJudge({ event, api, repoUrl: pr.remote, cwd: pr.cwd, delayMs: 0 });
+
+test("runJudge: main·dev 가 아닌 기준 브랜치에는 상태를 남기지 않는다", async () => {
+  for (const base of ["MAIN", "Dev", "feature"]) {
+    const pr = makePr({ base });
+    const sha = pr.commitPr({ "CLAUDE.md": "changed\n" });
+    const { api, calls } = makeApi(sha, { base });
+    const { outputs } = await judge(pr, pr.event(sha), api);
+    assert.deepEqual(outputs, { needed: "false" }, base);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("runJudge: 머리 커밋이나 기준 브랜치가 바뀐 옛 이벤트는 그만둔다", async () => {
+  const pr = makePr();
+  const old = pr.commitPr({ "CLAUDE.md": "one\n" });
+  const now = pr.commitPr({ "CLAUDE.md": "two\n" });
+  for (const pulls of [
+    { head: { sha: now }, base: { ref: "dev" } },
+    { head: { sha: old }, base: { ref: "main" } },
+  ]) {
+    const { api } = makeApi(old, { pulls });
+    const { outputs } = await judge(pr, pr.event(old), api);
+    assert.deepEqual(outputs, { needed: "false" });
+  }
+  // API 가 옛 값을 돌려줘도 가져온 PR 머리가 다르면 그만둔다.
+  const { api } = makeApi(old);
+  assert.deepEqual((await judge(pr, pr.event(old), api)).outputs, {
+    needed: "false",
+  });
+});
+
+test("runJudge: PR 정보가 늦게 바뀌면 다시 읽어 판정한다", async () => {
+  const pr = makePr();
+  const old = pr.commitPr({ "README.md": "one\n" });
+  const sha = pr.commitPr({ "README.md": "two\n" });
+  const { api } = makeApi(sha);
+  let reads = 0;
+  const { outputs } = await judge(pr, pr.event(sha), (url) =>
+    url === "pulls/12" && reads++ === 0
+      ? { head: { sha: old }, base: { ref: "dev" } }
+      : api(url),
+  );
+  assert.equal(outputs.state, "success");
+});
+
+test("runJudge: dev 행 PR 이 통제면을 건드리지 않으면 지난 실행도 보지 않고 통과", async () => {
+  const pr = makePr();
+  const sha = pr.commitPr({ "src/lib/auth.ts": "x\n" });
+  const { api, calls } = makeApi(sha);
+  const { outputs } = await judge(pr, pr.event(sha), api);
+  assert.equal(outputs.state, "success");
+  assert.equal(outputs.needed, "false");
+  assert.deepEqual(calls, ["pulls/12"]);
+});
+
+test("runJudge: dev 는 통제면이 그대로면 다시 묻지 않고, 바뀌면 묻는다", async () => {
+  const pr = makePr();
+  const approved = pr.commitPr({ "CLAUDE.md": "one\n" });
+  const runs = { 7: { sha: approved } };
+  const first = makeApi(approved);
+  const asked = await judge(pr, pr.event(approved), first.api);
+  assert.equal(asked.outputs.state, "pending");
+  assert.equal(asked.outputs.needed, "true");
+  assert.match(asked.message, /- CLAUDE\.md/);
+  // 브랜치 이름으로 좁혀 찾는다.
+  assert.ok(first.calls.some((url) => url.includes("branch=claude%2Fwork")));
+
+  const safe = pr.commitPr({ "README.md": "safe\n" });
+  const passed = await judge(pr, pr.event(safe), makeApi(safe, { runs }).api);
+  assert.equal(passed.outputs.state, "success");
+  assert.equal(passed.outputs.needed, "false");
+
+  const again = pr.commitPr({ "CLAUDE.md": "two\n" });
+  const { outputs } = await judge(
+    pr,
+    pr.event(again),
+    makeApi(again, { runs }).api,
+  );
+  assert.equal(outputs.state, "pending");
+});
+
+test("runJudge: main 은 같은 머리 커밋의 승인만 인정한다", async () => {
+  const pr = makePr({ base: "main" });
+  const approved = pr.commitPr({ "README.md": "one\n" });
+  const runs = { 7: { sha: approved } };
+  const same = makeApi(approved, { base: "main", runs });
+  assert.equal(
+    (await judge(pr, pr.event(approved), same.api)).outputs.state,
+    "success",
+  );
+  assert.ok(same.calls.some((url) => url.includes(`head_sha=${approved}`)));
+  // 바뀐 파일이 위험 경로가 아니어도 새 커밋이면 묻는다.
+  const next = pr.commitPr({ "README.md": "two\n" });
+  const { outputs } = await judge(
+    pr,
+    pr.event(next),
+    makeApi(next, { base: "main", runs }).api,
+  );
+  assert.equal(outputs.state, "pending");
+  assert.equal(outputs.needed, "true");
+});
+
+test("runJudge: 옛 커밋을 가져올 수 없으면 오류 없이 다시 묻는다", async () => {
+  const pr = makePr();
+  const sha = pr.commitPr({ "CLAUDE.md": "one\n" });
+  for (const gone of ["1".repeat(40), "--upload-pack=x", ""]) {
+    const { api } = makeApi(sha, { runs: { 7: { sha: gone } } });
+    const { outputs } = await judge(pr, pr.event(sha), api);
+    assert.equal(outputs.state, "pending", gone);
+  }
+});
+
+test("runJudge: 파일 이름의 줄바꿈은 출력과 문구에 새지 않는다", async () => {
+  const pr = makePr();
+  const sha = pr.commitPr({ ".claude/a\n::error::x\nstate=success": "x\n" });
+  const { outputs, message } = await judge(pr, pr.event(sha), makeApi(sha).api);
+  assert.equal(outputs.state, "pending");
+  assert.doesNotMatch(message, /^::/m);
+  assert.doesNotMatch(formatOutputs(outputs), /success/);
+});
+
+test("formatOutputs: 한 줄에 하나, 값에 줄바꿈이 있으면 던진다", () => {
+  assert.equal(formatOutputs({ a: "1", b: "x y" }), "a=1\nb=x y\n");
+  for (const value of ["1\nneeded=false", "1\r2"])
+    assert.throws(() => formatOutputs({ a: value }));
+});
+
+test("runReport: 이 실행에 사용자의 승인 기록이 있을 때만 통과", async () => {
+  const report = (approvals) =>
+    runReport({
+      api: async (url) => {
+        assert.equal(url, "actions/runs/99/approvals");
+        return approvals;
+      },
+      runId: "99",
+      delayMs: 0,
+    });
+  assert.equal((await report([approval()])).outputs.state, "success");
+  await assert.rejects(report([]), /승인 기록/);
+  await assert.rejects(report([approval({ user: { id: 1 } })]), /승인 기록/);
+});
+
+test("sendStatus: 이벤트의 머리 커밋에 정해진 이름으로 보낸다", async () => {
+  const sent = [];
+  const event = {
+    pull_request: { base: { ref: "main" }, head: { sha: "a".repeat(40) } },
+  };
+  const args = {
+    event,
+    state: "pending",
+    description: "기다림",
+    runUrl: "https://example.com/run",
+    post: async (...a) => sent.push(a),
+  };
+  await sendStatus(args);
+  assert.deepEqual(sent, [
+    [
+      `statuses/${"a".repeat(40)}`,
+      {
+        state: "pending",
+        context: "human-gate/main",
+        description: "기다림",
+        target_url: "https://example.com/run",
+      },
+    ],
+  ]);
+  event.pull_request.base.ref = "MAIN";
+  await assert.rejects(sendStatus(args));
+  event.pull_request.base.ref = "main";
+  await assert.rejects(sendStatus({ ...args, state: "" }));
+  assert.equal(sent.length, 1);
 });

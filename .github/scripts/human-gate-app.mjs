@@ -8,6 +8,20 @@
 // 승인 기록은 GitHub 이 실행마다 남기는 것(actions/runs/{id}/approvals)을 읽는다. 세션·워크플로가 써 넣을 수 없다.
 // 승인받은 내용(`main` 은 머리 커밋, `dev` 는 통제면의 변경 내용)이 그대로면 다시 묻지 않는다.
 // 모르거나 실패하면 신호를 보내지 않거나 다시 묻는다(막는 쪽으로 틀린다).
+//
+// 워크플로(.github/workflows/human-gate.yml)가 부른다:
+//   judge   판정하고 작업 출력(needed·state·description)을 남긴다
+//   report  이 실행에 사용자의 승인 기록이 있는지 확인하고 출력을 남긴다
+//   status  STATE·DESCRIPTION 을 PR 머리 커밋의 상태로 보낸다(APP_TOKEN = 앱 토큰)
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import {
+  changedFiles,
+  gatedFiles,
+  gatePolicy,
+  patchHash,
+} from "./human-gate.mjs";
 
 // 승인할 수 있는 사람(저장소 소유자)의 GitHub 번호. infra/github/environments.tf 의 승인자와 같다.
 export const APPROVER_ID = 222007398;
@@ -66,11 +80,8 @@ export async function findApproval({
         last = { at: job.completed_at, approved, runId: run.id };
     }
   }
-  return (
-    last !== null &&
-    last.approved &&
-    hasUserApproval(await approvalsOf(last.runId))
-  );
+  if (!last?.approved) return false;
+  return hasUserApproval(await approvalsOf(last.runId));
 }
 
 // 파일 이름의 제어 문자를 지운다. 이름에 줄바꿈이 있으면 로그에 워크플로 명령(`::…`)을 끼워 넣을 수 있다.
@@ -108,3 +119,192 @@ export function decide({ policy, gated, approved }) {
     message: `${what}\n\n확인한 뒤 이 화면 위쪽의 **Review deployments** → \`${APPROVAL_ENVIRONMENT}\` → **Approve and deploy** 를 누르세요.\n\n${list}`,
   };
 }
+
+const git = (args, cwd) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+
+// 객체만 가져온다. 작업 폴더의 파일은 바뀌지 않는다(PR 의 코드를 실행하지 않는다).
+const fetchObjects = (repoUrl, ref, cwd) =>
+  git(["fetch", "--no-tags", "--no-write-fetch-head", repoUrl, ref], cwd);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TRIES = 3;
+
+// 이 이벤트가 지금도 PR 의 머리 커밋·기준 브랜치인가. 방금 올린 커밋이 API 에 늦게 보일 수 있어 잠시 다시 읽는다.
+async function isCurrent({ pr, api, delayMs }) {
+  for (let i = 0; i < TRIES; i++) {
+    if (i > 0) await sleep(delayMs);
+    const now = await api(`pulls/${pr.number}`);
+    if (now.head.sha === pr.head.sha && now.base.ref === pr.base.ref)
+      return true;
+  }
+  return false;
+}
+
+// 이 PR 일 수 있는 지난 실행. 좁혀서 5쪽(500개)까지만 본다. 못 찾으면 다시 묻는다.
+async function pastRuns({ pr, policy, api }) {
+  const query = new URLSearchParams({
+    event: "pull_request_target",
+    per_page: "100",
+    ...(policy === "release"
+      ? { head_sha: pr.head.sha }
+      : { branch: pr.head.ref }),
+  });
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const { workflow_runs: runs } = await api(
+      `actions/workflows/human-gate.yml/runs?${query}&page=${page}`,
+    );
+    all.push(...runs);
+    if (runs.length < 100) break;
+  }
+  return all;
+}
+
+const NO_STATUS = { needed: "false" };
+
+// PR 을 판정한다. outputs 에 state 가 없으면 상태를 남기지 않는다.
+export async function runJudge({ event, api, repoUrl, cwd, delayMs = 5_000 }) {
+  const pr = event.pull_request;
+  const base = pr.base.ref;
+  const sha = pr.head.sha;
+  if (statusContext(base) === null)
+    return {
+      outputs: NO_STATUS,
+      message: "기준 브랜치가 `main`·`dev` 가 아니라 판정하지 않습니다.",
+    };
+  const stale = {
+    outputs: NO_STATUS,
+    message:
+      "PR 에 더 새 커밋이 있거나 기준 브랜치가 바뀌었습니다. 이 실행은 그만두고 새 실행이 판정합니다.",
+  };
+  if (!(await isCurrent({ pr, api, delayMs }))) return stale;
+  const headRef = "refs/remotes/pr/head";
+  fetchObjects(repoUrl, `+refs/pull/${pr.number}/head:${headRef}`, cwd);
+  if (git(["rev-parse", headRef], cwd) !== sha) return stale;
+
+  const policy = gatePolicy(base);
+  const baseRef = `origin/${base}`;
+  const gated = gatedFiles(policy, changedFiles(baseRef, sha, cwd));
+  let approved = false;
+  if (policy === "release" || gated.length > 0) {
+    // 승인이 묶이는 내용. main 은 머리 커밋, dev 는 통제면의 변경 내용.
+    const contentOf = (commit, files) =>
+      policy === "release" ? commit : patchHash(baseRef, commit, files, cwd);
+    const current = contentOf(sha, gated);
+    const sameContent = (old) => {
+      if (old === sha) return true;
+      if (policy === "release" || !/^[0-9a-f]{40}$/.test(old)) return false;
+      try {
+        fetchObjects(repoUrl, old, cwd);
+        const files = gatedFiles(policy, changedFiles(baseRef, old, cwd));
+        return contentOf(old, files) === current;
+      } catch {
+        // 강제 push 로 사라진 커밋 등. 비교할 수 없으면 다시 묻는다.
+        return false;
+      }
+    };
+    approved = await findApproval({
+      runs: await pastRuns({ pr, policy, api }),
+      title: runTitle(pr.number, base),
+      sameContent,
+      // filter=all: 다시 돌린 실행의 앞 시도까지.
+      jobsOf: async (id) =>
+        (await api(`actions/runs/${id}/jobs?filter=all&per_page=100`)).jobs,
+      approvalsOf: (id) => api(`actions/runs/${id}/approvals`),
+    });
+  }
+  const { needed, state, description, message } = decide({
+    policy,
+    gated,
+    approved,
+  });
+  return { outputs: { needed: String(needed), state, description }, message };
+}
+
+// approve 작업이 끝난 뒤. 작업이 성공했다는 것만 믿지 않는다: Environment 가 승인자 없이 만들어지면 저절로 성공한다.
+export async function runReport({ api, runId, delayMs = 5_000 }) {
+  for (let i = 0; i < TRIES; i++) {
+    if (i > 0) await sleep(delayMs);
+    if (hasUserApproval(await api(`actions/runs/${runId}/approvals`)))
+      return {
+        outputs: { state: "success", description: "사람이 승인했습니다" },
+        message: "사람의 승인을 확인했습니다.",
+      };
+  }
+  throw new Error(
+    `이 실행에 사용자의 ${APPROVAL_ENVIRONMENT} 승인 기록이 없습니다. Environment 의 승인자를 확인하세요.`,
+  );
+}
+
+export async function sendStatus({ event, state, description, runUrl, post }) {
+  const { base, head } = event.pull_request;
+  const context = statusContext(base.ref);
+  if (context === null) throw new Error("main·dev 행 PR 이 아닙니다.");
+  if (!["success", "pending"].includes(state))
+    throw new Error("보낼 수 없는 상태입니다.");
+  await post(`statuses/${head.sha}`, {
+    state,
+    context,
+    description,
+    target_url: runUrl,
+  });
+}
+
+// GITHUB_OUTPUT 의 `이름=값` 줄. 값에 줄바꿈이 있으면 다른 출력을 끼워 넣을 수 있어 던진다.
+export function formatOutputs(outputs) {
+  return Object.entries(outputs)
+    .map(([name, value]) => {
+      if (/[\r\n]/.test(value)) throw new Error(`${name}: 줄바꿈이 있습니다.`);
+      return `${name}=${value}\n`;
+    })
+    .join("");
+}
+
+async function github(token, method, url, body) {
+  const { GITHUB_API_URL, GITHUB_REPOSITORY } = process.env;
+  const res = await fetch(
+    `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${url}`,
+    {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    },
+  );
+  if (!res.ok) throw new Error(`${method} ${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function main(command) {
+  const { env } = process;
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+  const repoUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}`;
+  if (command === "status")
+    return sendStatus({
+      event,
+      state: env.STATE,
+      description: env.DESCRIPTION,
+      runUrl: `${repoUrl}/actions/runs/${env.GITHUB_RUN_ID}`,
+      post: (url, body) => github(env.APP_TOKEN, "POST", url, body),
+    });
+  const api = (url) => github(env.GITHUB_TOKEN, "GET", url);
+  let result;
+  if (command === "judge")
+    result = await runJudge({ event, api, repoUrl, cwd: process.cwd() });
+  else if (command === "report")
+    result = await runReport({ api, runId: env.GITHUB_RUN_ID });
+  else throw new Error("쓰는 법: human-gate-app.mjs judge|report|status");
+  console.log(result.message);
+  appendFileSync(
+    env.GITHUB_STEP_SUMMARY,
+    `## human-gate\n\n${result.message}\n`,
+  );
+  appendFileSync(env.GITHUB_OUTPUT, formatOutputs(result.outputs));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  await main(process.argv[2]);
