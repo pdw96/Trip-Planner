@@ -52,12 +52,12 @@ resource "github_repository" "this" {
   }
 }
 
-# 사람 확인 라벨. 붙이는 것은 사람만 한다(CLAUDE.md). 값은 지금 그대로.
+# 옛 사람 확인 라벨(#203 전). 지금은 승인 버튼이 대신한다(environments.tf). 지난 PR 의 승인 흔적이 남도록 지우지 않는다.
 resource "github_issue_label" "human_approved" {
   repository  = github_repository.this.name
   name        = "human-approved"
   color       = "adc5d2"
-  description = "위험 경로 변경을 사람이 확인함"
+  description = "옛 승인 방식(#203 전). 쓰지 않음"
 }
 
 # 기본 브랜치이자 시험 서버가 따라가는 브랜치. 기능 PR·Dependabot 이 여기로 간다.

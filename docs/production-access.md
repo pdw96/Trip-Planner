@@ -17,7 +17,7 @@
 | 통계 주소 | 집계만 돌려주는 코드(위험 경로) |
 | GCP 커넥터(`GCP SQL`·`GCP Logging`, 읽기 전용 계정, #146) | 그 계정의 IAM: 보기 역할 + 읽기 도구 이름 허용 목록(`infra/iam.tf`), DB 사용자 아님, 인스턴스 ExecuteSql API 꺼짐. 이 저장소 `.claude/settings.json` 의 `GCP SQL` 쓰기·SQL 실행 도구 deny(세션 안 장치). Data Access(pgAudit)·접속기록 버킷·`default-seoul`(#197)·`_Default` 로그와 회원 접속기록 버킷(Cloud Storage, #164)은 읽지 못함 |
 | 회원 접속기록 버킷(Cloud Storage, #164) | 세션 읽기 전용 계정에 이 버킷 권한이 없다(Storage 역할 없음). 앱 서비스 계정은 이 버킷에 파일을 만들기만 한다(`roles/storage.objectCreator`, 보기·지우기 없음). 읽기는 운영자(프로젝트 소유자)만 하고, 그 읽기는 접속기록 버킷에 남는다. 버킷 IAM 정책을 Terraform 이 통째로 정해(authoritative) Google 이 새 버킷에 붙이는 프로젝트 뷰어·편집자 읽기를 지운다 — 프로젝트 Viewer·Editor 역할로는 못 읽는다 |
-| GitHub(코드) | `main`·`dev` ruleset(`infra/github/`, #292). `main` 으로 가는 PR(출시·급한 수정)은 늘 사람 승인(`human-approved`, PR 머리 커밋에 묶임), `dev` 로 가는 PR 은 통제면(세션 설정·규칙·게이트)만 사람 승인 — 그 밖의 위험 경로는 출시 PR 에서 본다. 봇이 붙인 라벨은 승인이 아니다. 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
+| GitHub(코드) | `main`·`dev` ruleset(`infra/github/`, #292). `main` 으로 가는 PR(출시·급한 수정)은 늘 사람 승인(PR 머리 커밋에 묶임), `dev` 로 가는 PR 은 통제면(세션 설정·규칙·게이트)만 사람 승인 — 그 밖의 위험 경로는 출시 PR 에서 본다. 승인은 GitHub Environment `human-approval` 의 버튼이고 승인자는 운영자 한 사람이다. 통과 신호는 전용 GitHub 앱이 보낸 것만 규칙이 인정하고, 앱 열쇠는 `dev` 의 워크플로만 읽는다. 세션의 GitHub 앱에는 승인(Deployments 쓰기)·규칙 변경(Administration 쓰기) 권한이 없고, Actions 로 같은 이름의 신호를 보내도 머지가 막히는 것을 2026-12-23 확인했다(#203). 앱 코드는 AI 리뷰(`/code-review`·Codex). 사람의 코드 리뷰는 없다 |
 | 시험 서버(Vercel 사용자 지정 환경 `staging`, #292) | 프로덕션과 같은 Cloud SQL 인스턴스지만 시험 서비스 계정은 `trip_planner_staging` 만 쓰고 `trip_planner` 에는 CONNECT 가 없다(PUBLIC 에서 거둠). 연결 5개·`statement_timeout` 15초. 시험 계정 로그인은 시험 서버이고 비밀번호가 32자 이상이고 DB 가 `_staging` 일 때만 등록된다(프로덕션에서는 404). Google 로그인 키를 주지 않아 진짜 사람 계정이 생기지 않는다. 세션은 사용자가 허용 호스트·네트워크 시크릿을 넣은 시험 주소만 열고, 회원 데이터가 없다 |
 
 ## 남는 것
