@@ -494,6 +494,16 @@ test("runJudge: dev 의 다른 통제면 변경을 합쳐도 다시 묻지 않�
   assert.equal(outputs.state, "success");
 });
 
+test("runJudge: 기준 브랜치와 같은 이름의 태그가 변경을 숨기지 못한다", async () => {
+  const pr = makePr();
+  const sha = pr.commitPr({ "CLAUDE.md": "evil\n" });
+  // checkout 은 fetch-depth: 0 이면 태그도 모두 받는다.
+  pr.git("tag", "origin/dev", sha);
+  execFileSync("git", ["fetch", "-q", "--tags", "origin"], { cwd: pr.cwd });
+  const { outputs } = await judge(pr, pr.event(sha), makeApi(sha).api);
+  assert.equal(outputs.state, "pending");
+});
+
 test("runJudge: 이미 받은 커밋은 다시 가져오지 않는다", async () => {
   const pr = makePr();
   const approved = pr.commitPr({ "CLAUDE.md": "one\n" });
@@ -536,11 +546,14 @@ test("findApproval: 같은 커밋의 내용은 한 번만 비교한다", async (
 test("decide: 파일 이름은 코드로 보이고 마크다운으로 읽히지 않는다", () => {
   const { message } = decide({
     policy: "control",
-    gated: [".github/`**확인 끝** [승인](x)`\u202e\u200b"],
+    gated: [".github/`**확인 끝** [승인](x)`\u202e\u200b", ".github/##[x]"],
     approved: false,
   });
+  // `##[…]` 는 줄 가운데에 있어도 러너가 명령으로 읽는다.
   assert.ok(
-    message.endsWith("\n- `.github/?**확인 끝** [승인](x)???`"),
+    message.endsWith(
+      "\n- `.github/?**확인 끝** [승인](x)???`\n- `.github/#?[x]`",
+    ),
     message,
   );
 });

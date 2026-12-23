@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
+  baseRefOf,
   changedFiles,
   gatedFiles,
   gatePolicy,
@@ -89,9 +90,9 @@ export async function findApproval({
 }
 
 // 요약에 보일 파일 이름. PR 이 정하는 글자라 코드로 감싸, 승인 화면에 링크나 굵은 글씨를 꾸며 넣지 못하게 한다.
-// 줄바꿈 등 제어 문자(로그에 워크플로 명령 `::…` 을 끼워 넣을 수 있다)와 보이지 않는 글자, 백틱은 바꾼다.
+// 줄바꿈 등 제어 문자와 `##[`(로그에 워크플로 명령을 끼워 넣을 수 있다), 보이지 않는 글자, 백틱은 바꾼다.
 const printable = (file) =>
-  `\`${file.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, "?")}\``;
+  `\`${file.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, "?").replaceAll("##[", "#?[")}\``;
 
 // policy: human-gate.mjs 의 gatePolicy(여기서는 release·control 만). gated: 사람이 볼 파일.
 export function decide({ policy, gated, approved }) {
@@ -215,7 +216,7 @@ export async function runJudge({ event, api, repoUrl, cwd, delayMs = 5_000 }) {
   if (git(["rev-parse", headRef], cwd) !== sha) return stale;
 
   const policy = gatePolicy(base);
-  const baseRef = `origin/${base}`;
+  const baseRef = baseRefOf(base);
   const gated = gatedFiles(policy, changedFiles(baseRef, sha, cwd));
   let approved = false;
   if (policy === "release" || gated.length > 0) {

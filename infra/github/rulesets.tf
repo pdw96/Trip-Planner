@@ -81,7 +81,9 @@ resource "github_repository_ruleset" "dev" {
     }
 
     required_status_checks {
-      strict_required_status_checks_policy = false
+      # PR 이 dev 의 최신을 담아야 머지된다(#203). 뒤처진 PR 은 머지 결과가 human-gate 가 판정한 변경과 다를 수 있다:
+      # 판정은 갈라진 지점부터의 변경을 보는데, 그 지점이 옛 커밋이면 이름 바꾸기나 엇갈린 병합으로 통제면 변경을 숨길 수 있다.
+      strict_required_status_checks_policy = true
       do_not_enforce_on_create             = false
 
       required_check {

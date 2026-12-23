@@ -623,11 +623,12 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
    - Installed GitHub Apps 와 Authorized GitHub Apps 에서 Claude 쪽 앱을 하나씩 연다. 권한에 **Deployments 쓰기도 Administration 쓰기도 없어야 한다.** 있으면 세션이 승인하거나 규칙을 바꿀 수 있다.
    - Authorized OAuth Apps 에 `repo` 범위를 가진 Claude 쪽 앱이 없어야 한다.
    - 뒤에 Claude 쪽 앱이 새 권한을 요청하거나 새로 연결할 때도 허락하기 전에 이 셋을 먼저 본다.
-2. **Environment 둘 만들기.** 위 '적용 순서' 4 의 명령을 그대로 한다. 토큰도 그것과 같고 권한에 **Actions 읽기**를 더한다(Environment 를 읽을 때 쓴다). plan 의 예상은 `create` 넷뿐이고 `update`·`delete` 는 없다:
+2. **Environment 둘 만들기.** 위 '적용 순서' 4 의 명령을 그대로 한다. 토큰도 그것과 같고 권한에 **Actions 읽기**를 더한다(Environment 를 읽을 때 쓴다). plan 의 예상은 `create` 넷과 `update` 하나이고 `delete` 는 없다:
    - `github_repository_environment.human_approval`·`.human_gate_app`
    - `github_repository_environment_deployment_policy.human_approval`·`.human_gate_app`
+   - `update github_repository_ruleset.dev rules` — `strict_required_status_checks_policy` 가 `false` → `true` 하나. `dev` 의 최신을 담은 PR 만 머지되게 한다.
 
-   적용 뒤 저장소 Settings → Environments 에서 본다. 둘 다 Allow administrators to bypass 가 **꺼짐**, 브랜치는 `dev` 하나. Required reviewers 는 `human-approval` 에만 있고 나 한 사람이다.
+   적용 뒤 저장소 Settings → Environments 에서 본다. 둘 다 Allow administrators to bypass 가 **꺼짐**, 브랜치는 `dev` 하나. Required reviewers 는 `human-approval` 에만 있고 나 한 사람이다. 세션은 `gh api repos/pdw96/Trip-Planner/rulesets/30108899 --jq '.rules[].parameters'` 로 `dev` 규칙의 다른 칸이 그대로인지 본다.
 3. **가짜 열쇠로 시험.** Settings → Environments → `human-gate-app` → Add environment secret: 이름 `HUMAN_GATE_APP_KEY`, 값 `fake`. 세션에 알리면 작업 브랜치의 워크플로가 이 값을 읽지 못하는지 시험한다. **세션이 거절을 확인하기 전에는 진짜 열쇠를 넣지 않는다.**
 4. **전용 앱 만들기.** 내 사진 → Settings → Developer settings → GitHub Apps → New GitHub App.
    - GitHub App name: `trip-planner-human-gate`(이미 쓰는 이름이면 뒤에 아무 글자나 붙인다). Homepage URL: 저장소 주소.

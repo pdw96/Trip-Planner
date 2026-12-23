@@ -70,7 +70,7 @@
 - `bug`: 바로 진행. 동작이나 화면을 바꾸는 결정이 필요하면 먼저 묻는다.
 - PR 전: `npm run lint`, `npm run typecheck`, UI 변경은 `run` 스킬과 Playwright·next-devtools MCP 로 브라우저 확인(리뷰 지적을 고친 커밋이 화면 동작을 바꾸면 다시 확인한다, #250), `/code-review`. 인증·소유권 코드를 건드렸으면 `/security-review` 도.
 - PR 본문에 `Closes #N`. 라벨이 필요하면(통제면) 맨 위에 "사람 확인 필요" 와 이유, 위험 경로를 건드렸으면 그 목록과 이유(출시 PR 본문에 옮긴다).
-- `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). 기능 PR 은 **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다(출시 PR 은 merge, 아래 '브랜치와 출시'). 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
+- `/code-review` 가 끝나면 draft 를 해제한다(Codex 리뷰가 자동으로 돈다). 기능 PR 은 **Codex 결과가 나온 뒤에** 자동 머지(squash)를 켠다(출시 PR 은 merge, 아래 '브랜치와 출시'). 자동 머지는 필수 검사만 기다려 Codex 가 끝나기 전에 머지될 수 있다(#57·#58). `dev` 로 가는 PR 은 `dev` 의 최신을 담아야 머지된다(#203, 뒤처지면 판정한 변경과 머지 결과가 다를 수 있다). 그사이 다른 PR 이 머지됐으면 `git merge origin/dev` 해서 다시 올린다. `subscribe_pr_activity` 로 PR 을 지켜보며 CI 실패와 코멘트를 처리한다.
 - 마이그레이션 PR 은 본문에 SQL 전문, 파괴적 여부, "옛 코드와 새 DB" 판정을 적고, `dev` 머지 뒤 시험 서버 빌드 로그의 `migrate:` 줄·READY 를 그 PR 댓글로, 출시 때 프로덕션 빌드 로그의 `migrate:` 줄·READY·런타임 오류(알림 기준, 위)를 출시 PR 댓글로 남긴다. 자세한 절차는 `.claude/rules/migrations.md`(마이그레이션·적용 도구 파일을 열면 불러와진다).
 - `docs/status.md` 의 "롤백 금지선" 보다 이전 배포로 되돌리지(Instant Rollback) 않는다. 옛 배포로 되돌리면 보안·데이터 손상이 생기는 마이그레이션을 출시하면 그 줄을 더한다(기준은 그 출시의 머지 커밋·배포). 마이그레이션 PR 과 그것을 담은 출시의 머지 커밋은 revert 하지 않는다(되돌릴 것은 새 마이그레이션으로).
 - Dependabot PR 은 `dependabot-pr` 스킬(`.claude/skills/dependabot-pr/SKILL.md`)을 따른다.
@@ -81,7 +81,7 @@
 - 출시 PR 본문: 담긴 것(PR 목록), 써 볼 것, 위험 경로, 마이그레이션(이름·파괴적 여부·옛 코드와 새 DB 판정), 시험 서버에 올라간 커밋과 그 뒤 바뀐 빌드 밖 파일 목록(문서·`.github`·`.claude`·`infra`·`*.test.mjs` 만 바뀐 머지는 시험 서버를 다시 빌드하지 않는다. 그 뒤 빌드에 들어가는 파일이 바뀌었으면 다시 배포될 때까지 확인을 기다리라고 적는다).
 - 출시 PR 은 사용자가 시험 서버를 써 본 뒤 `human-approved` 를 붙여야 통과하므로 세션이 자동 머지를 켜도 된다. 병합은 일반 merge(`gh pr merge --auto --merge`)다. 프로덕션 배포 확인 댓글은 출시 PR 에, 그때 열린 세션이(없으면 다음 세션이 시작할 때) 남긴다.
 - `infra/staging/`·`infra/vercel/` 의 설정을 고친 PR 은 본문에 plan 예상(자원 주소와 바뀌는 칸)을 적는다. 머지 뒤 Actions `terraform` 이 사용자 승인 두 번을 받아 적용한다(#300, 스위치가 켜진 뒤부터. `infra/README.md` 'Actions 로 적용하기'). 세션은 승인할 때와 볼 것을 알리고, 요약이 예상과 같은지 읽어 알려 준다.
-- 급한 수정: `dev` 에 확인 안 된 것이 쌓여 출시할 수 없을 때만 `main` 에서 가지를 내 `main` 으로 PR 을 연다(`human-approved` 필요). 머지 뒤 `main` 을 `dev` 로 되합치는 PR(일반 merge)을 연다.
+- 급한 수정: `dev` 에 확인 안 된 것이 쌓여 출시할 수 없을 때만 `main` 에서 가지를 내 `main` 으로 PR 을 연다(`human-approved` 필요). 머지 뒤 되합치는 PR(일반 merge)을 연다: `dev` 에서 낸 가지에 `main` 을 합쳐 `dev` 로(`main` 을 바로 `dev` 로 여는 PR 은 `dev` 의 최신을 담지 않아 머지되지 않는다).
 
 **리뷰 종료 기준.** 횟수가 아니라 결과로 멈춘다.
 - 막는 지적은 리뷰어의 등급표가 아니라 효과로 정한다. 그대로 머지하면 잘못된 머지·보안 우회·데이터 손상이 생기면 막는 지적이다. 막는 쪽으로 틀리는 것(불필요한 재승인 등)·불편·스타일은 막지 않는다. 판단 근거를 리뷰 스레드 답글에 적는다.

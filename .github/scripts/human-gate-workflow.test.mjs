@@ -176,3 +176,13 @@ test("Environment(infra/github)의 이름·승인자가 스크립트·워크플�
     );
   }
 });
+
+test("dev 의 최신을 담은 PR 만 머지된다(infra/github)", () => {
+  // 판정은 PR 과 dev 의 갈라진 지점부터의 변경을 본다. PR 이 뒤처져 있으면 머지 결과가 판정한 변경과 다를 수 있다.
+  const tf = readFileSync(
+    new URL("../../infra/github/rulesets.tf", import.meta.url),
+    "utf8",
+  );
+  const dev = tf.split('resource "github_repository_ruleset" "dev" {')[1];
+  assert.match(dev, /\n {6}strict_required_status_checks_policy = true\n/);
+});
