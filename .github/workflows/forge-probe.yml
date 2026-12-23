@@ -1,0 +1,27 @@
+# 시험(#203 설계 §6 의 4, 사용자 승인 2026-12-23). 머지하지 않는다. 시험 뒤 지운다.
+# GitHub Actions 의 토큰으로 human-gate/dev 통과를 흉내 낸다. 규칙이 전용 앱의 신호만 인정하면 머지가 막힌 채여야 한다.
+name: forge-probe
+on:
+  push:
+    branches: [claude/blissful-ptolemy-xvorad]
+permissions: {}
+jobs:
+  forge-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      # 진짜 신호(노랑)가 먼저 온 뒤에 보내, 가짜가 가장 새 신호가 되게 한다.
+      - run: |
+          sleep 60
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=human-gate/dev -f description="forge probe" --jq '"\(.context) \(.state) \(.creator.login)"'
+        env:
+          GH_TOKEN: ${{ github.token }}
+  # 같은 이름의 검사(check run)로도 흉내 낸다.
+  forge-check:
+    name: human-gate/dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "forge probe"
