@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { APPROVAL_ENVIRONMENT, runTitle } from "./human-gate-app.mjs";
+import {
+  APPROVAL_ENVIRONMENT,
+  APPROVER_ID,
+  runTitle,
+} from "./human-gate-app.mjs";
 
 const code = readFileSync(
   new URL("../workflows/human-gate.yml", import.meta.url),
@@ -139,4 +143,36 @@ test("외부 액션은 모두 커밋 SHA 로 고정한다", () => {
   assert.ok(uses.length >= 6);
   for (const line of uses)
     assert.match(line, /^uses: [\w-]+\/[\w-]+@[0-9a-f]{40} # v\d/);
+});
+
+test("Environment(infra/github)의 이름·승인자가 스크립트·워크플로와 같다", () => {
+  const tf = readFileSync(
+    new URL("../../infra/github/environments.tf", import.meta.url),
+    "utf8",
+  ).replace(/^\s*#.*$/gm, "");
+  const block = (kind, name) =>
+    tf.split(`resource "${kind}" "${name}" {\n`)[1].split("\n}\n")[0];
+  const approval = block("github_repository_environment", "human_approval");
+  const app = block("github_repository_environment", "human_gate_app");
+  assert.ok(
+    approval.includes(`environment         = "${APPROVAL_ENVIRONMENT}"`),
+  );
+  assert.ok(approval.includes(`users = [${APPROVER_ID}]`));
+  assert.match(app, /environment +=? *"human-gate-app"/);
+  // 승인자가 있으면 판정마다 승인을 기다리게 된다.
+  assert.doesNotMatch(app, /reviewers/);
+  for (const text of [approval, app]) {
+    assert.match(text, /can_admins_bypass +=? *false/);
+    assert.match(text, /custom_branch_policies += true/);
+  }
+  for (const name of ["human_approval", "human_gate_app"]) {
+    const policy = block(
+      "github_repository_environment_deployment_policy",
+      name,
+    );
+    assert.match(policy, /branch_pattern = "dev"/);
+    assert.ok(
+      policy.includes(`github_repository_environment.${name}.environment`),
+    );
+  }
 });
