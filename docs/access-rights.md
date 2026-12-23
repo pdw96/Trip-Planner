@@ -18,7 +18,7 @@
 | Claude 세션 | Vercel | 읽기 전용(배포·빌드 로그·런타임 로그·오류, 환경 변수 목록. Sensitive 값은 안 읽힘). 쓰기/삭제 도구 묶음 차단 | 배포 확인. 설계 §5.3 |
 | Claude 세션 | 통계 주소 | 통계만(클라우드 환경 네트워크 시크릿) | 앱 개선 |
 | 앱 서버(Vercel Production) | Cloud SQL | 앱 서비스 계정(IAM DB 사용자, DB·스키마 소유자), `DB_CONNECTION=cloudsql` | 앱 동작. Neon 통합 변수는 2026-12-04 연결 해제로 없어짐 |
-| Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 `human-approved` |
+| Vercel Production 빌드 | Cloud SQL | 같은 앱 서비스 계정으로 마이그레이션 적용 | 설계 §5.4. 머지 전 운영자 승인(`human-approval` 버튼, #203) |
 | Vercel Preview 빌드 | Cloud SQL | 없음(Workload Identity 는 Production 토큰만 받음) | 설계 §5.7 |
 | 운영자 | GCP 프로젝트 | 소유자(Owner). 앱 서비스 계정 토큰 발급(Token Creator)은 없음 — 거부 확인 | 자원 관리(Cloud Shell 에서 Terraform 적용) |
 | 운영자 | Cloud SQL `trip_planner`(2026-12-04 부터 회원 데이터) | IAM DB 사용자, 앱 역할 멤버(복원 때 `SET ROLE`), `pgaudit.log = all`(스스로 끌 수 없음 — 거부 확인). `cloudsqlsuperuser` 아님 | #146 전환(복원) |
@@ -103,3 +103,5 @@
 - 2026-12-22 · 저장소 변수 `TERRAFORM_ACTIONS` 를 켬. 프로덕션 쪽 첫 실행은 승인 ① 뒤 "바뀌는 것 없음", 시험 쪽은 시험 주소를 읽지 못해 멈춤(바뀐 것 없음) · #300 처음 설정 6·7 · 사용자, 세션이 실행 기록 확인
 - 2026-12-23 · 프로덕션 배포(`main` 출시)를 여는 사람 승인에 쓸 전용 GitHub 앱 `trip-planner-human-gate`(App ID 6358442, 이 저장소만, 커밋 상태 쓰기만)와 GitHub Environment `human-approval`(승인자 운영자 한 사람)·`human-gate-app`(앱 열쇠 보관)을 만들었다. 둘 다 `dev` 의 워크플로만 쓰고 관리자 우회는 껐다. 작업 브랜치와 `dev` 라는 이름의 태그에서는 열쇠를 읽지 못하는 것을 확인했다. 앱은 회원 데이터·코드·배포에 직접 닿지 않는다 · #203 처음 설정 · 사용자(Cloud Shell·GitHub 화면), 세션이 plan 과 실행 기록 확인
 - 2026-12-23 · (이 PR, 운영자 적용 전 — 적용한 날은 적용 뒤 새 줄로 채운다) `main`·`dev` 머지에 필요한 사람 승인을 `human-approved` 라벨에서 위 앱이 보낸 신호(`human-approval` 승인 버튼)로 바꾼다 · 세션이 승인 장치를 흉내 낼 수 없게(#203) · 사용자가 적용
+- 2026-12-23 · 위 바꾸기를 적용함: `main`·`dev` 규칙의 필수 검사가 전용 앱(6358442)이 보낸 `human-gate/main`·`human-gate/dev` 가 됐다. 두 규칙의 다른 칸은 그대로이고 우회할 수 있는 사람은 없다. Actions 로 같은 이름의 통과 신호를 보내도 머지가 막히는 것을 확인했다. 이때부터 `human-approved` 라벨은 승인이 아니다 · #203 처음 설정 7 · 사용자(Cloud Shell), 세션이 확인
+- 2026-12-23 · 위 적용들에 쓴 GitHub 토큰(이 저장소만, Administration·Contents·Issues 쓰기, 만료 1일)을 만들었다. 시험이 끝나 지우도록 안내했다 · `infra/github/` 적용 · 사용자, 세션 안내

@@ -3,7 +3,7 @@
 운영자 DB 접속기록(안전성 확보조치 기준 제8조)과 DB 서울 이전을 위한 GCP 자원. 설계 `docs/superpowers/specs/2026-12-02-access-log-seoul-db-design.md` §5.6·§5.10·§5.11, 계획 Task 6.
 
 - Terraform 루트는 다섯이다: 이 폴더(프로덕션 GCP), `staging/`(시험 서버), `github/`(저장소 흐름), `vercel/`(프로덕션 Vercel 설정), `actions/`(적용하는 GitHub Actions 의 승인 규칙·신원). `staging/`·`github/` 는 아래 '시험 서버·GitHub 흐름 (#292)', `vercel/` 은 '프로덕션 Vercel 설정 (#299)'.
-- **적용**: `vercel/`·`staging/` 은 GitHub Actions 가 운영자의 승인 두 번을 받아 한다(아래 'Actions 로 적용하기'). 나머지는 **운영자가 Cloud Shell 에서** 한다. 세션과 PR 검사(CI)에는 GCP 자격이 없다(위험 경로 `infra/**`, PR 리뷰 + `human-approved`).
+- **적용**: `vercel/`·`staging/` 은 GitHub Actions 가 운영자의 승인 두 번을 받아 한다(아래 'Actions 로 적용하기'). 나머지는 **운영자가 Cloud Shell 에서** 한다. 세션과 PR 검사(CI)에는 GCP 자격이 없다(위험 경로 `infra/**`, 출시 PR 은 사람 승인).
 - 프로덕션을 가리키는 값(`terraform.tfvars`, `backend.hcl`)은 커밋하지 않는다. 출력값(연결 이름 등)도 저장소·세션에 붙이지 않는다.
 - Terraform 이 비밀 값을 만들지 않는다: `root_password`·비밀번호 사용자·서비스 계정 키·보관함의 값(판)이 없다(예외: 시험 서버의 `BETTER_AUTH_SECRET` 은 ephemeral 로 만들어 저장하지 않는다). 상태 파일에 비밀이 없다.
 
@@ -404,7 +404,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 ## 시험 서버·GitHub 흐름 (#292)
 
-설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`(§6 Terraform, §7 DB SQL, §9 순서, §10 세션). `dev` 에 머지된 코드가 시험 서버(Vercel 사용자 지정 환경 `staging`, 같은 Cloud SQL 의 `trip_planner_staging`)에 배포되고, 출시 PR(`dev`→`main`)에 사람이 `human-approved` 를 붙여야 프로덕션에 나간다.
+설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`(§6 Terraform, §7 DB SQL, §9 순서, §10 세션). `dev` 에 머지된 코드가 시험 서버(Vercel 사용자 지정 환경 `staging`, 같은 Cloud SQL 의 `trip_planner_staging`)에 배포되고, 출시 PR(`dev`→`main`)을 사람이 승인해야(#203, 아래 '사람 승인 버튼') 프로덕션에 나간다.
 
 Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(각 폴더의 `backend.hcl.example`). 한 루트의 plan 이 다른 루트를 바꾸지 못한다.
 
@@ -412,7 +412,7 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
 |---|---|---|
 | `infra/` | 프로덕션 GCP(위). 이번에는 접속기록 필터 한 곳만 | `trip-planner` |
 | `infra/staging/` | 시험 DB·시험 서비스 계정·WIF provider `vercel-staging`·시험 브라우저 키(지도 프로젝트), Vercel 시험 환경·환경 변수(고정 주소는 뺐다, 아래 '시험 주소') | `staging` |
-| `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, `human-approved` 라벨, 승인 버튼의 Environment 둘(#203) | `github` |
+| `infra/github/` | 저장소 병합 설정, `main`·`dev` 규칙, `dev` 브랜치·기본 브랜치, 승인 버튼의 Environment 둘(#203), 옛 `human-approved` 라벨(쓰지 않음) | `github` |
 | `infra/vercel/` | 프로덕션 Vercel 프로젝트 설정·환경 변수(비밀 빼고)·오류 알림 모니터, 프로덕션 지도 브라우저 키(위 '프로덕션 Vercel 설정') | `vercel` |
 | `infra/actions/` | Actions 의 승인 규칙(Environment 넷), GCP 신원 넷, Vercel 정책 넷(위 'Actions 로 적용하기') | `actions` |
 
@@ -473,7 +473,7 @@ Terraform 루트는 다섯이다. 상태는 같은 버킷, prefix 만 다르다(
 
    먼저 **가져온 자원의 다른 칸이 바뀌지 않는지** 본다. 예상:
    - `update github_repository.this (가져옴) allow_merge_commit` — 이것 하나만. `security_and_analysis`·`topics` 등 다른 칸이 보이면 apply 하지 말고 세션에 붙인다(코드를 지금 값에 맞춘다).
-   - `update github_repository_ruleset.main (가져옴) conditions,rules` — `conditions` 는 `~DEFAULT_BRANCH` → `refs/heads/main`, `rules` 는 `allowed_merge_methods` 가 `merge` 하나로. 그 밖의 규칙(삭제·강제 push 금지, 필수 검사 `check`·`human-gate`)이 빠지거나 `bypass_actors` 가 생기면 멈춘다.
+   - `update github_repository_ruleset.main (가져옴) conditions,rules` — `conditions` 는 `~DEFAULT_BRANCH` → `refs/heads/main`, `rules` 는 `allowed_merge_methods` 가 `merge` 하나로. 그 밖의 규칙(삭제·강제 push 금지, 필수 검사 둘)이 빠지거나 `bypass_actors` 가 생기면 멈춘다.
    - `no-op github_issue_label.human_approved (가져옴)`
    - `create github_branch.dev`, `create github_repository_ruleset.dev`, `create github_branch_default.this`
 
@@ -507,7 +507,7 @@ Actions 의 Vercel 신원으로 이 주소의 DNS 설정을 읽으면 "찾을 �
 | Cloud SQL Studio: DB 권한 SQL(아래 §7) | 소유자 바꾸기에 `postgres` 가 필요하고 그 비밀번호는 아무도 모르게 버려 둔다 |
 | 적용용 토큰 만들기·지우기(Vercel, GitHub) | 토큰은 사람이 만든다 |
 | 비밀 값을 보관함에 넣기 | 값 자체 |
-| Actions 승인 ①·② 와 스위치 `TERRAFORM_ACTIONS` | 사람의 확인이다. 세션은 누르지 않는다 |
+| Actions 승인 ①·②, PR 승인 버튼(`human-approval`), 스위치 `TERRAFORM_ACTIONS` | 사람의 확인이다. 세션은 누르지 않는다 |
 | 클라우드 세션 환경: 시험 주소 허용 호스트, 네트워크 시크릿(아래 '세션이 시험 서버를 여는 길') | claude.ai 설정 |
 | Vercel 'Protection Bypass for Automation' 만들기(보호가 시험 주소를 막을 때만) | Terraform 자원은 있지만 값이 상태에 남는다 |
 
@@ -617,7 +617,9 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
 
 ### 사람 승인 버튼 처음 설정 (운영자, 한 번, #203)
 
-설계 `docs/superpowers/specs/2026-12-22-human-gate-approval-design.md`. 승인을 `human-approved` 라벨에서 GitHub 의 Approve 버튼으로 바꾸고, 통과 신호는 전용 GitHub 앱만 보내게 한다. 아래를 다 마치고 규칙을 바꾸는 PR 을 적용할 때까지는 **지금의 라벨 방식이 머지를 막는다.** 하나라도 적힌 것과 다르면 멈추고 세션에 알린다.
+설계 `docs/superpowers/specs/2026-12-22-human-gate-approval-design.md`. 머지에 필요한 사람 승인은 GitHub 의 Approve 버튼으로 받고, 통과 신호는 전용 GitHub 앱만 보낸다. **2026-12-23 모두 마쳤다.** 아래는 저장소나 앱을 새로 만들 때를 위해 남긴다.
+
+**평소에 승인하는 법**: PR 의 검사 목록에서 `human-gate/main`(출시) 또는 `human-gate/dev` 옆 Details → **Review deployments** → `human-approval` 체크 → **Approve and deploy**. 잠시 뒤 노랑이 초록으로 바뀐다. 승인 화면은 배포라고 말하지만 이 버튼은 머지를 허락할 뿐이다(출시 PR 은 머지되면 프로덕션에 배포된다).
 
 1. **세션이 쓰는 GitHub 연결의 권한 보기.** GitHub → 내 사진 → Settings → Applications.
    - Installed GitHub Apps 와 Authorized GitHub Apps 에서 Claude 쪽 앱을 하나씩 연다. 권한에 **Deployments 쓰기도 Administration 쓰기도 없어야 한다.** 있으면 세션이 승인하거나 규칙을 바꿀 수 있다.
@@ -641,22 +643,17 @@ curl -s -b jar "$URL/trips" -o /dev/null -w '%{http_code}\n'
    - `human-gate-app` 의 시크릿 `HUMAN_GATE_APP_KEY` 를 이 값으로 바꾼다.
    - 같은 화면의 Add environment variable: 이름 `HUMAN_GATE_APP_CLIENT_ID`, 값은 Client ID.
    - 받은 파일을 지우고 휴지통도 비운다. **열쇠를 채팅에 붙이지 않는다.**
-6. **스위치.** 저장소 Settings → Secrets and variables → Actions → Variables → New repository variable: 이름 `HUMAN_GATE_APP`, 값 `on`. 세션에 알리면 시험 PR 로 승인·거절을 함께 눌러 본다.
-7. **규칙 바꾸기.** 시험(진짜 Dependabot PR 하나까지)이 모두 예상대로일 때만 한다. 위 '적용 순서' 4 의 명령과 토큰(1일짜리를 새로 만든다. 권한은 2 와 같다)으로 적용한다. plan 의 예상은 `update` 둘이고 `create`·`delete` 는 없다:
-   - `update github_repository_ruleset.main rules` — 필수 검사 `human-gate`(15368) → `human-gate/main`(6358442)
-   - `update github_repository_ruleset.dev rules` — 필수 검사 `human-gate`(15368) → `human-gate/dev`(6358442)
-
-   적용한 순간부터 버튼이 머지를 지키고 라벨은 쓰이지 않는다. 세션은 두 규칙의 `require_extra_approval_for_unattributed_changes` 가 `true` 그대로인지 보고, 시험 PR 에서 Actions 로 가짜 통과 신호를 보내도 머지가 막히는지 본다. 막히지 않으면 이 PR 을 되돌려 다시 적용한다(라벨 방식으로 돌아간다).
+6. **시험.** 시험 PR 로 승인·거절을 눌러 보고, 진짜 Dependabot PR 하나가 초록이 되는지 본다(2026-12-23 에는 스위치 변수 `HUMAN_GATE_APP` 으로 옛 라벨 방식 옆에서 돌려 보았다. 지금은 스위치가 없어 이 변수를 지워도 된다).
+7. **규칙.** `infra/github/rulesets.tf` 의 필수 검사가 앱 번호(`human_gate_app_id`)를 가리키게 해 위 '적용 순서' 4 로 적용한다. 앱을 새로 만들면 번호가 바뀌니 이 값을 함께 고친다. 적용 뒤 세션은 두 규칙의 `require_extra_approval_for_unattributed_changes` 가 `true` 그대로인지 보고, 시험 PR 에서 Actions 로 가짜 통과 신호를 보내도 머지가 막히는지 본다(2026-12-23 확인).
 
 - **열쇠 바꾸기**(새었거나 잃어버렸을 때): 앱 설정에서 새 열쇠를 만들어 5 처럼 넣고, 같은 화면(Credentials → Key pairs)에서 옛 열쇠를 지운다. 이 열쇠로는 통과 신호만 보낼 수 있고 회원 데이터·코드·배포에는 직접 닿지 않는다.
-- **다시 묻게 하기**(잘못 거절했거나 스위치를 켜기 전에 연 PR): 그 PR 의 `human-gate` 실행 화면에서 Re-run jobs. 제목·본문만 고치면 새 방식은 돌지 않는다.
-- **멈추기**(규칙을 바꾸기 전까지): 변수 `HUMAN_GATE_APP` 을 지운다. 새 방식의 작업이 돌지 않고 라벨 방식은 그대로다.
+- **다시 묻게 하기**(잘못 거절했을 때): 그 PR 의 `human-gate` 실행 화면에서 Re-run jobs. PR 의 제목·본문만 고치면 돌지 않는다.
+- **신호가 오지 않을 때**: 실행이 빨갛게 실패했으면 Re-run jobs. 앱 열쇠가 틀렸거나 지워졌으면 5 를 다시 한다. 그래도 안 되면 아래 비상 절차.
 
-### 새 흐름으로 바뀔 때 알아 둘 것
+### 게이트에 대해 알아 둘 것
 
-- `pull_request_target` 이라 게이트는 PR 의 **기준 브랜치**에 있는 스크립트로 판정한다. 새 게이트가 `main` 에 들어간 뒤에는 `main` 으로 열려 있던 PR 의 `human-approved` 가 풀린다 — 옛 승인 기록(위험 경로 변경의 해시)이 새 기록(머리 커밋의 해시)과 맞지 않아서다(안전한 쪽으로 틀림). 확인한 뒤 다시 붙이면 된다.
-- 맨 처음 출시 PR(`dev`→`main`)은 아직 `main` 에 있는 **옛 게이트**(위험 경로만 보는)로 판정된다. 그 PR 은 위험 경로를 담고 있어 어차피 `human-approved` 가 필요하다. 첫 출시 PR 이 머지될 때까지 `dev` 에 머지하지 않는다(첫 출시 PR 은 `main` 의 옛 게이트로 판정돼 승인이 머리 커밋에 묶이지 않는다). 머지했다면 라벨을 떼고 시험 서버에서 다시 확인한 뒤 붙인다.
-- 비상 절차: 게이트가 고장 나 아무것도 못 낼 때(급한 수정 포함)는 **사용자가** GitHub → Settings → Rules → Rulesets → `main` → Enforcement status 를 Disabled 로 잠시 바꿔 머지한 뒤 곧바로 Active 로 되돌린다. 되돌린 뒤 `infra/github/` 의 `terraform plan` 이 `No changes.` 인지 본다. 세션은 게이트·규칙을 고쳐 통과시키지 않는다.
+- `pull_request_target` 이라 게이트는 늘 **기본 브랜치 `dev`** 의 워크플로와 스크립트로 판정한다(`main` 으로 가는 PR 도). 게이트를 고친 PR 은 머지된 다음 PR 부터 효력이 있다.
+- 비상 절차: 게이트가 고장 나 아무것도 못 낼 때(급한 수정 포함)는 **사용자가** GitHub → Settings → Rules → Rulesets → `main`(`dev` PR 이 막혔으면 `dev`) → Enforcement status 를 Disabled 로 잠시 바꿔 머지한 뒤 곧바로 Active 로 되돌린다. 되돌린 뒤 `infra/github/` 의 `terraform plan` 이 `No changes.` 인지 본다. 세션은 게이트·규칙을 고쳐 통과시키지 않는다.
 
 ## 지키는 것
 

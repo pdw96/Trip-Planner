@@ -17,10 +17,9 @@ paths:
 
 - 액션은 40자리 커밋 SHA + `# vX.Y.Z` 주석으로 고정한다(#80). 저장소 설정의 "full-length commit SHA 고정 요구"가 켜져 있어 태그로 쓴 액션이 있는 워크플로는 실패한다. 새 액션도 `git ls-remote --tags` 로 확인한 SHA 로 넣는다. Dependabot 이 SHA 와 주석을 함께 올리는지는 아직 못 봤다.
 - **공개 저장소의 `pull_request_target` 은 GitHub 기본 정책이 막는다(2026-12-02 부터).** `human-gate` 는 저장소 Settings → Actions → **Policies** 의 이벤트 정책(대상 `.github/workflows/human-gate.yml` 하나)으로 돈다. 정책이 없으면 작업 0개의 `startup_failure` 로 끝나고 재실행도 안 된다. 정책 대상을 저장소 전체로 넓히면 CI(`pull_request`·`push`)가 막힌다. 새 `pull_request_target` 워크플로를 더하면 정책 대상에도 더해야 한다(사용자가 설정).
-- `human-gate.yml` 은 PR 의 기준 브랜치(`dev`·`main`)만 체크아웃하고 PR head 는 `git fetch` 로 git 객체로만 받는다(`actions/checkout` v7 의 포크 거절 검사를 건너뛰는 이유도 이것). 단계를 더할 때 PR 쪽 파일을 실행하지 않는지 본다 — `npm install`·`node <PR 파일>` 이 붙으면 CodeQL `actions/untrusted-checkout` 이 Critical 로 올라가고 실제로도 위험하다. 지금의 같은 규칙 경고 #1 은 오탐이라 사용자가 dismiss 한다.
-- `human-gate` 는 Dependabot PR 마다 3번 돈다(열기 + 라벨 2개의 `labeled`). 그대로 둔다(다른 라벨 이벤트를 건너뛰면 건너뛴 검사가 통과로 쳐져 게이트가 뚫린다).
+- `human-gate.yml` 은 늘 기본 브랜치(`dev`)의 워크플로와 스크립트로 돌고(`main` 으로 가는 PR 도), PR head 는 스크립트가 `git fetch` 로 git 객체로만 받는다. 단계를 더할 때 PR 쪽 파일을 실행하지 않는지 본다 — `npm install`·`node <PR 파일>` 이 붙으면 CodeQL `actions/untrusted-checkout` 이 Critical 로 올라가고 실제로도 위험하다. 지금의 같은 규칙 경고 #1 은 오탐이라 사용자가 dismiss 한다.
+- `human-gate.yml` 은 앱 열쇠를 다룬다(#203): 열쇠를 받는 작업(`judge`·`report`)에는 캐시·`npm install`·PR 파일 실행을 넣지 않고, 열쇠는 토큰을 받는 단계에만 준다. 이 약속은 `.github/scripts/human-gate-workflow.test.mjs` 가 지킨다. 필수 검사는 Actions 의 작업이 아니라 앱이 남기는 상태 `human-gate/main`·`human-gate/dev` 라, 작업을 건너뛰어도 통과로 쳐지지 않는다.
 - CodeQL 경고 목록은 세션 도구로 읽을 수 없다. 사용자에게 제목·링크를 받고, 규칙 원문은 같은 버전 CodeQL 번들의 `qlpacks/codeql/actions-*` 에서 읽는다.
-- 제안(사용자가 고르지 않음): `human-gate.yml` setup-node 에 `package-manager-cache: false`(`packageManager` 필드를 넣으면 `pull_request_target` 에서 캐시가 저절로 켜진다).
 
 ## npm·Biome·TypeScript
 

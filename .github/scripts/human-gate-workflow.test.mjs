@@ -1,4 +1,4 @@
-// 워크플로(.github/workflows/human-gate.yml)의 새 작업 셋(judge·approve·report)이 지키는 약속(#203).
+// 워크플로(.github/workflows/human-gate.yml)의 작업 셋(judge·approve·report)이 지키는 약속(#203).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -44,11 +44,24 @@ test("실행 이름은 스크립트가 찾는 이름과 같다", () => {
 test("PR 이벤트는 pull_request_target 하나뿐이다", () => {
   const on = code.split("\non:\n")[1].split(/\n\S/)[0];
   assert.deepEqual(on.match(/^ {2}\w+:/gm), ["  pull_request_target:"]);
+  assert.match(on, /types: \[opened, synchronize, reopened, edited\]/);
 });
 
-test("스위치가 켜졌을 때, 내용이나 기준 브랜치가 바뀐 이벤트에만 돈다", () => {
+test("작업은 셋뿐이고, 권한은 작업마다 따로 받는다", () => {
+  const jobs = code.split("\njobs:\n")[1];
+  assert.deepEqual(jobs.match(/^ {2}[\w-]+:$/gm), [
+    "  judge:",
+    "  approve:",
+    "  report:",
+  ]);
+  assert.match(code, /^permissions: \{\}$/m);
+  assert.doesNotMatch(code, /contents: write|issues: |pull-requests: write/);
+});
+
+test("내용이나 기준 브랜치가 바뀐 이벤트에만 돌고, 끄는 스위치가 없다", () => {
   const text = job("judge").replace(/\s+/g, " ");
-  assert.match(text, /if: >- vars\.HUMAN_GATE_APP == 'on' && \(/);
+  // 스위치가 있으면 변수를 지우는 것만으로 신호가 끊겨 모든 PR 이 막힌다.
+  assert.doesNotMatch(code, /vars\.HUMAN_GATE_APP\b(?!_)/);
   assert.match(
     text,
     /contains\(fromJSON\('\["opened","synchronize","reopened"\]'\), github\.event\.action\)/,
