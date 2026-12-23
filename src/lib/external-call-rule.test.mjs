@@ -32,6 +32,13 @@ test("limitDecision: 예외의 메시지는 기록 글자에 넣지 않는다", 
   );
 });
 
+test("limitDecision: 패키지가 던진 뜻밖의 HTTP 상태는 숫자만 남긴다", () => {
+  const thrown = new Error(
+    "Unexpected rate-limit API response status 'external-search': 302",
+  );
+  assert.equal(limitDecision({ thrown }).note, "확인 실패, 통과 HTTP 302");
+});
+
 test("limitHeaders: 앱 주소의 호스트만 보낸다", () => {
   assert.deepEqual(limitHeaders("https://app.example.com", null), {
     host: "app.example.com",

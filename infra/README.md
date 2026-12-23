@@ -422,7 +422,7 @@ Google 이 프로젝트마다 만드는 `_Default` 버킷은 리전 `global`(세
 
 - **상한 바꾸기·풀기**: 같은 규칙의 Request Limit 을 고치고 Publish. 배포가 필요 없다. 규칙을 지우거나 ID 를 바꾸지 않는다(통과는 되지만 오류 알림이 계속 울린다).
 - **로그**: `[limit] <ID> 상한을 넘어 막음`(경고), `확인 실패, 통과 TimeoutError`(경고, 1초 안에 답이 없음), `확인 실패, 통과 not-found`(오류, 규칙 없음)·`blocked`·그 밖(오류).
-- 시험 서버도 같은 규칙을 쓴다. Vercel 로그인 보호 뒤에 있어, 시험하는 사람의 Vercel 로그인 쿠키로 묻는다. 그 쿠키 없이 들어온 요청은 세지 못하고 통과하며 `확인 실패, 통과 Error` 가 남는다.
+- 시험 서버도 같은 규칙을 쓴다. Vercel 로그인 보호 뒤에 있어, 시험하는 사람의 Vercel 로그인 쿠키로 묻는다. 그 쿠키 없이 들어온 요청은 세지 못하고 통과하며 `확인 실패, 통과 HTTP 302` 가 남는다.
 
 **Google 하루 상한 (Google Cloud 콘솔, 지도 프로젝트).** Google 비용을 확실히 막는 것은 하루 할당량뿐이다(예산 알림은 막지 않는다). [지도 할당량 화면](https://console.cloud.google.com/project/_/google/maps-apis/quotas)에서 API 를 고르고 **per day** 줄의 값을 낮춘다. 대상은 Places API (New)·Routes API·Geocoding API. 먼저 지도 플랫폼의 Metrics 화면에서 최근 30일의 하루 최고 사용량을 본다. 상한에 닿으면 그 API 는 태평양 시간 자정까지 실패한다. 2027-01-02 까지는 하루 3,000 아래로 낮추지 않는다(부산 여행).
 

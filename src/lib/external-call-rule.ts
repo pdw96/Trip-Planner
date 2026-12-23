@@ -21,12 +21,17 @@ export function limitDecision(answer: LimitAnswer): {
   note: string;
 } {
   if ("thrown" in answer) {
-    const name =
-      answer.thrown instanceof Error ? answer.thrown.name : "unknown";
+    const { thrown } = answer;
+    const name = thrown instanceof Error ? thrown.name : "unknown";
+    // 패키지는 뜻밖의 답을 "... status '<id>': 302" 로 던진다. 메시지에서는 이 상태 숫자만 남긴다.
+    const status =
+      thrown instanceof Error
+        ? (/status '[^']*': (\d{3})$/.exec(thrown.message)?.[1] ?? null)
+        : null;
     return {
       allow: true,
       log: name === "TimeoutError" ? "warn" : "error",
-      note: `확인 실패, 통과 ${name}`,
+      note: `확인 실패, 통과 ${status === null ? name : `HTTP ${status}`}`,
     };
   }
   if (answer.error !== undefined) {

@@ -28,12 +28,13 @@ export async function allowExternalCall(
       ? (await headers()).get("cookie")
       : null;
     const sent = limitHeaders(process.env.BETTER_AUTH_URL, cookie);
-    if (!sent) throw new Error("BETTER_AUTH_URL");
-    answer = await checkRateLimit(EXTERNAL_CALL_IDS[kind], {
-      rateLimitKey: createHash("sha256").update(userId).digest("hex"),
-      headers: sent,
-      timeout: TIMEOUT_MS,
-    });
+    answer = sent
+      ? await checkRateLimit(EXTERNAL_CALL_IDS[kind], {
+          rateLimitKey: createHash("sha256").update(userId).digest("hex"),
+          headers: sent,
+          timeout: TIMEOUT_MS,
+        })
+      : { rateLimited: false, error: "no-base-url" };
   } catch (thrown) {
     answer = { thrown };
   }
