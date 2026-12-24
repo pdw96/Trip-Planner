@@ -17,7 +17,6 @@ import {
 import type { PlaceFields, PlaceFormState } from "@/lib/place-input";
 import { keepOnFailure } from "../action-failure";
 import { FormAlert } from "../form-alert";
-import { ADD_FAILED } from "../messages";
 import { createPlaceAction } from "../place-actions";
 import { NewPlaceRegion } from "./new-place-region";
 import { PlaceFieldInputs } from "./place-fields";
@@ -114,7 +113,7 @@ function PlaceDraftForm({
     memo: "",
   };
   const [state, formAction, pending] = useActionState<PlaceFormState, FormData>(
-    keepOnFailure(createPlaceAction.bind(null, tripId), ADD_FAILED),
+    keepOnFailure(createPlaceAction.bind(null, tripId)),
     {
       values: initial,
       errors: {},

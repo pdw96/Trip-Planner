@@ -9,6 +9,7 @@ import {
   setMemberRoleAction,
   transferOwnershipAction,
 } from "../member-actions";
+import { OUTCOME_UNKNOWN } from "../messages";
 
 const linkButtonClass =
   "shrink-0 text-sm text-danger hover:underline disabled:opacity-50";
@@ -35,7 +36,7 @@ export function RemoveMemberButton({
     }
     startTransition(async () => {
       const result = await removeMemberAction(tripId, memberUserId).catch(
-        (thrown) => ({ error: failureText(thrown) }),
+        (thrown) => ({ error: failureText(thrown, OUTCOME_UNKNOWN) }),
       );
       setError(result.error);
     });
@@ -83,7 +84,7 @@ export function TransferOwnerButton({
     }
     startTransition(async () => {
       const result = await transferOwnershipAction(tripId, memberUserId).catch(
-        (thrown) => ({ error: failureText(thrown) }),
+        (thrown) => ({ error: failureText(thrown, OUTCOME_UNKNOWN) }),
       );
       setError(result.error);
     });
@@ -122,7 +123,7 @@ export function LeaveTripButton({ tripId }: { tripId: string }) {
     }
     startTransition(async () => {
       const result = await leaveTripAction(tripId).catch((thrown) => ({
-        error: failureText(thrown),
+        error: failureText(thrown, OUTCOME_UNKNOWN),
       }));
       setError(result.error);
     });

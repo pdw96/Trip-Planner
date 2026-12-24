@@ -161,7 +161,7 @@ type OpenState = {
 };
 
 // from: 떠난 날. 기간 밖이면 null(그 날짜 묶음은 마지막 일정이 떠나면 사라져 안내를 둘 수 없다).
-// failed: 일정은 옮겼지만 금액·같이 갈 사람은 저장하지 못함(#337). 놓치지 않게 닫거나, 고치기를 저장하거나, 지울 때까지 남긴다.
+// failed: 일정은 옮겼지만 금액·같이 갈 사람은 저장하지 못함(#337). 놓치지 않게 닫거나, 그 일정을 다시 저장하거나 지울 때까지 남긴다.
 type Moved = {
   itemId: string;
   from: string | null;
@@ -537,20 +537,22 @@ export function ScheduleItemRow({
     } else if (next.savedAt !== prev.savedAt) {
       // 저장하는 사이 다른 입력칸을 열었으면 그것은 그대로 둔다.
       setOpenKey((current) => (current === key ? null : current));
-      setMoved(null);
       // 그날만 보거나 긴 여행의 다른 묶음으로 옮겼으면 줄이 사라지므로 어디로 갔는지 알린다.
-      if (
+      const notice: Moved | null =
         (selected !== "all" || (typeof to === "string" && !inView(to))) &&
         to !== item.date &&
         target?.dayNumber
-      ) {
-        setMoved({
-          itemId: item.id,
-          from,
-          text: `${target.dayNumber}일차로 옮겼어요`,
-          failed: false,
-        });
-      }
+          ? {
+              itemId: item.id,
+              from,
+              text: `${target.dayNumber}일차로 옮겼어요`,
+              failed: false,
+            }
+          : null;
+      // 다른 일정의 "저장하지 못했어요" 안내는 덮지 않는다.
+      setMoved((current) =>
+        current?.failed && current.itemId !== item.id ? current : notice,
+      );
     }
     return next;
   }
