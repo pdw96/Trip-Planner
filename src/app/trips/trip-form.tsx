@@ -11,7 +11,9 @@ import {
 } from "@/app/ui/styles";
 import type { CalendarRange } from "@/lib/calendar";
 import type { TripFields, TripFormState } from "@/lib/trip-input";
+import { keepOnFailure } from "./action-failure";
 import { DateRangePicker } from "./date-range-picker";
+import { FormAlert } from "./form-alert";
 
 type TripFormProps = {
   action: (prev: TripFormState, formData: FormData) => Promise<TripFormState>;
@@ -25,6 +27,8 @@ type TripFormProps = {
   kindChoice: boolean;
   // 고치기 화면이 글자로만 보이는 종류(바꿀 수 없다). 없으면 그리지 않는다.
   kindLabel?: string;
+  // 저장 요청이 결과 없이 끊겼을 때의 문구(#337). 없으면 SAVE_FAILED.
+  failedMessage?: string;
 };
 
 // 만들기·고치기가 같이 쓰는 양식. 검증은 서버에서 하고, 오류와 입력값을 action 상태로 돌려받는다.
@@ -46,8 +50,17 @@ function TripFormFields({
   holidays,
   kindChoice,
   kindLabel,
+  failedMessage,
 }: TripFormProps) {
-  const [state, formAction, pending] = useActionState(action, {
+  // 고른 종류는 values 밖이라, 끊겼을 때도 남도록 보낸 값을 먼저 상태에 얹는다.
+  const save: typeof action = (prev, formData) => {
+    const kind = formData.get("kind");
+    return keepOnFailure(action, failedMessage)(
+      { ...prev, kind: typeof kind === "string" ? kind : undefined },
+      formData,
+    );
+  };
+  const [state, formAction, pending] = useActionState(save, {
     values: initialValues,
     errors: {},
     formError: null,
@@ -56,14 +69,6 @@ function TripFormFields({
 
   return (
     <form action={formAction} noValidate className="flex flex-col gap-3.5">
-      {state.formError && (
-        <p
-          role="alert"
-          className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-        >
-          {state.formError}
-        </p>
-      )}
       <Field
         label="여행 이름"
         name="title"
@@ -103,6 +108,7 @@ function TripFormFields({
           />
         )}
       </Field>
+      <FormAlert message={state.formError} result={state} />
       <div className="flex gap-2 pt-1">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : submitLabel}

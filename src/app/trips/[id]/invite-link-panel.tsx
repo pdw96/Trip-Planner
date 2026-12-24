@@ -7,10 +7,12 @@ import {
   secondaryButtonClass,
 } from "@/app/ui/styles";
 import { inviteLinkPath } from "@/lib/invite-token-format";
+import { failureText } from "../action-failure";
 import {
   createInviteLinkAction,
   turnOffInviteLinkAction,
 } from "../member-actions";
+import { INVITE_CREATE_UNSURE, INVITE_OFF_UNSURE } from "../messages";
 
 // 초대 링크(#15 설계 §5.3·§5.4). 원문은 만든 직후 이 화면에서만 보인다(DB 에는 해시만).
 export function InviteLinkPanel({
@@ -36,7 +38,12 @@ export function InviteLinkPanel({
       return;
     }
     startTransition(async () => {
-      const result = await createInviteLinkAction(tripId);
+      const result = await createInviteLinkAction(tripId).catch((thrown) => {
+        const error = failureText(thrown, INVITE_CREATE_UNSURE);
+        // 서버가 이미 새 링크로 바꿨을 수 있다. 못 쓰게 된 옛 링크를 보내지 않게 감춘다(#337).
+        setLink(null);
+        return { ok: false as const, error };
+      });
       if (result.ok) {
         setLink(`${window.location.origin}${inviteLinkPath(result.token)}`);
         setCopied(false);
@@ -49,7 +56,11 @@ export function InviteLinkPanel({
 
   function turnOff() {
     startTransition(async () => {
-      const result = await turnOffInviteLinkAction(tripId);
+      const result = await turnOffInviteLinkAction(tripId).catch((thrown) => {
+        const error = failureText(thrown, INVITE_OFF_UNSURE);
+        setLink(null);
+        return { error };
+      });
       setError(result.error);
       if (!result.error) setLink(null);
     });

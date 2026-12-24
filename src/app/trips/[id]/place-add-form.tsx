@@ -15,6 +15,8 @@ import {
   secondaryButtonClass,
 } from "@/app/ui/styles";
 import type { PlaceFields, PlaceFormState } from "@/lib/place-input";
+import { keepOnFailure } from "../action-failure";
+import { FormAlert } from "../form-alert";
 import { createPlaceAction } from "../place-actions";
 import { NewPlaceRegion } from "./new-place-region";
 import { PlaceFieldInputs } from "./place-fields";
@@ -111,7 +113,7 @@ function PlaceDraftForm({
     memo: "",
   };
   const [state, formAction, pending] = useActionState<PlaceFormState, FormData>(
-    createPlaceAction.bind(null, tripId),
+    keepOnFailure(createPlaceAction.bind(null, tripId)),
     {
       values: initial,
       errors: {},
@@ -135,14 +137,6 @@ function PlaceDraftForm({
       noValidate
       className={`flex flex-col gap-4 ${cardClass}`}
     >
-      {formError && (
-        <p
-          role="alert"
-          className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-        >
-          {formError}
-        </p>
-      )}
       {picked.source === "google" ? (
         <input
           type="hidden"
@@ -173,6 +167,7 @@ function PlaceDraftForm({
           error={state.errors.region}
         />
       )}
+      <FormAlert message={formError} result={state} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "넣는 중…" : "넣기"}

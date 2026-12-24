@@ -28,6 +28,7 @@ import { type DayTravel, ScheduleDayItems } from "./schedule-day-items";
 import {
   AddScheduleItem,
   type DateOption,
+  MovedNotice,
   type PersonOption,
   type RowBone,
   type RowItem,
@@ -262,6 +263,7 @@ export async function ScheduleSection({
           </ShownWhen>
         ))}
         <WeekFooter />
+        <MovedNotice from={null} />
         {outside.length > 0 && (
           <ShownWhen value="all">
             <section

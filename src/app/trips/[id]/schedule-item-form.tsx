@@ -26,6 +26,7 @@ import type {
   ScheduleFields,
   ScheduleFormState,
 } from "@/lib/schedule-input";
+import { FormAlert } from "../form-alert";
 import { PEOPLE_INVALID } from "../messages";
 import { SideSwitch } from "./budget-forms";
 import { PrivateBadge } from "./budget-meter";
@@ -73,6 +74,8 @@ type ScheduleItemFormProps = {
   // 고치기에서만 "삭제" 버튼.
   onDelete?: () => void;
   deleting?: boolean;
+  // 삭제하지 못했을 때의 문구(#337).
+  deleteError?: string | null;
   // 예산 금액 칸(#14). undefined = 보이지 않음, null = 예산 설정 없음(안내 한 줄).
   budget?: BudgetCurrencies | null;
   // 금액 칸을 그릴 쪽(#89, itemSides). 둘이면 [모임] [내 돈] 전환. 기본은 모임만.
@@ -173,6 +176,7 @@ function ScheduleItemFields({
   onClose,
   onDelete,
   deleting = false,
+  deleteError = null,
   budget,
   sides,
   sidesForWho,
@@ -313,14 +317,6 @@ function ScheduleItemFields({
         <output className="block rounded-[10px] bg-warn-surface px-4 py-3 text-sm text-warn">
           {notice}
         </output>
-      )}
-      {state.formError && !peopleError && (
-        <p
-          role="alert"
-          className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-        >
-          {state.formError}
-        </p>
       )}
       {dateOptions && (
         <Field idPrefix={idPrefix} label="날짜" name="date" error={errors.date}>
@@ -484,6 +480,11 @@ function ScheduleItemFields({
           />
         )}
       </Field>
+      <FormAlert message={deleteError} />
+      <FormAlert
+        message={peopleError ? null : state.formError}
+        result={state}
+      />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : "저장"}
@@ -574,14 +575,6 @@ export function ScheduleMoneyForm({
           <p className="text-sm text-sub">모임 {sharedLines.join(" · ")}</p>
         )}
       </div>
-      {state.formError && (
-        <p
-          role="alert"
-          className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-        >
-          {state.formError}
-        </p>
-      )}
       <input type="hidden" name="sides" value={dirty ? "mine" : ""} />
       <div key={`money-${resultKey(state)}`} className="flex flex-col gap-3">
         <SideMoneyFields
@@ -601,6 +594,7 @@ export function ScheduleMoneyForm({
           }}
         />
       </div>
+      <FormAlert message={state.formError} result={state} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : "저장"}

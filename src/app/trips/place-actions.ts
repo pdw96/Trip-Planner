@@ -9,6 +9,7 @@ import {
   createPlace,
   deletePlace,
   findPlaceIdByGoogleId,
+  listPlaces,
   MAX_PLACES_PER_TRIP,
   updatePlace,
 } from "@/db/queries/places";
@@ -117,6 +118,11 @@ export async function createPlaceAction(
     formError,
     savedAt: prev.savedAt,
   });
+  // 넣은 뒤 응답만 끊겨 다시 누르면 여기로 온다(#337). 화면의 목록에는 아직 없으니 새로 고친다.
+  const duplicate = (): PlaceFormState => {
+    revalidatePath(tripPath(tripId));
+    return failed(PLACE_DUPLICATE);
+  };
 
   // 쿼리 전에 양식이 보낸 모양대로 칸을 검사한다. 카카오 id 가 있으면 카카오 양식(#287), 아니면 Google 양식.
   // 어느 양식이 이 여행에 맞는지는 여행 종류를 읽은 뒤 본다(아래 provider).
@@ -218,7 +224,7 @@ export async function createPlaceAction(
       return failed(SAVE_FAILED);
     }
     if (!created.ok) {
-      if (created.reason === "duplicate") return failed(PLACE_DUPLICATE);
+      if (created.reason === "duplicate") return duplicate();
       notFound();
     }
   } else {
@@ -239,7 +245,7 @@ export async function createPlaceAction(
       return failed(SAVE_FAILED);
     }
     if (!created.ok) {
-      if (created.reason === "duplicate") return failed(PLACE_DUPLICATE);
+      if (created.reason === "duplicate") return duplicate();
       notFound();
     }
   }
@@ -392,7 +398,14 @@ export async function deletePlaceAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
-  if (!(await deletePlace(user.id, tripId, placeId))) notFound();
+  if (!(await deletePlace(user.id, tripId, placeId))) {
+    // 여행은 볼 수 있는데 장소가 없으면 이미 지운 것으로 보고 목록만 새로 고친다(#337, 지출 #277 과 같음).
+    const [trip, rows] = await Promise.all([
+      getTrip(user.id, tripId),
+      listPlaces(user.id, tripId),
+    ]);
+    if (!trip || rows.some((row) => row.id === placeId)) notFound();
+  }
 
   revalidatePath(tripPath(tripId));
 }

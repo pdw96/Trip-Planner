@@ -1015,6 +1015,7 @@ async function updateBone(
       errors: {},
       formError: peopleSaved ? MONEY_SAVE_FAILED : PEOPLE_SAVE_FAILED,
       savedAt: prev.savedAt,
+      itemSaved: true,
     };
   }
   return { values, errors: {}, formError: null, savedAt: Date.now() };
@@ -1186,6 +1187,7 @@ export async function updateScheduleItemAction(
       errors: {},
       formError: MONEY_SAVE_FAILED,
       savedAt: prev.savedAt,
+      itemSaved: true,
     };
   }
   return { values, errors: {}, formError: null, savedAt: Date.now() };
@@ -1343,6 +1345,20 @@ export async function setScheduleItemDoneAction(
   return { ok: true };
 }
 
+// 지우기·빠지기가 0행일 때. 여행은 볼 수 있는데 일정이 보이지 않으면 이미 지운 것으로 보고 목록만 새로 고친다:
+// 다른 사람이 먼저 지웠거나, 지운 뒤 응답만 끊겨 다시 누른 경우(#337, 지출 #277 과 같음). 볼 수 있는데 지울 수 없으면 찾을 수 없음.
+async function assertItemGone(
+  userId: string,
+  tripId: string,
+  itemId: string,
+): Promise<void> {
+  const [trip, item] = await Promise.all([
+    getTrip(userId, tripId),
+    getScheduleItem(userId, tripId, itemId),
+  ]);
+  if (!trip || item) notFound();
+}
+
 export async function deleteScheduleItemAction(
   tripId: string,
   itemId: string,
@@ -1350,7 +1366,9 @@ export async function deleteScheduleItemAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
-  if (!(await deleteScheduleItem(user.id, tripId, itemId))) notFound();
+  if (!(await deleteScheduleItem(user.id, tripId, itemId))) {
+    await assertItemGone(user.id, tripId, itemId);
+  }
 
   revalidatePath(tripPath(tripId));
 }
@@ -1365,7 +1383,9 @@ export async function leaveScheduleItemAction(
   if (!user) redirect("/");
   if (typeof tripId !== "string" || typeof itemId !== "string") notFound();
 
-  if (!(await leaveScheduleItem(user.id, tripId, itemId))) notFound();
+  if (!(await leaveScheduleItem(user.id, tripId, itemId))) {
+    await assertItemGone(user.id, tripId, itemId);
+  }
 
   revalidatePath(tripPath(tripId));
 }
