@@ -9,6 +9,7 @@ import {
   createPlace,
   deletePlace,
   findPlaceIdByGoogleId,
+  listPlaces,
   MAX_PLACES_PER_TRIP,
   updatePlace,
 } from "@/db/queries/places";
@@ -392,7 +393,14 @@ export async function deletePlaceAction(
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
-  if (!(await deletePlace(user.id, tripId, placeId))) notFound();
+  if (!(await deletePlace(user.id, tripId, placeId))) {
+    // 여행은 볼 수 있는데 장소가 없으면 이미 지운 것으로 보고 목록만 새로 고친다(#337, 지출 #277 과 같음).
+    const [trip, rows] = await Promise.all([
+      getTrip(user.id, tripId),
+      listPlaces(user.id, tripId),
+    ]);
+    if (!trip || rows.some((row) => row.id === placeId)) notFound();
+  }
 
   revalidatePath(tripPath(tripId));
 }

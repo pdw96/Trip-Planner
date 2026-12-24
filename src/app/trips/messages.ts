@@ -58,6 +58,13 @@ export const BUDGET_CURRENCY_CHANGED =
 export const INVITE_INVALID =
   "초대 링크가 만료됐거나 잘못됐어요. 여행을 만든 분께 새 링크를 받아 주세요.";
 
+// 요청이 결과 없이 끊겼을 때(#337). 서버가 바꿨는지 알 수 없다.
+export const INVITE_CREATE_UNSURE =
+  "초대 링크가 바뀌었을 수 있어요. 새 링크를 만들어서 보내 주세요.";
+
+export const INVITE_OFF_UNSURE =
+  "초대 링크를 끄지 못했을 수 있어요. 다시 꺼 주세요.";
+
 export const MEMBER_LIMIT = "함께하는 사람이 너무 많아요(20명까지).";
 
 export const INVITE_LOAD_FAILED =

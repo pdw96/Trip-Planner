@@ -37,6 +37,7 @@ import {
 import { placeSearchAvailable } from "@/lib/trip-kind";
 import { failureText, keepOnFailure } from "../action-failure";
 import { setScheduleItemActualAction } from "../budget-actions";
+import { FormAlert } from "../form-alert";
 import { ADD_FAILED, DELETE_FAILED, SAVE_FAILED } from "../messages";
 import {
   createScheduleItemAction,
@@ -154,13 +155,19 @@ type OpenState = {
   // 모두 일정(척추)을 고칠 수 없음(= !trip.canEdit: 기록 #103, 보기만 #104). 척추는 보기만(내 돈만 적는다, 끌어 옮기기·완료 없음),
   // 새 일정은 내 일정(잔뼈)만, 금액은 내 돈 쪽만(서버가 같은 규칙으로 막는다). 보기만은 잔뼈 장소를 Google 로 고른다.
   spineReadOnly: boolean;
-  // 고른 날을 보다가 일정의 날짜를 옮기면 그 날 목록 아래에 잠깐 보이는 안내(#53 §5.4.1).
+  // 고른 날을 보다가 일정의 날짜를 옮기면 그 날 목록 아래에 잠깐 보이는 안내(#53 §5.4.1). MovedNotice 가 그린다.
   moved: Moved | null;
-  setMoved: (moved: Moved | null) => void;
+  setMoved: React.Dispatch<React.SetStateAction<Moved | null>>;
 };
 
-// failed: 일정은 옮겼지만 금액·같이 갈 사람은 저장하지 못함(#337). 놓치지 않게 다음 저장까지 남긴다.
-type Moved = { fromDate: string; text: string; failed: boolean };
+// from: 떠난 날. 기간 밖이면 null(그 날짜 묶음은 마지막 일정이 떠나면 사라져 안내를 둘 수 없다).
+// failed: 일정은 옮겼지만 금액·같이 갈 사람은 저장하지 못함(#337). 놓치지 않게 닫거나, 고치기를 저장하거나, 지울 때까지 남긴다.
+type Moved = {
+  itemId: string;
+  from: string | null;
+  text: string;
+  failed: boolean;
+};
 
 const OpenContext = createContext<OpenState | null>(null);
 
@@ -237,16 +244,31 @@ export function useNaverMap(): NaverRule {
 
 const MOVED_VISIBLE_MS = 4000;
 
-// 이 날에서 다른 날로 옮긴 일정의 안내(잠깐만. 저장하지 못한 것이 있으면 남는다). 없으면 null.
-export function useMovedNotice(date: string): Moved | null {
+// 이 날(null 이면 기간 밖)에서 다른 날로 옮긴 일정의 안내. 잠깐만 보이고, 저장하지 못한 것이 있으면 남는다.
+export function MovedNotice({ from }: { from: string | null }) {
   const { moved, setMoved } = useOpen();
-  const mine = moved?.fromDate === date ? moved : null;
+  const mine = moved?.from === from ? moved : null;
   useEffect(() => {
     if (!mine || mine.failed) return;
     const timer = setTimeout(() => setMoved(null), MOVED_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [mine, setMoved]);
-  return mine;
+  if (!mine) return null;
+  if (!mine.failed) {
+    return <output className="block text-sm text-sub">{mine.text}</output>;
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <FormAlert message={mine.text} result={mine} />
+      <button
+        type="button"
+        onClick={() => setMoved(null)}
+        className={buttonClass("quiet", "small")}
+      >
+        안내 닫기
+      </button>
+    </div>
+  );
 }
 
 export function AddScheduleItem({
@@ -460,9 +482,13 @@ export function ScheduleItemRow({
     if (!window.confirm("이 일정을 삭제할까요?")) return;
     setError(null);
     startDelete(async () => {
-      await deleteScheduleItemAction(tripId, item.id).catch((thrown) =>
-        setError(failureText(thrown, DELETE_FAILED)),
-      );
+      try {
+        await deleteScheduleItemAction(tripId, item.id);
+        // 지운 일정의 "저장하지 못했어요" 안내는 남길 까닭이 없다.
+        setMoved((current) => (current?.itemId === item.id ? null : current));
+      } catch (thrown) {
+        setError(failureText(thrown, DELETE_FAILED));
+      }
     });
   }
 
@@ -492,12 +518,17 @@ export function ScheduleItemRow({
     );
     const to = formData.get("date");
     const target = dateOptions.find((option) => option.value === to);
+    const inTrip = dateOptions.some(
+      (option) => option.value === item.date && option.dayNumber !== null,
+    );
+    const from = inTrip ? item.date : null;
     if (next.itemSaved && to !== item.date) {
       // 일정만 옮겨지고 금액·사람은 저장하지 못했다. 양식은 옮겨 간 자리에서 새로 그려져 오류와 적은 값을 잃으므로
       // 닫고, 떠난 날 목록 아래에 남겨 알린다(#337).
       setOpenKey((current) => (current === key ? null : current));
       setMoved({
-        fromDate: item.date,
+        itemId: item.id,
+        from,
         text: target?.dayNumber
           ? `${target.dayNumber}일차로 옮겼어요. ${next.formError}`
           : (next.formError ?? ""),
@@ -514,7 +545,8 @@ export function ScheduleItemRow({
         target?.dayNumber
       ) {
         setMoved({
-          fromDate: item.date,
+          itemId: item.id,
+          from,
           text: `${target.dayNumber}일차로 옮겼어요`,
           failed: false,
         });

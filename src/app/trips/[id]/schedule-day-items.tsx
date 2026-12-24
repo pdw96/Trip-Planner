@@ -37,7 +37,6 @@ import {
   type TravelLinePart,
   travelLineParts,
 } from "@/lib/travel-lines";
-import { FormAlert } from "../form-alert";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
 import { useDayRoute } from "./day-route-store";
@@ -45,11 +44,11 @@ import { NaverLink } from "./naver-link";
 import { usePlaceProvider } from "./place-provider";
 import {
   type DateOption,
+  MovedNotice,
   RAIL,
   ROW_GRID,
   type RowItem,
   ScheduleItemRow,
-  useMovedNotice,
   useNaverMap,
 } from "./schedule-editor";
 import { useDwellVisible } from "./use-dwell-visible";
@@ -272,7 +271,6 @@ export function ScheduleDayItems({
     ordered.map((item) => item.id),
     reordering ? [] : lines,
   );
-  const moved = useMovedNotice(date);
   // 레일은 첫 줄부터 마지막 줄(그날 밤 숙소로 가는 줄이 있으면 목록 끝)까지 잇는다. 보이는 일정(척추와 내가 볼 수 있는
   // 잔뼈)은 모두 내 동선이다(#104 §5.3).
   const last = ordered.length - 1;
@@ -345,12 +343,7 @@ export function ScheduleDayItems({
           {notice}
         </p>
       )}
-      {moved &&
-        (moved.failed ? (
-          <FormAlert message={moved.text} result={moved} />
-        ) : (
-          <output className="block text-sm text-sub">{moved.text}</output>
-        ))}
+      <MovedNotice from={date} />
       {result?.ok &&
         result.notices.map((notice) => (
           <p key={notice} className="text-sm text-sub break-words">
