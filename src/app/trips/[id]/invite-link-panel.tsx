@@ -7,6 +7,7 @@ import {
   secondaryButtonClass,
 } from "@/app/ui/styles";
 import { inviteLinkPath } from "@/lib/invite-token-format";
+import { failureText } from "../action-failure";
 import {
   createInviteLinkAction,
   turnOffInviteLinkAction,
@@ -36,7 +37,10 @@ export function InviteLinkPanel({
       return;
     }
     startTransition(async () => {
-      const result = await createInviteLinkAction(tripId);
+      const result = await createInviteLinkAction(tripId).catch((thrown) => ({
+        ok: false as const,
+        error: failureText(thrown),
+      }));
       if (result.ok) {
         setLink(`${window.location.origin}${inviteLinkPath(result.token)}`);
         setCopied(false);
@@ -49,7 +53,9 @@ export function InviteLinkPanel({
 
   function turnOff() {
     startTransition(async () => {
-      const result = await turnOffInviteLinkAction(tripId);
+      const result = await turnOffInviteLinkAction(tripId).catch((thrown) => ({
+        error: failureText(thrown),
+      }));
       setError(result.error);
       if (!result.error) setLink(null);
     });

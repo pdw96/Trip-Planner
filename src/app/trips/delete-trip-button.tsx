@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { buttonClass } from "@/app/ui/styles";
+import { failureText } from "./action-failure";
 import { deleteTripAction } from "./actions";
+import { DELETE_FAILED } from "./messages";
 
 // record: 떼어 낸 기록(#103)이면 "기록 지우기"로 부른다.
 export function DeleteTripButton({
@@ -21,7 +23,9 @@ export function DeleteTripButton({
       : "정말 삭제할까요? 함께하는 사람들에게는 각자 기록이 남아요.";
     if (!window.confirm(question)) return;
     startTransition(async () => {
-      const result = await deleteTripAction(tripId);
+      const result = await deleteTripAction(tripId).catch((thrown) => ({
+        error: failureText(thrown, DELETE_FAILED),
+      }));
       setError(result.error);
     });
   }

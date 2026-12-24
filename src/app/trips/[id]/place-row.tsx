@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   cardClass,
+  errorTextClass,
   primaryButtonClass,
   secondaryButtonClass,
 } from "@/app/ui/styles";
@@ -23,6 +24,9 @@ import {
 } from "@/lib/leg-display";
 import { deletePlaceConfirmText } from "@/lib/lodging-days";
 import type { PlaceFormState } from "@/lib/place-input";
+import { failureText, keepOnFailure } from "../action-failure";
+import { FormAlert } from "../form-alert";
+import { DELETE_FAILED } from "../messages";
 import { deletePlaceAction, updatePlaceAction } from "../place-actions";
 import {
   CATEGORY_ICONS,
@@ -67,13 +71,17 @@ export function PlaceRow({
   lodgingDays: number[];
 }) {
   const [deleting, startDelete] = useTransition();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // 국내 여행(#287)은 카카오맵 링크만 붙인다(Google·네이버 링크·지역 칸 없음).
   const kakao = usePlaceProvider().provider === "kakao";
 
   function onDelete() {
     if (!window.confirm(deletePlaceConfirmText(lodgingDays))) return;
+    setDeleteError(null);
     startDelete(async () => {
-      await deletePlaceAction(tripId, place.id);
+      await deletePlaceAction(tripId, place.id).catch((thrown) =>
+        setDeleteError(failureText(thrown, DELETE_FAILED)),
+      );
     });
   }
 
@@ -146,6 +154,11 @@ export function PlaceRow({
         {!located && (
           <p className="text-sm text-warn">
             위치 정보를 다시 불러오지 못했어요.
+          </p>
+        )}
+        {deleteError && (
+          <p role="alert" className={errorTextClass}>
+            {deleteError}
           </p>
         )}
       </div>
@@ -273,18 +286,21 @@ function PlaceEditForm({
     return next;
   }
 
-  const [state, formAction, pending] = useActionState(saveAndClose, {
-    values: {
-      // 고치기는 Google id 를 읽지 않는다(parsePlaceEdit). 카카오 장소(#287)는 빈 값.
-      googlePlaceId: place.googlePlaceId ?? "",
-      label: place.label,
-      category: place.category,
-      memo: place.memo ?? "",
+  const [state, formAction, pending] = useActionState(
+    keepOnFailure(saveAndClose),
+    {
+      values: {
+        // 고치기는 Google id 를 읽지 않는다(parsePlaceEdit). 카카오 장소(#287)는 빈 값.
+        googlePlaceId: place.googlePlaceId ?? "",
+        label: place.label,
+        category: place.category,
+        memo: place.memo ?? "",
+      },
+      errors: {},
+      formError: null,
+      savedAt: null,
     },
-    errors: {},
-    formError: null,
-    savedAt: null,
-  });
+  );
   const idPrefix = useId();
   const labelRef = useRef<HTMLInputElement>(null);
 
@@ -298,14 +314,6 @@ function PlaceEditForm({
       noValidate
       className={`flex flex-col gap-4 ${cardClass}`}
     >
-      {state.formError && (
-        <p
-          role="alert"
-          className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-        >
-          {state.formError}
-        </p>
-      )}
       <PlaceFieldInputs
         idPrefix={idPrefix}
         values={state.values}
@@ -319,6 +327,7 @@ function PlaceEditForm({
           error={state.errors.region}
         />
       )}
+      <FormAlert message={state.formError} result={state} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : "저장"}

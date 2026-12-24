@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { failureText } from "@/app/trips/action-failure";
 import { errorTextClass, primaryButtonClass } from "@/app/ui/styles";
 import { joinTripAction } from "./actions";
 
@@ -11,7 +12,9 @@ export function JoinButton({ token }: { token: string }) {
   function onClick() {
     startTransition(async () => {
       // 성공하면 서버가 여행 화면으로 보낸다. 돌아오는 것은 실패뿐이다.
-      const result = await joinTripAction(token);
+      const result = await joinTripAction(token).catch((thrown) => ({
+        error: failureText(thrown),
+      }));
       setError(result.error);
     });
   }

@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/session";
 import { todayInSeoul } from "@/lib/trip-dates";
 import { EMPTY_TRIP_FIELDS } from "@/lib/trip-input";
 import { createTripAction } from "../actions";
+import { ADD_FAILED } from "../messages";
 import { TripForm } from "../trip-form";
 
 export default function NewTripPage() {
@@ -37,6 +38,7 @@ async function NewTripForm() {
       submitLabel="만들기"
       cancelHref="/"
       kindChoice={kakaoMapsEnabled()}
+      failedMessage={ADD_FAILED}
     />
   );
 }

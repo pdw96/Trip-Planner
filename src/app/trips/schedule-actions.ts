@@ -1015,6 +1015,7 @@ async function updateBone(
       errors: {},
       formError: peopleSaved ? MONEY_SAVE_FAILED : PEOPLE_SAVE_FAILED,
       savedAt: prev.savedAt,
+      itemSaved: true,
     };
   }
   return { values, errors: {}, formError: null, savedAt: Date.now() };
@@ -1186,6 +1187,7 @@ export async function updateScheduleItemAction(
       errors: {},
       formError: MONEY_SAVE_FAILED,
       savedAt: prev.savedAt,
+      itemSaved: true,
     };
   }
   return { values, errors: {}, formError: null, savedAt: Date.now() };

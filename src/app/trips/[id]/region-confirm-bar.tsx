@@ -7,6 +7,7 @@ import {
   closedValue,
   type SeenRegion,
 } from "@/lib/region-confirm";
+import { failureText } from "../action-failure";
 import { confirmTripRegionsAction } from "../place-actions";
 
 // [닫기]를 누르면 이 브라우저의 localStorage 에 그때 보이던 장소 id 만 적는다(#277, 사용자 결정 2026-12-14).
@@ -63,7 +64,9 @@ export function RegionConfirmBar({
 
   function onConfirm() {
     startTransition(async () => {
-      const result = await confirmTripRegionsAction(tripId, seen);
+      const result = await confirmTripRegionsAction(tripId, seen).catch(
+        (thrown) => ({ error: failureText(thrown) }),
+      );
       setError(result.error);
     });
   }

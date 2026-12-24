@@ -37,6 +37,7 @@ import {
   type TravelLinePart,
   travelLineParts,
 } from "@/lib/travel-lines";
+import { FormAlert } from "../form-alert";
 import { ORDER_SAVE_FAILED, ORDER_TIME_RULE } from "../messages";
 import { reorderScheduleItemsAction } from "../schedule-actions";
 import { useDayRoute } from "./day-route-store";
@@ -344,7 +345,12 @@ export function ScheduleDayItems({
           {notice}
         </p>
       )}
-      {moved && <output className="block text-sm text-sub">{moved}</output>}
+      {moved &&
+        (moved.failed ? (
+          <FormAlert message={moved.text} result={moved} />
+        ) : (
+          <output className="block text-sm text-sub">{moved.text}</output>
+        ))}
       {result?.ok &&
         result.notices.map((notice) => (
           <p key={notice} className="text-sm text-sub break-words">

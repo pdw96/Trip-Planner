@@ -2,6 +2,15 @@
 
 export const SAVE_FAILED = "저장하지 못했어요. 잠시 후 다시 시도해 주세요.";
 
+// 넣기(새 일정·장소·지출·여행)가 결과 없이 끊겼을 때(#337). 서버가 저장한 뒤 응답만 끊겼을 수 있어 두 번 들어갈 수 있음을 알린다.
+export const ADD_FAILED =
+  "저장하지 못했을 수 있어요. 다시 저장한 뒤 두 개가 보이면 하나를 지워 주세요.";
+
+export const DELETE_FAILED = "삭제하지 못했어요. 잠시 후 다시 시도해 주세요.";
+
+export const APP_UPDATED =
+  "앱이 새로 바뀌어 저장하지 못했어요. 화면을 새로 고친 뒤 다시 해 주세요.";
+
 export const PLACE_DUPLICATE = "이미 목록에 있는 장소예요.";
 
 export const PLACE_NOT_FOUND = "장소를 찾지 못했어요. 다시 검색해 주세요.";

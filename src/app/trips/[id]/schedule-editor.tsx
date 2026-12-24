@@ -35,8 +35,9 @@ import {
   type ScheduleFormState,
 } from "@/lib/schedule-input";
 import { placeSearchAvailable } from "@/lib/trip-kind";
+import { failureText, keepOnFailure } from "../action-failure";
 import { setScheduleItemActualAction } from "../budget-actions";
-import { SAVE_FAILED } from "../messages";
+import { ADD_FAILED, DELETE_FAILED, SAVE_FAILED } from "../messages";
 import {
   createScheduleItemAction,
   deleteScheduleItemAction,
@@ -154,9 +155,12 @@ type OpenState = {
   // 새 일정은 내 일정(잔뼈)만, 금액은 내 돈 쪽만(서버가 같은 규칙으로 막는다). 보기만은 잔뼈 장소를 Google 로 고른다.
   spineReadOnly: boolean;
   // 고른 날을 보다가 일정의 날짜를 옮기면 그 날 목록 아래에 잠깐 보이는 안내(#53 §5.4.1).
-  moved: { fromDate: string; text: string } | null;
-  setMoved: (moved: { fromDate: string; text: string } | null) => void;
+  moved: Moved | null;
+  setMoved: (moved: Moved | null) => void;
 };
+
+// failed: 일정은 옮겼지만 금액·같이 갈 사람은 저장하지 못함(#337). 놓치지 않게 다음 저장까지 남긴다.
+type Moved = { fromDate: string; text: string; failed: boolean };
 
 const OpenContext = createContext<OpenState | null>(null);
 
@@ -233,16 +237,16 @@ export function useNaverMap(): NaverRule {
 
 const MOVED_VISIBLE_MS = 4000;
 
-// 이 날에서 다른 날로 옮긴 일정의 안내 글자(잠깐만). 없으면 null.
-export function useMovedNotice(date: string): string | null {
+// 이 날에서 다른 날로 옮긴 일정의 안내(잠깐만. 저장하지 못한 것이 있으면 남는다). 없으면 null.
+export function useMovedNotice(date: string): Moved | null {
   const { moved, setMoved } = useOpen();
   const mine = moved?.fromDate === date ? moved : null;
   useEffect(() => {
-    if (!mine) return;
+    if (!mine || mine.failed) return;
     const timer = setTimeout(() => setMoved(null), MOVED_VISIBLE_MS);
     return () => clearTimeout(timer);
   }, [mine, setMoved]);
-  return mine?.text ?? null;
+  return mine;
 }
 
 export function AddScheduleItem({
@@ -286,7 +290,10 @@ export function AddScheduleItem({
     return (
       <ScheduleItemForm
         mode="add"
-        action={createScheduleItemAction.bind(null, tripId, date)}
+        action={keepOnFailure(
+          createScheduleItemAction.bind(null, tripId, date),
+          ADD_FAILED,
+        )}
         initialValues={{ ...EMPTY_SCHEDULE_FIELDS, date }}
         places={places}
         searchEnabled={searchEnabled}
@@ -303,7 +310,10 @@ export function AddScheduleItem({
   return (
     <ScheduleItemForm
       mode="add"
-      action={createScheduleItemAction.bind(null, tripId, date)}
+      action={keepOnFailure(
+        createScheduleItemAction.bind(null, tripId, date),
+        ADD_FAILED,
+      )}
       initialValues={{ ...EMPTY_SCHEDULE_FIELDS, date }}
       places={places}
       searchEnabled={searchEnabled}
@@ -448,8 +458,11 @@ export function ScheduleItemRow({
 
   function onDelete() {
     if (!window.confirm("이 일정을 삭제할까요?")) return;
+    setError(null);
     startDelete(async () => {
-      await deleteScheduleItemAction(tripId, item.id);
+      await deleteScheduleItemAction(tripId, item.id).catch((thrown) =>
+        setError(failureText(thrown, DELETE_FAILED)),
+      );
     });
   }
 
@@ -459,8 +472,8 @@ export function ScheduleItemRow({
       return;
     setError(null);
     startLeave(async () => {
-      await leaveScheduleItemAction(tripId, item.id).catch(() =>
-        setError(SAVE_FAILED),
+      await leaveScheduleItemAction(tripId, item.id).catch((thrown) =>
+        setError(failureText(thrown)),
       );
     });
   }
@@ -477,12 +490,24 @@ export function ScheduleItemRow({
       prev,
       formData,
     );
-    // 저장하는 사이 다른 입력칸을 열었으면 그것은 그대로 둔다.
-    if (next.savedAt !== prev.savedAt) {
+    const to = formData.get("date");
+    const target = dateOptions.find((option) => option.value === to);
+    if (next.itemSaved && to !== item.date) {
+      // 일정만 옮겨지고 금액·사람은 저장하지 못했다. 양식은 옮겨 간 자리에서 새로 그려져 오류와 적은 값을 잃으므로
+      // 닫고, 떠난 날 목록 아래에 남겨 알린다(#337).
       setOpenKey((current) => (current === key ? null : current));
+      setMoved({
+        fromDate: item.date,
+        text: target?.dayNumber
+          ? `${target.dayNumber}일차로 옮겼어요. ${next.formError}`
+          : (next.formError ?? ""),
+        failed: true,
+      });
+    } else if (next.savedAt !== prev.savedAt) {
+      // 저장하는 사이 다른 입력칸을 열었으면 그것은 그대로 둔다.
+      setOpenKey((current) => (current === key ? null : current));
+      setMoved(null);
       // 그날만 보거나 긴 여행의 다른 묶음으로 옮겼으면 줄이 사라지므로 어디로 갔는지 알린다.
-      const to = formData.get("date");
-      const target = dateOptions.find((option) => option.value === to);
       if (
         (selected !== "all" || (typeof to === "string" && !inView(to))) &&
         to !== item.date &&
@@ -491,6 +516,7 @@ export function ScheduleItemRow({
         setMoved({
           fromDate: item.date,
           text: `${target.dayNumber}일차로 옮겼어요`,
+          failed: false,
         });
       }
     }
@@ -541,7 +567,7 @@ export function ScheduleItemRow({
       <li ref={setNodeRef} style={sortStyle}>
         <ScheduleItemForm
           mode="edit"
-          action={saveAndClose}
+          action={keepOnFailure(saveAndClose)}
           tripId={tripId}
           initialValues={{
             ...EMPTY_SCHEDULE_FIELDS,
@@ -577,6 +603,7 @@ export function ScheduleItemRow({
           }
           onDelete={onDelete}
           deleting={deleting}
+          deleteError={error}
         />
       </li>
     );
@@ -600,7 +627,9 @@ export function ScheduleItemRow({
     return (
       <li ref={setNodeRef} style={sortStyle}>
         <ScheduleMoneyForm
-          action={setScheduleItemMineMoneyAction.bind(null, tripId, item.id)}
+          action={keepOnFailure(
+            setScheduleItemMineMoneyAction.bind(null, tripId, item.id),
+          )}
           initialValues={{
             ...EMPTY_SCHEDULE_FIELDS,
             date: item.date,

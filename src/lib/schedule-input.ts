@@ -97,6 +97,9 @@ export type ScheduleFormState = {
   formError: string | null;
   savedAt: number | null;
   notice?: string | null;
+  // 고치기: 일정은 저장됐고 금액·같이 갈 사람만 저장하지 못함(formError 가 그 문구). 날짜를 옮겼으면 줄이 다른 날 칸에서
+  // 새로 그려져 양식이 이 상태를 잃으므로, 화면이 양식을 닫고 옮긴 안내에 함께 알린다(#337).
+  itemSaved?: true;
 };
 
 export const EMPTY_SCHEDULE_FIELDS: ScheduleFields = {
