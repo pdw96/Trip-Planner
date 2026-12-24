@@ -1,15 +1,15 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useId, useOptimistic, useState, useTransition } from "react";
 import type { MemberRole } from "@/db/schema";
+import { failureText } from "../action-failure";
 import {
   leaveTripAction,
   removeMemberAction,
   setMemberRoleAction,
   transferOwnershipAction,
 } from "../member-actions";
-import { SAVE_FAILED } from "../messages";
+import { OUTCOME_UNKNOWN } from "../messages";
 
 const linkButtonClass =
   "shrink-0 text-sm text-danger hover:underline disabled:opacity-50";
@@ -35,7 +35,9 @@ export function RemoveMemberButton({
       return;
     }
     startTransition(async () => {
-      const result = await removeMemberAction(tripId, memberUserId);
+      const result = await removeMemberAction(tripId, memberUserId).catch(
+        (thrown) => ({ error: failureText(thrown, OUTCOME_UNKNOWN) }),
+      );
       setError(result.error);
     });
   }
@@ -81,7 +83,9 @@ export function TransferOwnerButton({
       return;
     }
     startTransition(async () => {
-      const result = await transferOwnershipAction(tripId, memberUserId);
+      const result = await transferOwnershipAction(tripId, memberUserId).catch(
+        (thrown) => ({ error: failureText(thrown, OUTCOME_UNKNOWN) }),
+      );
       setError(result.error);
     });
   }
@@ -118,7 +122,9 @@ export function LeaveTripButton({ tripId }: { tripId: string }) {
       return;
     }
     startTransition(async () => {
-      const result = await leaveTripAction(tripId);
+      const result = await leaveTripAction(tripId).catch((thrown) => ({
+        error: failureText(thrown, OUTCOME_UNKNOWN),
+      }));
       setError(result.error);
     });
   }
@@ -175,8 +181,7 @@ export function MemberRoleToggle({
         setError(result.error);
       } catch (thrown) {
         // 찾을 수 없음(그 사이 나간 사람 등)은 Next 가 처리하게 둔다. 연결이 끊긴 것은 같은 실패 문구로.
-        unstable_rethrow(thrown);
-        setError(SAVE_FAILED);
+        setError(failureText(thrown));
       }
     });
   }

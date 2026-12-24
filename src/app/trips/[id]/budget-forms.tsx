@@ -29,6 +29,7 @@ import {
   type ExtraItemFields,
 } from "@/lib/budget-input";
 import { type BudgetMode, isBudgetMode, type Side } from "@/lib/budget-wallets";
+import { failureText, keepOnFailure } from "../action-failure";
 import {
   type BudgetSettingsFormState,
   createExtraItemAction,
@@ -37,6 +38,8 @@ import {
   saveBudgetSettingsAction,
   updateExtraItemAction,
 } from "../budget-actions";
+import { FormAlert } from "../form-alert";
+import { ADD_FAILED, DELETE_FAILED } from "../messages";
 import { LockIcon, PrivateBadge } from "./budget-meter";
 import type { PanelBudget, PanelExtra } from "./map-types";
 import {
@@ -78,18 +81,6 @@ function closingOnSave<S extends { savedAt: number | null }>(
     if (next.savedAt !== prev.savedAt) onClose();
     return next;
   };
-}
-
-function FormError({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <p
-      role="alert"
-      className="rounded-[10px] bg-danger/10 px-4 py-3 text-sm text-danger"
-    >
-      {message}
-    </p>
-  );
 }
 
 function FieldError({ id, message }: { id: string; message?: string }) {
@@ -181,14 +172,20 @@ export function BudgetSettingsForm({
   const [state, formAction, pending] = useActionState<
     BudgetSettingsFormState,
     FormData
-  >(closingOnSave(saveBudgetSettingsAction.bind(null, tripId), onClose), {
-    values: config
-      ? settingsFields(config)
-      : { ...EMPTY_BUDGET_SETTINGS_FIELDS, ...startValues },
-    errors: {},
-    formError: null,
-    savedAt: null,
-  });
+  >(
+    closingOnSave(
+      keepOnFailure(saveBudgetSettingsAction.bind(null, tripId)),
+      onClose,
+    ),
+    {
+      values: config
+        ? settingsFields(config)
+        : { ...EMPTY_BUDGET_SETTINGS_FIELDS, ...startValues },
+      errors: {},
+      formError: null,
+      savedAt: null,
+    },
+  );
   // 모임 값 칸을 고쳤는가(#89 최종 리뷰 I1). 서버는 이것이 "1" 일 때만 모임 설정을 쓴다(처음 정하기는 언제나).
   // 오류로 칸을 다시 그려도 남도록 다시 그리지 않는 이 컴포넌트에 둔다. 한번 고치면 되돌려도 켜 둔다.
   const [sharedDirty, setSharedDirty] = useState(config === null);
@@ -209,7 +206,6 @@ export function BudgetSettingsForm({
     >
       <input type="hidden" name="sharedDirty" value={sharedDirty ? "1" : ""} />
       <input type="hidden" name="myDirty" value={myDirty ? "1" : ""} />
-      <FormError message={state.formError} />
       {mineOnly ? (
         <MineOnlyFields key={resultKey(state)} state={state} />
       ) : (
@@ -222,6 +218,7 @@ export function BudgetSettingsForm({
           focus={focus}
         />
       )}
+      <FormAlert message={state.formError} result={state} />
       <div className="flex gap-2">
         <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : "저장"}
@@ -567,8 +564,8 @@ export function ExtraItemForm({
   onClose: () => void;
 }) {
   const action = item
-    ? updateExtraItemAction.bind(null, tripId, item.id)
-    : createExtraItemAction.bind(null, tripId);
+    ? keepOnFailure(updateExtraItemAction.bind(null, tripId, item.id))
+    : keepOnFailure(createExtraItemAction.bind(null, tripId), ADD_FAILED);
   const [state, formAction, pending] = useActionState<
     ExtraItemFormState,
     FormData
@@ -579,19 +576,30 @@ export function ExtraItemForm({
     savedAt: null,
   });
   const [deleting, startDelete] = useTransition();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   function onDelete() {
     if (!item || !window.confirm("이 항목을 삭제할까요?")) return;
+    setDeleteError(null);
     startDelete(async () => {
-      await deleteExtraItemAction(tripId, item.id);
+      try {
+        await deleteExtraItemAction(tripId, item.id);
+      } catch (thrown) {
+        setDeleteError(failureText(thrown, DELETE_FAILED));
+        return;
+      }
       onClose();
     });
   }
 
   const busy = pending || deleting;
   return (
-    <form action={formAction} noValidate className={formClass}>
-      <FormError message={state.formError} />
+    <form
+      action={formAction}
+      onSubmit={() => setDeleteError(null)}
+      noValidate
+      className={formClass}
+    >
       <ExtraFields
         key={resultKey(state)}
         state={state}
@@ -600,6 +608,8 @@ export function ExtraItemForm({
         sides={sides}
         rateSource={item?.actual?.rateSource ?? null}
       />
+      <FormAlert message={deleteError} />
+      <FormAlert message={state.formError} result={state} />
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className={primaryButtonClass}>
           {pending ? "저장하는 중…" : "저장"}
