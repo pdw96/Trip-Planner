@@ -4,13 +4,16 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { stagingLoginEnabled } from "@/lib/staging";
+import { isStaging, stagingLoginEnabled } from "@/lib/staging";
 import { stagingLogin } from "@/lib/staging-login-plugin";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
   socialProviders: {
     google: {
+      // 시험 서버는 Google 열쇠 없이 시험 계정만 쓴다. 등록하면 "missing clientId" 경고가 계속 남는다(#343).
+      // 그 밖의 환경은 열쇠가 빠지면 경고가 보여야 하므로 그대로 등록한다.
+      enabled: !isStaging(process.env),
       clientId: process.env.GOOGLE_CLIENT_ID ?? "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
     },
