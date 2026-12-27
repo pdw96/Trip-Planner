@@ -233,7 +233,7 @@ function WalletLine({
             {label}
             {day ? (
               <span>
-                {day.dayNumber}일차 {money(dayEstimate)}
+                {day.dayNumber}일차 예상 {money(dayEstimate)}
               </span>
             ) : (
               <span>
