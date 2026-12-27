@@ -11,7 +11,7 @@ paths:
 
 # 워크플로·의존성·도구 설정
 
-`docs/status.md` '알아 둘 것' 에서 옮겼다. Dependabot PR 처리 절차는 `dependabot-pr` 스킬.
+Dependabot PR 처리 절차는 `dependabot-pr` 스킬.
 
 ## GitHub Actions
 

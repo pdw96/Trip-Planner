@@ -6,10 +6,11 @@
       "Bash(npm run typecheck)",
       "Bash(npm run build)",
       "Bash(npm run db:generate)",
+      "Bash(npm run db:migrate)",
       "Bash(npx biome check:*)",
       "Bash(node --test '.github/scripts/*.test.mjs')"
     ],
-    "ask": ["Bash(npm run db:migrate:*)", "Bash(npx drizzle-kit migrate:*)"],
+    "ask": ["Bash(npx drizzle-kit migrate:*)"],
     "deny": [
       "Read(./.env)",
       "Read(./.env.local)",
