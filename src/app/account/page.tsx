@@ -69,7 +69,7 @@ async function AccountContent() {
         </p>
       </section>
       <div className="flex justify-start">
-        <SignOutButton />
+        <SignOutButton align="start" />
       </div>
       <section className="flex flex-col gap-2 border-t border-rule pt-6">
         <h2 className={subTitleClass}>계정</h2>

@@ -4,6 +4,9 @@ import { useState } from "react";
 import { buttonClass, errorTextClass, quietButtonClass } from "@/app/ui/styles";
 import { authClient } from "@/lib/auth-client";
 
+// authClient 는 연결이 끊기면 error 를 돌려주지 않고 던진다(#339). 받지 않으면 버튼이 눌리지 않는 채로 남는다.
+const lostConnection = () => ({ error: true });
+
 // 로그인 버튼은 첫 화면의 유일한 할 일이라 한 단계 크게(48px).
 const signInClass = buttonClass("secondary", "large");
 
@@ -19,10 +22,9 @@ export function GoogleSignInButton({
   async function signIn() {
     setPending(true);
     setFailed(false);
-    const { error } = await authClient.signIn.social({
-      provider: "google",
-      callbackURL,
-    });
+    const { error } = await authClient.signIn
+      .social({ provider: "google", callbackURL })
+      .catch(lostConnection);
     // 성공하면 Google 로 이동하므로 여기까지 오는 것은 실패한 경우뿐입니다.
     if (error) {
       setFailed(true);
@@ -49,14 +51,15 @@ export function GoogleSignInButton({
   );
 }
 
-export function SignOutButton() {
+// align: 놓인 자리의 정렬. 실패 문구가 버튼보다 넓어도 버튼이 옆으로 밀리지 않게 자리와 맞춘다.
+export function SignOutButton({ align = "end" }: { align?: "start" | "end" }) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
   async function signOut() {
     setPending(true);
     setFailed(false);
-    const { error } = await authClient.signOut();
+    const { error } = await authClient.signOut().catch(lostConnection);
     if (error) {
       setFailed(true);
       setPending(false);
@@ -67,7 +70,9 @@ export function SignOutButton() {
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div
+      className={`flex flex-col gap-1 ${align === "start" ? "items-start" : "items-end"}`}
+    >
       <button
         type="button"
         className={quietButtonClass}

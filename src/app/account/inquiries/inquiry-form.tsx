@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { failureText } from "@/app/trips/action-failure";
 import {
   buttonClass,
   errorTextClass,
@@ -9,12 +10,43 @@ import {
   quietButtonClass,
 } from "@/app/ui/styles";
 import { INQUIRY_BODY_MAX } from "@/lib/inquiry-input";
+import { submittedValues } from "@/lib/submitted-values";
 import {
   deleteInquiryAction,
   type InquiryDeleteState,
   type InquiryFormState,
   sendInquiryAction,
 } from "./actions";
+import { INQUIRY_DELETE_FAILED, INQUIRY_SEND_UNSURE } from "./messages";
+
+const EMPTY_VALUES = { body: "", tripId: "" };
+
+// 요청이 결과 없이 끊기면 오류 화면 대신 적은 글을 두고 문구만 보인다(#339).
+async function send(
+  prev: InquiryFormState,
+  formData: FormData,
+): Promise<InquiryFormState> {
+  try {
+    return await sendInquiryAction(prev, formData);
+  } catch (thrown) {
+    return {
+      error: failureText(thrown, INQUIRY_SEND_UNSURE),
+      values: submittedValues(EMPTY_VALUES, formData),
+    };
+  }
+}
+
+// 다시 지워도 되는 일이라(이미 없으면 목록만 새로 그림) 다시 하라고 알린다.
+async function remove(
+  prev: InquiryDeleteState,
+  formData: FormData,
+): Promise<InquiryDeleteState> {
+  try {
+    return await deleteInquiryAction(prev, formData);
+  } catch (thrown) {
+    return { error: failureText(thrown, INQUIRY_DELETE_FAILED) };
+  }
+}
 
 // 문의 보내기(#144). React 는 액션이 끝나면 양식을 비운다. 실패하면 액션이 돌려준 값으로, 성공하면 빈 칸으로
 // 칸들을 새로 그린다(state 가 바뀔 때마다 key 를 바꿔 다시 만든다 — 글자 수도 함께 맞춰진다).
@@ -26,7 +58,7 @@ export function InquiryForm({
   const [state, formAction, pending] = useActionState<
     InquiryFormState,
     FormData
-  >(sendInquiryAction, null);
+  >(send, null);
   const [round, setRound] = useState(0);
   const [lastState, setLastState] = useState(state);
   if (state !== lastState) {
@@ -35,9 +67,7 @@ export function InquiryForm({
   }
   const error = state !== null && "error" in state ? state.error : null;
   const values =
-    state !== null && "values" in state
-      ? state.values
-      : { body: "", tripId: "" };
+    state !== null && "values" in state ? state.values : EMPTY_VALUES;
   const sent = state !== null && "sent" in state;
 
   return (
@@ -121,11 +151,12 @@ function InquiryFields({
   );
 }
 
+// 양식은 contents 라 단추와 실패 문구가 부르는 쪽의 줄(flex-wrap)에 바로 놓인다. 문구는 한 줄을 다 써서 날짜 칸을 좁히지 않는다.
 export function DeleteInquiryButton({ id }: { id: string }) {
   const [state, formAction, pending] = useActionState<
     InquiryDeleteState,
     FormData
-  >(deleteInquiryAction, null);
+  >(remove, null);
   return (
     <form
       action={formAction}
@@ -134,18 +165,18 @@ export function DeleteInquiryButton({ id }: { id: string }) {
           event.preventDefault();
         }
       }}
-      className="flex shrink-0 flex-col items-end"
+      className="contents"
     >
       <input type="hidden" name="id" value={id} />
       <button
         type="submit"
         disabled={pending}
-        className={`${quietButtonClass} text-[13px]`}
+        className={`${quietButtonClass} shrink-0 text-[13px]`}
       >
         {pending ? "지우는 중…" : "지우기"}
       </button>
       {state?.error && (
-        <p role="alert" className={errorTextClass}>
+        <p role="alert" className={`${errorTextClass} basis-full`}>
           {state.error}
         </p>
       )}
