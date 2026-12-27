@@ -18,3 +18,11 @@ Trace each changed path through its callers and tests. Write findings in Korean.
 - **Approvals and disclosure.** Check risky paths against the [human gate](.github/scripts/human-gate.mjs) and production permission changes against the [access log](docs/access-rights.md). Report exposed secrets or member data through [SECURITY.md](SECURITY.md).
 
 State which checks ran and what remains unverified. Use the Node.js version, commands, and build-only test values in the [CI workflow](.github/workflows/ci.yml).
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
