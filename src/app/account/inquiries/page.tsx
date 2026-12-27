@@ -61,8 +61,8 @@ async function InquiriesContent() {
           <ul className="flex flex-col gap-3">
             {mine.map((q) => (
               <li key={q.id} className={`${cardClass} flex flex-col gap-2`}>
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-[13px] text-sub">
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                  <p className="min-w-0 flex-1 break-words text-[13px] text-sub">
                     {inquiryDate(q.createdAt)} ·{" "}
                     {q.answeredAt ? (
                       <span className="font-semibold text-ok">답했어요</span>

@@ -14,6 +14,9 @@ import { OUTCOME_UNKNOWN } from "../messages";
 const linkButtonClass =
   "shrink-0 text-sm text-danger hover:underline disabled:opacity-50";
 
+// 단추와 실패 문구는 부르는 쪽의 줄(flex-wrap)에 바로 놓인다(contents). 문구는 맨 뒤 한 줄을 다 써서 이름을 좁히거나 단추를 밀지 않는다.
+const rowErrorClass = "order-last basis-full text-xs text-danger";
+
 export function RemoveMemberButton({
   tripId,
   memberUserId,
@@ -43,7 +46,7 @@ export function RemoveMemberButton({
   }
 
   return (
-    <span className="flex flex-col items-end">
+    <span className="contents">
       <button
         type="button"
         onClick={onClick}
@@ -53,7 +56,7 @@ export function RemoveMemberButton({
         {pending ? "내보내는 중…" : "내보내기"}
       </button>
       {error && (
-        <span role="alert" className="text-xs text-danger">
+        <span role="alert" className={rowErrorClass}>
           {error}
         </span>
       )}
@@ -91,7 +94,7 @@ export function TransferOwnerButton({
   }
 
   return (
-    <span className="flex flex-col items-end">
+    <span className="contents">
       <button
         type="button"
         onClick={onClick}
@@ -101,7 +104,7 @@ export function TransferOwnerButton({
         {pending ? "넘기는 중…" : "주인 넘기기"}
       </button>
       {error && (
-        <span role="alert" className="text-xs text-danger">
+        <span role="alert" className={rowErrorClass}>
           {error}
         </span>
       )}
@@ -130,7 +133,7 @@ export function LeaveTripButton({ tripId }: { tripId: string }) {
   }
 
   return (
-    <span className="flex flex-col items-end">
+    <span className="contents">
       <button
         type="button"
         onClick={onClick}
@@ -140,7 +143,7 @@ export function LeaveTripButton({ tripId }: { tripId: string }) {
         {pending ? "나가는 중…" : "나가기"}
       </button>
       {error && (
-        <span role="alert" className="text-xs text-danger">
+        <span role="alert" className={rowErrorClass}>
           {error}
         </span>
       )}
@@ -187,8 +190,8 @@ export function MemberRoleToggle({
   }
 
   return (
-    <span className="flex shrink-0 flex-col items-end gap-1">
-      <span className="flex items-center gap-1.5">
+    <span className="contents">
+      <span className="flex shrink-0 items-center gap-1.5">
         <span aria-hidden className="text-xs text-sub">
           권한
         </span>
@@ -218,7 +221,7 @@ export function MemberRoleToggle({
         </span>
       </span>
       {error && (
-        <span id={`${id}-error`} role="alert" className="text-xs text-danger">
+        <span id={`${id}-error`} role="alert" className={rowErrorClass}>
           {error}
         </span>
       )}

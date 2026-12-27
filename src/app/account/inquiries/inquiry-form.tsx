@@ -151,6 +151,7 @@ function InquiryFields({
   );
 }
 
+// 양식은 contents 라 단추와 실패 문구가 부르는 쪽의 줄(flex-wrap)에 바로 놓인다. 문구는 한 줄을 다 써서 날짜 칸을 좁히지 않는다.
 export function DeleteInquiryButton({ id }: { id: string }) {
   const [state, formAction, pending] = useActionState<
     InquiryDeleteState,
@@ -164,18 +165,18 @@ export function DeleteInquiryButton({ id }: { id: string }) {
           event.preventDefault();
         }
       }}
-      className="flex shrink-0 flex-col items-end"
+      className="contents"
     >
       <input type="hidden" name="id" value={id} />
       <button
         type="submit"
         disabled={pending}
-        className={`${quietButtonClass} text-[13px]`}
+        className={`${quietButtonClass} shrink-0 text-[13px]`}
       >
         {pending ? "지우는 중…" : "지우기"}
       </button>
       {state?.error && (
-        <p role="alert" className={errorTextClass}>
+        <p role="alert" className={`${errorTextClass} basis-full`}>
           {state.error}
         </p>
       )}
