@@ -51,7 +51,8 @@ export function GoogleSignInButton({
   );
 }
 
-export function SignOutButton() {
+// align: 놓인 자리의 정렬. 실패 문구가 버튼보다 넓어도 버튼이 옆으로 밀리지 않게 자리와 맞춘다.
+export function SignOutButton({ align = "end" }: { align?: "start" | "end" }) {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -69,7 +70,9 @@ export function SignOutButton() {
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div
+      className={`flex flex-col gap-1 ${align === "start" ? "items-start" : "items-end"}`}
+    >
       <button
         type="button"
         className={quietButtonClass}

@@ -64,7 +64,10 @@ export async function MembersSection({
             {people.map((person) => {
               const isMe = person.userId === userId;
               return (
-                <li key={person.userId} className="flex items-center gap-3">
+                <li
+                  key={person.userId}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                >
                   <Avatar name={person.name} image={person.image} />
                   <span className="flex min-w-0 flex-1 flex-col items-start">
                     <span className="max-w-full break-words">
@@ -81,7 +84,7 @@ export async function MembersSection({
                     {/* 주인의 사람별 동작은 이름 아래 한 줄에(390px 에서 권한 고르기와 한 줄에 다 들어가지 않는다).
                         권한은 transferTripOwnership·removeMember 의 주인 조건이 막는다. */}
                     {trip.isOwner && !person.isOwner && (
-                      <span className="flex items-start gap-3">
+                      <span className="flex flex-wrap items-start gap-x-3">
                         <TransferOwnerButton
                           tripId={trip.id}
                           memberUserId={person.userId}
