@@ -1021,6 +1021,8 @@ async function updateBone(
     }
     notFound();
   }
+  // 저장한 날짜를 돌려준다(updateScheduleItemAction 과 같음, #347).
+  const saved = { ...values, date: input.date };
   const peopleSaved = await savePeople(userId, tripId, item.id, people);
   const moneySaved = await writeMoney(
     userId,
@@ -1033,14 +1035,19 @@ async function updateBone(
   if (!peopleSaved || !moneySaved) {
     // 일정은 저장됐다. 양식을 연 채 알리고, 다시 저장하면 같은 일정에 사람·금액만 다시 쓴다.
     return {
-      values,
+      values: saved,
       errors: {},
       formError: peopleSaved ? MONEY_SAVE_FAILED : PEOPLE_SAVE_FAILED,
       savedAt: prev.savedAt,
       itemSaved: true,
     };
   }
-  return { values, errors: {}, formError: null, savedAt: Date.now() };
+  return {
+    values: saved,
+    errors: {},
+    formError: null,
+    savedAt: Date.now(),
+  };
 }
 
 export async function updateScheduleItemAction(
