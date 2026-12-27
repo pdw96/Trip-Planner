@@ -23,7 +23,7 @@ paths:
   - "src/app/trips/**/schedule-day-items.tsx"
   - "src/app/trips/**/*map*"
   - "src/app/trips/**/google-place-search.tsx"
-  - "src/app/trips/**/kakao-place*"
+  - "src/app/trips/**/kakao-*"
   - "src/app/trips/**/kakao-places/**"
   - "src/app/trips/**/naver-places/**"
   - "src/app/trips/**/place-*.tsx"
@@ -53,7 +53,7 @@ paths:
 - **국내 여행에서 Google·네이버를 부르지 않는다**(Google 약관, 설계 '왜'). 국내 여행 화면을 고치면 Playwright 네트워크 기록에서 `googleapis.com`·`gstatic.com`·`maps.google`·`naver` 요청이 0건인지 본다. 공급자는 `placeProvider(kind)`, 켜짐은 `kakaoMapsEnabled()` 하나로만 정한다. 꺼져 있으면 서버도 브라우저도 카카오를 부르지 않는다.
 - **검색어는 회원이 친 글자다.** 주소·쿼리에 싣지 않고(Vercel 요청 로그가 적는다) 로그에도 검색어·장소 이름·좌표를 남기지 않는다.
 - **브라우저가 보낸 좌표·이름은 믿지 않는다.** 카카오에는 장소 id 로 한 곳을 다시 묻는 API 가 없어, 서버가 같은 검색을 다시 불러 그 id 가 있을 때만 쓴다. 못 찾으면 다른 장소를 저장하지 않고 다시 고르게 한다.
-- **저장**: 카카오 값은 장소 id·이름·좌표(와 받은 시각)·시군구 코드뿐. 주소·전화번호·`place_url`·경로는 저장하지 않는다. 운영정책이 "사용자 환경 개선 목적" 의 캐시와 최신 유지를 요구해 30일마다 새로 받는다. 못 찾아도 좌표를 비우지 않는다(Google 과 다르다. 비우면 다시 받을 길이 없다).
+- **저장**: 카카오 값은 장소 id·이름·좌표(와 받은 시각)·시군구 코드뿐이고, 잔뼈(나만 일정)에는 id·좌표만 둔다. 주소·전화번호·`place_url`·경로는 저장하지 않는다. 운영정책이 "사용자 환경 개선 목적" 의 캐시와 최신 유지를 요구해 30일마다 새로 받는다. 못 찾아도 좌표를 비우지 않는다(Google 과 다르다. 비우면 다시 받을 길이 없다).
 - **섞지 않기**: 국내 여행에는 카카오 장소만, 해외·기존 여행에는 Google 장소만(Action 이 먼저 막고 SQL 이 한 번 더). 일정과 장소를 잇는 코드는 Google id 와 카카오 id 둘 다로 잇는다.
 - 키: `KAKAO_REST_API_KEY`(서버 전용, Vercel Production 에만 Sensitive, 머리글 `Authorization: KakaoAK <키>`), `KAKAO_MAPS_DEV`(로컬만). 프리뷰는 키를 받지 않아 검색이 503 이다. JS 키 `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`(공개 값, 카카오 앱의 JavaScript SDK 도메인에 등록한 곳에서만 쓰인다). 세션(Trip-Planner 환경)은 `dapi.kakao.com` 을 허용하고 시험용 REST 키를 네트워크 시크릿(머리글 `Authorization`, 앞말 없음, 값 `KakaoAK <키>` — 설정의 기본 앞말 `Bearer` 로는 카카오가 거절)으로 넣어 둔다(2026-12-18). 서버 코드는 `KAKAO_REST_API_KEY=dummy NODE_USE_ENV_PROXY=1` 로 돌리면 프록시가 키를 바꿔 넣는다. 무료량을 쓰니 시험 호출은 필요한 만큼만.
 - 무료량·비용: 무료 쿼터는 개발자 계정에서 **첫 번째로 활성화한 앱**에만 있다(하루 키워드 검색 100,000, 대중교통 1,000, 지도 JS SDK 300,000). 카카오 앱을 새로 만들거나 키를 바꿀 때 그 계정에 이미 다른 앱이 있는지 먼저 본다. 비즈월렛을 연결하지 않으면 넘어도 요금 없이 실패(`-10`, HTTP 400)만 한다.
