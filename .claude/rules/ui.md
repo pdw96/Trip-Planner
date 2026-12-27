@@ -10,7 +10,7 @@ paths:
 
 # 화면 코드
 
-`docs/status.md` '알아 둘 것' 에서 옮겼다. 브라우저로 확인하는 방법은 `browser-check` 스킬.
+브라우저로 확인하는 방법은 `browser-check` 스킬.
 
 ## 디자인 토큰(#53)
 
@@ -22,7 +22,7 @@ paths:
 
 ## 여행 화면
 
-- 고른 날은 `selected-day.tsx` 하나(`useSelectedDay()`). `onBeforeSelect` 는 고른 날이 **바뀌기 직전**에만 불린다 — 예산 칸이 이를 써서 제자리를 지킨다(#88). 고르지 않은 날·[전체] 전용 칸은 `ShownWhen`(`<div hidden>`)으로 그리되 감춘다.
+- 고른 날은 `selected-day.tsx` 하나(`useSelectedDay()`). 고르지 않은 날·[전체] 전용 칸은 `ShownWhen`(`<div hidden>`)으로 그리되 감춘다.
 - 아래 예산 줄(`budget-dock.tsx`)은 `budget-area.tsx` 가 fragment 로 그려 article 의 직계 자식(sticky bottom-0). 예산 칸이 보이면 transform·opacity + `inert` 로 숨는다. 시트 `<dialog>` 는 그 줄 **밖**에 둔다(줄이 inert 가 되면 안의 모달도 막힌다).
 - 바텀 시트(#97): `touch-action` 은 가장 가까운 스크롤 영역까지만 조상과 합쳐진다. 그래서 시트 칩 줄에 직접 `touch-pan-x`(`DayChips panXOnly`). 위 날짜 줄에 주면 페이지 세로 스크롤이 막힌다. `<dialog>` 의 바깥 판정은 좌표로도 본다(`sheet-dialog.ts`).
 - 그 자리 입력칸은 양식의 effect 가 아니라 저장 action 안에서(같은 전환), 아직 열려 있을 때만 닫는다. 저장하면 줄이 다른 자리로 옮겨 갈 수 있다(`schedule-editor.tsx`).

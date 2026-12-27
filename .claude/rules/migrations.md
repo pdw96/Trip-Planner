@@ -11,8 +11,6 @@ paths:
 
 # 마이그레이션 PR
 
-마이그레이션을 만들거나 고칠 때만 필요한 절차라 `CLAUDE.md` 에서 옮겼다(2026-12-03 회고, 공식 권고: 특정 파일에만 필요한 규칙은 경로 규칙으로). 위 경로의 파일을 읽거나 고치면 Claude Code 가 이 파일을 불러온다.
-
 적용은 Vercel 빌드(`vercel-build` → `scripts/migrate.mjs --deploy`)가 한다(#292): `dev` 머지 뒤 시험 서버 빌드가 시험 DB(`trip_planner_staging`)에, 출시 PR(`dev`→`main`) 머지 뒤 프로덕션 빌드가 프로덕션 DB 에. 출시 머지 = 프로덕션 적용이다. 시험 DB 는 적용 기록이 저장소 목록과 어긋나면(저장소에 없는 해시, 건너뛴 마이그레이션) 빌드가 `drizzle`·`public` 을 비우고 처음부터 다시 만든다(`migrate: 시험 DB 를 비우고 다시 만듦(…)`, 시험 데이터는 사라지고 시험 계정 A·B 는 다시 들어간다).
 
 - 순서: PR 전에 세션이 로컬 개발 DB 에 `npm run db:migrate` 로 적용해 본다 → PR 본문에 쉬운 말 판정(무엇이 바뀌는지, 파괴적인지, 옛 코드와 새 DB 위험)을 적는다(사용자는 SQL 을 읽지 않으니 판정을 SQL 없이도 알 수 있게 쓴다) → Codex 결과를 본 뒤 자동 머지(squash, `dev`) → 시험 서버 빌드가 적용 → 세션이 빌드 로그(Vercel MCP `list_deployment_events`)에서 `migrate: 대상 시험 서버`·`migrate: 적용 <이름>` 과 READY 를 확인하고 그 PR 댓글로 남긴다 → 출시 PR 본문 '마이그레이션' 에 이 PR 의 이름·파괴적 여부·옛 코드와 새 DB 판정을 옮긴다 → 사람이 출시 PR 에서 판정과 시험 서버를 보고 승인 버튼 → 출시 머지(일반 merge) → 프로덕션 빌드가 잠금을 걸고 적용 → 세션이 프로덕션 빌드 로그의 `migrate: 대상 프로덕션`·`migrate: 적용 <이름>` 과 READY 를 출시 PR 댓글로 남긴다. 런타임 오류를 적는 법은 `CLAUDE.md` '이슈 → PR'(알림 기준).

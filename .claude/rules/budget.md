@@ -13,7 +13,7 @@ paths:
 
 # 예산·지출(#14)
 
-`docs/status.md` '알아 둘 것' 에서 옮겼다. 쿼리 권한(지출 행 보이기)은 `.claude/rules/queries.md`.
+쿼리 권한(지출 행 보이기)은 `.claude/rules/queries.md`.
 
 - 금액은 통화 최소 단위 정수(`bigint`, 10^12 미만), 환율은 `numeric(20,10)` "현지 1 = 예산 몇". 돈 계산은 `src/lib/budget.ts` 하나(환율 곱은 BigInt, 행마다 반올림). 통화 목록·자릿수·100 단위 표시(엔·동·루피아)도 거기. tsconfig 대상이 ES2017 이라 BigInt 글자(`10n`) 대신 `BigInt(10)`.
 - 예상은 그 여행의 예정 환율, 실제는 행에 저장한 결제일 환율로 바꾼다. 환율 결정은 `decideRate` 하나. 받기 실패는 예정 환율(`planned`)로 저장하고 다시 저장할 때 다시 받는다. 환율은 `api.frankfurter.dev`(클라우드 환경 허용 호스트).
