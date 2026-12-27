@@ -342,6 +342,7 @@ export async function createKakaoPlace(
 // 이름표가 바뀌면 같은 여행에서 이 장소에 이어진 일정의 place 글자도 새 이름표로 바꾼다.
 // 둘을 한 문(데이터를 바꾸는 CTE)으로 묶어, 장소 행이 바뀐 경우에만 일정 글자도 바뀐다. 두 쪽 모두 접근 조건을 건다.
 // 기록 여행(#103)은 장소가 사본이고 보기만(#104)은 권한이 없어 고치지 않는다(두 쪽 모두 editable 조건, 0행 → false).
+// undefined 인 칸은 고치지 않는다(#347).
 // region 이 있으면 사용자가 고른 지역으로 같은 UPDATE 에서 바꾼다(#133, 출처 'user' → 자동 채우기가 덮어쓰지 않음).
 // 지역 ID 가 표에 있고 서로 맞는지는 호출하는 쪽이 검증했다.
 export async function updatePlace(
@@ -349,9 +350,9 @@ export async function updatePlace(
   tripId: string,
   placeId: string,
   input: {
-    label: string;
-    category: PlaceCategory;
-    memo: string | null;
+    label: string | undefined;
+    category: PlaceCategory | undefined;
+    memo: string | null | undefined;
     region: RegionIds | null;
   },
 ): Promise<boolean> {
@@ -369,7 +370,8 @@ export async function updatePlace(
     db
       .update(places)
       .set({
-        label: input.label,
+        // 자기 값을 다시 쓴다: 고칠 칸이 하나도 없어도 문이 되고, 권한은 아래 조건이 본다.
+        label: input.label ?? sql`${places.label}`,
         category: input.category,
         memo: input.memo,
         ...regionSet,
@@ -380,9 +382,10 @@ export async function updatePlace(
   const updatedItems = db.$with("updated_items").as(
     db
       .update(scheduleItems)
-      .set({ place: input.label })
+      .set({ place: input.label ?? sql`${scheduleItems.place}` })
       .where(
         and(
+          input.label === undefined ? sql`false` : undefined,
           inArray(
             scheduleItems.placeId,
             db.select({ id: updatedPlace.id }).from(updatedPlace),

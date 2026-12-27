@@ -516,7 +516,8 @@ export function ScheduleItemRow({
       prev,
       formData,
     );
-    const to = formData.get("date");
+    // 저장된 날짜. 날짜를 건드리지 않았으면 그 사이 다른 사람이 옮긴 날일 수 있다(#347).
+    const to = next.values.date;
     const target = dateOptions.find((option) => option.value === to);
     const inTrip = dateOptions.some(
       (option) => option.value === item.date && option.dayNumber !== null,
@@ -539,7 +540,7 @@ export function ScheduleItemRow({
       setOpenKey((current) => (current === key ? null : current));
       // 그날만 보거나 긴 여행의 다른 묶음으로 옮겼으면 줄이 사라지므로 어디로 갔는지 알린다.
       const notice: Moved | null =
-        (selected !== "all" || (typeof to === "string" && !inView(to))) &&
+        (selected !== "all" || !inView(to)) &&
         to !== item.date &&
         target?.dayNumber
           ? {
