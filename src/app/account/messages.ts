@@ -8,6 +8,10 @@ export const ACCOUNT_REAUTH_REQUIRED =
 export const ACCOUNT_DELETE_FAILED =
   "탈퇴하지 못했어요. 잠시 후 다시 시도해 주세요.";
 
+// 탈퇴 요청이 결과 없이 끊겼을 때(#339). 이미 탈퇴됐으면 탈퇴 화면이 로그인 화면으로 보낸다.
+export const ACCOUNT_DELETE_UNSURE =
+  "탈퇴됐는지 확인하지 못했어요. 화면을 새로 고쳐 주세요. 로그인 화면이 나오면 탈퇴된 거예요.";
+
 export const ACCOUNT_DELETED_NOTICE =
   "탈퇴했어요. 그동안 이용해 주셔서 고마워요.";
 

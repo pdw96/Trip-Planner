@@ -3,11 +3,24 @@
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { GoogleSignInButton } from "@/app/auth-buttons";
+import { failureText } from "@/app/trips/action-failure";
 import { buttonClass, errorTextClass, quietButtonClass } from "@/app/ui/styles";
 import { authClient } from "@/lib/auth-client";
 import { type DeleteAccountState, deleteAccountAction } from "../actions";
-import { ACCOUNT_REAUTH_REQUIRED } from "../messages";
+import { ACCOUNT_DELETE_UNSURE, ACCOUNT_REAUTH_REQUIRED } from "../messages";
 import { DELETE_ACCOUNT_FORM_ID } from "./heir-select";
+
+// 요청이 결과 없이 끊기면 오류 화면 대신 문구를 보인다(#339). 서버가 이미 탈퇴를 끝냈을 수 있어 새로 고쳐 확인하게 한다.
+async function withdraw(
+  prev: DeleteAccountState,
+  formData: FormData,
+): Promise<DeleteAccountState> {
+  try {
+    return await deleteAccountAction(prev, formData);
+  } catch (thrown) {
+    return { error: failureText(thrown, ACCOUNT_DELETE_UNSURE) };
+  }
+}
 
 // 회원 탈퇴 확인(#141). 체크해야 버튼이 켜진다. 끝나면 쿠키를 지우고(세션 행은 이미 없어 signOut 은 쿠키만 지움)
 // 전체 새로 불러오기로 홈에 간다(클라이언트 이동은 숨겨 보관된 화면에 지운 계정의 데이터를 남긴다, SignOutButton 과 같은 까닭).
@@ -15,7 +28,7 @@ export function DeleteAccountForm() {
   const [state, formAction, pending] = useActionState<
     DeleteAccountState,
     FormData
-  >(deleteAccountAction, null);
+  >(withdraw, null);
   const [checked, setChecked] = useState(false);
   const done = state !== null && "done" in state;
   const error = state !== null && "error" in state ? state.error : null;
