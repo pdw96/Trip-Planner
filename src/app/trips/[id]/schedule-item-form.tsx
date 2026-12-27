@@ -20,6 +20,7 @@ import {
 } from "@/app/ui/styles";
 import type { RateSource } from "@/lib/budget";
 import type { Side } from "@/lib/budget-wallets";
+import { SCHEDULE_BASE_NAMES } from "@/lib/form-base";
 import { existingPlaceIdFor } from "@/lib/schedule";
 import type {
   ScheduleFieldErrors,
@@ -27,6 +28,7 @@ import type {
   ScheduleFormState,
 } from "@/lib/schedule-input";
 import { FormAlert } from "../form-alert";
+import { FormBaseFields } from "../form-base-fields";
 import { PEOPLE_INVALID } from "../messages";
 import { SideSwitch } from "./budget-forms";
 import { PrivateBadge } from "./budget-meter";
@@ -278,6 +280,11 @@ function ScheduleItemFields({
     shared: false,
     mine: false,
   });
+  // 예상 칸을 고친 쪽(#347). 실제만 고쳤으면 예상을 그대로 두라고 알려, 그 사이 다른 사람이 적은 예상을 덮지 않는다.
+  const [estimateDirty, setEstimateDirty] = useState<Record<Side, boolean>>({
+    shared: false,
+    mine: false,
+  });
   const [actualOpen, setActualOpen] = useState<Record<Side, boolean>>({
     shared: actual?.shared.open ?? false,
     mine: actual?.mine.open ?? false,
@@ -423,6 +430,21 @@ function ScheduleItemFields({
         name="sides"
         value={budget ? moneySides.filter((side) => dirty[side]).join(",") : ""}
       />
+      {mode === "edit" && (
+        <>
+          <FormBaseFields
+            initial={Object.fromEntries(
+              SCHEDULE_BASE_NAMES.map((name) => [name, initialValues[name]]),
+            )}
+            values={values}
+          />
+          <input
+            type="hidden"
+            name="estimateKept"
+            value={allSides.filter((side) => !estimateDirty[side]).join(",")}
+          />
+        </>
+      )}
       {budget && (
         <div key={`money-${resultKey(state)}`} className="flex flex-col gap-3">
           {moneySides.length > 1 && (
@@ -455,11 +477,10 @@ function ScheduleItemFields({
               }}
               onChange={(actualChanged) => {
                 markDirty(side);
-                if (actualChanged) {
-                  setActualDirty((current) =>
-                    current[side] ? current : { ...current, [side]: true },
-                  );
-                }
+                const mark = actualChanged ? setActualDirty : setEstimateDirty;
+                mark((current) =>
+                  current[side] ? current : { ...current, [side]: true },
+                );
               }}
             />
           ))}

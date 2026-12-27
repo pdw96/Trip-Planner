@@ -169,15 +169,17 @@ export async function createTrip(
 
 // 바뀐 행이 없으면(없거나 남의 것이거나 id 형식이 틀림) false.
 // 기록 여행(#103)의 여행 정보는 사본이고 보기만(#104)은 권한이 없어 고치지 않는다(editableTrips, 0행 → false).
+// 없는 칸은 고치지 않는다(#347). 날짜는 시작일·종료일을 함께 넘긴다.
 export async function updateTrip(
   userId: string,
   tripId: string,
-  input: TripInput,
+  input: Partial<TripInput>,
 ): Promise<boolean> {
   if (!isUuid(tripId)) return false;
   const rows = await db
     .update(trips)
-    .set(input)
+    // 고칠 칸이 하나도 없어도 문이 되게 자기 값을 다시 쓴다.
+    .set({ ...input, title: input.title ?? sql`${trips.title}` })
     .where(and(eq(trips.id, tripId), editableTrips(userId)))
     .returning({ id: trips.id });
   return rows.length > 0;

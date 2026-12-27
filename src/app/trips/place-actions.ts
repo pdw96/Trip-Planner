@@ -16,6 +16,7 @@ import {
 import { setTripBase } from "@/db/queries/trip-bases";
 import { getTrip } from "@/db/queries/trips";
 import { allowExternalCall } from "@/lib/external-call-limit";
+import { readBase, untouched } from "@/lib/form-base";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
@@ -311,8 +312,13 @@ export async function updatePlaceAction(
 
   let updated: boolean;
   try {
+    // 손대지 않은 칸은 쓰지 않는다(#347, form-base.ts): 화면을 켜 둔 사이 다른 사람이 고친 값을 덮지 않는다.
+    const base = readBase(formData, ["label", "category", "memo"]);
+    const { label, category, memo } = parsed.value;
     updated = await updatePlace(user.id, tripId, placeId, {
-      ...parsed.value,
+      label: untouched(base, values, "label") ? undefined : label,
+      category: untouched(base, values, "category") ? undefined : category,
+      memo: untouched(base, values, "memo") ? undefined : memo,
       region: region ?? null,
     });
   } catch {

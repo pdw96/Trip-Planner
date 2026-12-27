@@ -26,6 +26,7 @@ import { deletePlaceConfirmText } from "@/lib/lodging-days";
 import type { PlaceFormState } from "@/lib/place-input";
 import { failureText, keepOnFailure } from "../action-failure";
 import { FormAlert } from "../form-alert";
+import { FormBaseFields } from "../form-base-fields";
 import { DELETE_FAILED } from "../messages";
 import { deletePlaceAction, updatePlaceAction } from "../place-actions";
 import {
@@ -319,6 +320,14 @@ function PlaceEditForm({
         values={state.values}
         errors={state.errors}
         labelRef={labelRef}
+      />
+      <FormBaseFields
+        initial={{
+          label: place.label,
+          category: place.category,
+          memo: place.memo ?? "",
+        }}
+        values={state.values}
       />
       {withRegion && (
         <RegionField
