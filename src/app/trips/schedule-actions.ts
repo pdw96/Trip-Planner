@@ -1196,6 +1196,8 @@ export async function updateScheduleItemAction(
     notFound();
   }
 
+  // 저장한 날짜를 돌려준다: 다른 사람이 옮긴 날짜가 남았으면 화면이 그 날로 갔다고 알린다(#347).
+  const saved = { ...values, date: parsed.value.date };
   await settleDayOrder(user.id, tripId, parsed.value.date, before, {
     id: itemId,
     time: parsed.value.time,
@@ -1211,14 +1213,19 @@ export async function updateScheduleItemAction(
   if (!moneySaved) {
     // 일정은 저장됐다. 양식을 연 채 알리고, 다시 저장하면 같은 일정에 금액만 다시 쓴다.
     return {
-      values,
+      values: saved,
       errors: {},
       formError: MONEY_SAVE_FAILED,
       savedAt: prev.savedAt,
       itemSaved: true,
     };
   }
-  return { values, errors: {}, formError: null, savedAt: Date.now() };
+  return {
+    values: saved,
+    errors: {},
+    formError: null,
+    savedAt: Date.now(),
+  };
 }
 
 // 일정 칸은 그대로 두고 내 돈 쪽 금액만 쓴다(떼어 낸 기록 #103 의 모두 일정 사본: 사본은 보기만 하고 내 돈만 적는다).
