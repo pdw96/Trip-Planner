@@ -31,7 +31,11 @@ paths:
 
 - `useOptimistic` 전환 안에서 `router.refresh()` 를 부르면 새로 고침이 끝날 때까지 낙관 값이 남는다. 되돌린 뒤 effect 에서 부른다(`schedule-day-items.tsx`).
 - `items.map` 에서 `[이동 줄, 일정 줄]` 배열을 돌려주면 앞에 일정이 들어올 때 뒤 줄이 모두 다시 마운트된다. `<Fragment key={item.id}>` 로 묶는다.
-- `useActionState` 양식은 action 이 끝난 뒤 React 가 `form.reset()` 한다. 제어 `<select value>` 는 첫 항목으로 돌아가니 `region-field.tsx` 처럼 `reset` 이벤트 뒤(microtask) 값을 되돌린다.
+- `useActionState` 양식은 action 이 끝난 뒤(검증 오류여도) React 가 `form.reset()` 한다. select 는 둘 다 고른 값을 잃는다(#285).
+  - 비제어(`defaultValue`)는 **처음 그린** 값으로 돌아간다. 나중에 `defaultValue` 가 바뀌어도 그렇다. 돌려받은 값이나 결과로 `key` 를 걸어 다시 만든다(`place-fields.tsx`, `budget-forms.tsx` 의 `resultKey`).
+  - 제어(`value`)는 첫 항목으로 돌아간다. `region-field.tsx` 처럼 `reset` 이벤트 뒤(microtask) 값을 되돌린다.
+- Server Action 을 부르는 양식·단추는 요청이 결과 없이 끝날 때(연결 끊김, 서버 오류)를 `src/app/trips/action-failure.ts` 로 받는다: 양식은 `keepOnFailure`, 단추는 `failureText`. 받지 않으면 `error.tsx` 로 바뀌어 적던 내용이 사라진다(#337·#339). 여행 화면 양식의 실패 문구는 `FormAlert`(`form-alert.tsx`)로 저장 단추 바로 위에 둔다.
+- 저장된 값을 채워 여는 고치기 양식은 `src/app/trips/form-base-fields.tsx` 로 열 때의 값도 함께 보내고, Server Action 은 손대지 않은 칸을 쓰지 않는다(`src/lib/form-base.ts`, #347). 새 고치기 양식이나 칸에서 빠뜨리면, 켜 둔 화면에서 저장할 때 다른 사람이 그 사이 고친 값이 알림 없이 지워진다.
 - Next 16 Activity 는 지나온 화면을 `display:none` 으로 보관하고 state 를 가진 채 다시 보인다. "어디서 왔는지" 같은 이동 상태를 state 나 `history.state` 에 두지 않는다(새로 고침 때 덮어씀). 직전 주소는 `NavigationTracker`(`src/app/ui/navigation-tracker.tsx`).
 - 탭 화면(#122): 홈 `/`·함께 `/together`·내 여행 `/mine` 은 route group `src/app/(tabs)/` 의 레이아웃만 탭 막대를 그린다. 레이아웃은 감싸는 요소 없이 돌려줘야 `sticky bottom-0` 이 body 기준으로 붙는다. 여행·멤버를 바꾸는 동작의 목록 무효화는 `revalidatePath("/", "layout")`. 홈은 칸을 쌓는 구조(`HomeScreen`)라 칸 하나로 더한다.
 - 앱 안 브라우저 판별은 `src/lib/in-app-browser.ts`. 판별 문자열은 앱 업데이트로 바뀔 수 있다. 초대 링크는 `/invite#<토큰>`(`#` 뒤는 서버로 가지 않는다).

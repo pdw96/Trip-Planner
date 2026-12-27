@@ -21,4 +21,4 @@ paths:
 - 통화 바꾸기 규칙(설계 §5.2)은 `upsertTripBudget` 한 문 안에서 확인한다. 설정 저장과 금액 쓰기가 동시에 일어나는 경쟁은 막지 못한다(#120).
 - 카드 양식은 저장 동작 안에서 닫는다(`budget-forms.tsx` 의 `closingOnSave`). 저장으로 카드 모양이 바뀌면 양식이 새 자리에서 다시 그려져 effect 로는 닫히지 않는다.
 - 지도 첫 탭은 여행 중이면 "오늘"이다. 예산이 없으면 N일차 탭에는 카드가 없어 [전체] 를 눌러야 "예산 정하기" 가 보인다.
-- 제어 `<select>` 는 검증 오류 뒤 React 양식 reset 으로 첫 항목으로 돌아갈 수 있다(`.claude/rules/ui.md`). 예산 설정 양식은 확인 안 함(#120).
+- 예산 설정·예산 항목 양식의 select 는 `defaultValue` 이고, 결과마다 감싼 칸의 `key`(`resultKey(state)`)를 바꿔 다시 만든다(#285, 이유는 `.claude/rules/ui.md` 'React·Next'). 제어 `value` 로 바꾸지 않는다.
