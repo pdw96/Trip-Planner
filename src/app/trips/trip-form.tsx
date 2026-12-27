@@ -14,6 +14,7 @@ import type { TripFields, TripFormState } from "@/lib/trip-input";
 import { keepOnFailure } from "./action-failure";
 import { DateRangePicker } from "./date-range-picker";
 import { FormAlert } from "./form-alert";
+import { FormBaseFields } from "./form-base-fields";
 
 type TripFormProps = {
   action: (prev: TripFormState, formData: FormData) => Promise<TripFormState>;
@@ -108,6 +109,8 @@ function TripFormFields({
           />
         )}
       </Field>
+      {/* 고치기에서만 쓴다(만들기 Action 은 읽지 않는다). */}
+      <FormBaseFields initial={{ ...initialValues }} values={values} />
       <FormAlert message={state.formError} result={state} />
       <div className="flex gap-2 pt-1">
         <button type="submit" disabled={pending} className={primaryButtonClass}>

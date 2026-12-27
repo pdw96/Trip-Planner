@@ -48,6 +48,11 @@ import {
 } from "@/lib/budget-input";
 import type { Side } from "@/lib/budget-wallets";
 import { allowExternalCall } from "@/lib/external-call-limit";
+import {
+  keepScheduleFields,
+  readBase,
+  SCHEDULE_BASE_NAMES,
+} from "@/lib/form-base";
 import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
@@ -171,7 +176,16 @@ async function savePeople(
 // (그리지 않은 쪽을 빈 값으로 읽어 저장된 금액을 지우지 않게).
 function readSides(formData: FormData): Side[] {
   const raw = formData.get("sides");
-  if (typeof raw !== "string") return ["shared"];
+  return typeof raw === "string" ? sideList(raw) : ["shared"];
+}
+
+// 고치기 양식에서 예상 칸을 건드리지 않은 쪽(#347). 표시가 없는 양식(배포 전에 연 화면)은 보낸 예상을 쓴다.
+function readEstimateKept(formData: FormData): Side[] {
+  const raw = formData.get("estimateKept");
+  return typeof raw === "string" ? sideList(raw) : [];
+}
+
+function sideList(raw: string): Side[] {
   const sides: Side[] = [];
   for (const token of raw.split(",")) {
     const side = parseSide(token.trim());
@@ -209,6 +223,8 @@ function amountFieldsOf(values: ScheduleFields, side: Side): AmountFields {
 type SideAmounts = {
   side: Side;
   amounts: ParsedAmounts & { actualTouched: boolean };
+  // 양식에서 예상 칸을 건드리지 않았다(#347). 보낸 예상 대신 지금 저장된 예상을 그대로 둔다.
+  estimateKept: boolean;
 };
 
 type MoneyPlan = {
@@ -224,7 +240,11 @@ async function parseMoney(
   tripId: string,
   values: ScheduleFields,
   sides: Side[],
-  opts: { actualShown: Record<Side, boolean>; defaultPaidOn: string },
+  opts: {
+    actualShown: Record<Side, boolean>;
+    defaultPaidOn: string;
+    estimateKept?: Side[];
+  },
 ): Promise<
   { ok: true; plan: MoneyPlan } | { ok: false; errors: ScheduleFieldErrors }
 > {
@@ -247,7 +267,11 @@ async function parseMoney(
       },
     );
     if (parsed.ok) {
-      parsedSides.push({ side, amounts: parsed.value });
+      parsedSides.push({
+        side,
+        amounts: parsed.value,
+        estimateKept: opts.estimateKept?.includes(side) ?? false,
+      });
       continue;
     }
     for (const key of AMOUNT_KEYS) {
@@ -286,11 +310,12 @@ async function writeSide(
   tripId: string,
   itemId: string,
   settings: TripBudgetConfig,
-  { side, amounts }: SideAmounts,
+  { side, amounts, estimateKept }: SideAmounts,
   previous: BudgetItem | null,
 ): Promise<boolean> {
   const prevEstimate = previous ? estimateOf(previous) : null;
   const prevActual = previous ? actualOf(previous) : null;
+  const estimate = estimateKept ? prevEstimate : amounts.estimate;
   try {
     let actual: ActualMoney | null = prevActual;
     if (amounts.actualTouched) {
@@ -298,14 +323,11 @@ async function writeSide(
         ? await resolveActualRate(amounts.actual, prevActual, settings)
         : null;
     }
-    if (
-      sameMoney(prevEstimate, amounts.estimate) &&
-      sameActual(prevActual, actual)
-    ) {
+    if (sameMoney(prevEstimate, estimate) && sameActual(prevActual, actual)) {
       return true;
     }
     return await setScheduleItemAmounts(userId, tripId, itemId, side, {
-      estimate: amounts.estimate,
+      estimate,
       actual,
     });
   } catch {
@@ -1049,11 +1071,16 @@ export async function updateScheduleItemAction(
   // 권한은 쿼리(editableItem)가 정하지만, Google 을 부르기 전에 끝낸다.
   if (bone && item.forUserId !== user.id) notFound();
   if (!bone && !trip.canEdit) notFound();
-  const parsed = parseScheduleInput(values, {
-    startDate: trip.startDate,
-    endDate: trip.endDate,
-    currentDate: item.date,
-  });
+  // 손대지 않은 칸은 지금 저장된 값으로 바꿔 읽는다(#347, form-base.ts): 화면을 켜 둔 사이 다른 사람이 고친 값을 덮지 않는다.
+  // 양식에는 보낸 값(values)을 그대로 돌려준다.
+  const parsed = parseScheduleInput(
+    keepScheduleFields(values, readBase(formData, SCHEDULE_BASE_NAMES), item),
+    {
+      startDate: trip.startDate,
+      endDate: trip.endDate,
+      currentDate: item.date,
+    },
+  );
   // 고치기 양식은 완료와 상관없이 실제 지출 칸을 보인다(미리 결제, #89 §5.6).
   // 그 쪽 실제 칸은 그 칸을 실제로 그린 양식이 보낸 표시(모임 actualShown=1, 내 돈 mineActualShown=1)가 있을 때만 읽는다.
   // 표시가 없으면 칸이 없던 낡은 양식이 다른 탭에서 적은 실제를 지우지 않게 저장된 실제를 그대로 둔다.
@@ -1069,6 +1096,7 @@ export async function updateScheduleItemAction(
         mine: formData.get("mineActualShown") === "1",
       },
       defaultPaidOn: parsed.ok ? parsed.value.date : item.date,
+      estimateKept: readEstimateKept(formData),
     },
   );
   const people = bone ? readPeople(formData) : undefined;

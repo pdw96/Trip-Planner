@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { createTrip, deleteTrip, updateTrip } from "@/db/queries/trips";
+import { readBase, untouched } from "@/lib/form-base";
 import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
 import { getCurrentUser } from "@/lib/session";
 import {
@@ -77,7 +78,18 @@ export async function updateTripAction(
 
   let updated: boolean;
   try {
-    updated = await updateTrip(user.id, tripId, parsed.value);
+    // 손대지 않은 칸은 쓰지 않는다(#347, form-base.ts): 양식을 연 사이 다른 사람이 고친 값을 덮지 않는다.
+    // 날짜는 둘 중 하나라도 고쳤으면 함께 쓴다(시작일·종료일을 짝으로 검증했다).
+    const base = readBase(formData, ["title", "startDate", "endDate", "notes"]);
+    const { title, startDate, endDate, notes } = parsed.value;
+    const datesKept =
+      untouched(base, values, "startDate") &&
+      untouched(base, values, "endDate");
+    updated = await updateTrip(user.id, tripId, {
+      ...(untouched(base, values, "title") ? {} : { title }),
+      ...(datesKept ? {} : { startDate, endDate }),
+      ...(untouched(base, values, "notes") ? {} : { notes }),
+    });
   } catch {
     return { values, errors: {}, formError: SAVE_FAILED };
   }
