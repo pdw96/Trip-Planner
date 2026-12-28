@@ -5,6 +5,7 @@ import {
   count,
   eq,
   inArray,
+  isNotNull,
   isNull,
   or,
   type SQL,
@@ -226,6 +227,50 @@ export const listBudgetItems = cache(
       .orderBy(asc(budgetItems.createdAt), asc(budgetItems.id));
   },
 );
+
+// 여러 여행의 실제 지출 행(#127 내가 쓴 돈). 여행 화면과 같은 행만: 접근할 수 있는 여행의 모임 행 + 내 행,
+// 일정에 붙은 행은 그 일정이 보일 때. budgetCurrency 는 그 여행의 예산 통화.
+export async function listSpentRows(
+  userId: string,
+  tripIds: readonly string[],
+): Promise<
+  {
+    tripId: string;
+    ownerUserId: string | null;
+    budgetCurrency: string;
+    actual: ActualMoney;
+  }[]
+> {
+  const ids = tripIds.filter(isUuid);
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({ item: budgetItems, budgetCurrency: tripBudgets.currency })
+    .from(budgetItems)
+    .innerJoin(trips, eq(trips.id, budgetItems.tripId))
+    .innerJoin(tripBudgets, eq(tripBudgets.tripId, budgetItems.tripId))
+    .where(
+      and(
+        inArray(budgetItems.tripId, ids),
+        isNotNull(budgetItems.actualAmount),
+        accessibleTrips(userId),
+        visibleToUser(userId),
+        sql`(${budgetItems.scheduleItemId} IS NULL OR EXISTS (SELECT 1 FROM ${scheduleItems} si WHERE si.id = ${budgetItems.scheduleItemId} AND ${visibleItemSql("si", userId)}))`,
+      ),
+    );
+  return rows.flatMap(({ item, budgetCurrency }) => {
+    const actual = actualOf(item);
+    return actual === null
+      ? []
+      : [
+          {
+            tripId: item.tripId,
+            ownerUserId: item.ownerUserId,
+            budgetCurrency,
+            actual,
+          },
+        ];
+  });
+}
 
 // 한 일정의 모임 행과 내 행(고유 색인 때문에 쪽마다 많아야 하나).
 export async function getScheduleBudgetRows(

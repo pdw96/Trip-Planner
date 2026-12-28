@@ -12,7 +12,9 @@ import {
   parseAmount,
   parseRateInput,
   rateInputValue,
+  spentByTrip,
   summarizeBudget,
+  sumSpent,
   toBudgetMinor,
   totalsByPeriod,
 } from "./budget.ts";
@@ -370,4 +372,93 @@ test("budgetStartValues: blank rate when missing or not an ECB currency", () => 
     localCurrency: "VND",
     plannedRate: "",
   });
+});
+
+// 내가 쓴 돈(#127).
+const won = (amount) => ({
+  amount,
+  currency: "KRW",
+  paidOn: null,
+  rate: null,
+  rateSource: null,
+});
+const spentRow = (tripId, mine, actual, currency = "KRW") => ({
+  tripId,
+  currency,
+  mine,
+  actual,
+});
+
+test("spentByTrip: 내 돈과 모임 돈을 따로 더하고, 행이 없는 쪽은 null", () => {
+  const spent = spentByTrip(
+    [
+      spentRow("a", true, won(1000)),
+      spentRow("a", false, won(20000)),
+      spentRow("a", false, won(5000)),
+      spentRow("b", false, won(0)),
+    ],
+    new Set(),
+  );
+  assert.deepEqual(spent.get("a"), {
+    currency: "KRW",
+    mine: 1000,
+    shared: 25000,
+  });
+  assert.deepEqual(spent.get("b"), { currency: "KRW", mine: null, shared: 0 });
+  assert.equal(spent.get("c"), undefined);
+});
+
+test("spentByTrip: 혼자 간 여행은 모임 행도 내 돈", () => {
+  const spent = spentByTrip(
+    [spentRow("a", false, won(700)), spentRow("a", true, won(300))],
+    new Set(["a"]),
+  );
+  assert.deepEqual(spent.get("a"), {
+    currency: "KRW",
+    mine: 1000,
+    shared: null,
+  });
+});
+
+test("spentByTrip: 현지 통화는 저장한 환율로 행마다 반올림(여행 화면 합계와 같음)", () => {
+  const yen = (amount) => ({
+    amount,
+    currency: "JPY",
+    paidOn: "2026-12-01",
+    rate: "9.25",
+    rateSource: "ecb",
+  });
+  const actuals = [yen(1), yen(1), yen(1050)];
+  const spent = spentByTrip(
+    actuals.map((actual) => spentRow("a", false, actual)),
+    new Set(),
+  );
+  const summary = summarizeBudget(
+    actuals.map((actual, i) => ({
+      id: String(i),
+      scheduleItemId: null,
+      title: "x",
+      date: null,
+      estimate: null,
+      actual,
+    })),
+    { currency: "KRW", totalAmount: 0, localCurrency: "JPY", plannedRate: "9" },
+  );
+  assert.equal(spent.get("a").shared, summary.actual);
+  assert.equal(spent.get("a").shared, 9 + 9 + 9713);
+});
+
+test("sumSpent: 예산 통화끼리만 더하고 통화 목록 순서로", () => {
+  assert.deepEqual(
+    sumSpent([
+      { currency: "USD", mine: 1250, shared: null },
+      { currency: "KRW", mine: null, shared: 3000 },
+      { currency: "KRW", mine: 100, shared: 4000 },
+    ]),
+    [
+      { currency: "KRW", mine: 100, shared: 7000 },
+      { currency: "USD", mine: 1250, shared: null },
+    ],
+  );
+  assert.deepEqual(sumSpent([]), []);
 });

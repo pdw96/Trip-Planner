@@ -579,3 +579,61 @@ export function budgetMeter(
   const percent = Math.min(100, Math.round((projected / total) * 10000) / 100);
   return { percent, over: projected > total };
 }
+
+// 내가 쓴 돈(#127). 여러 여행의 실제 지출 행. currency 는 그 여행의 예산 통화, mine 은 내 돈 행인가(아니면 모임 행).
+export type SpentRow = {
+  tripId: string;
+  currency: string;
+  mine: boolean;
+  actual: ActualMoney;
+};
+
+// 예산 통화 최소 단위. 그 쪽에 실제 지출 행이 없으면 null(0원을 적은 것과 구별한다).
+export type Spent = {
+  currency: string;
+  mine: number | null;
+  shared: number | null;
+};
+
+// 여행별 합계. 여행 화면의 실제 합계와 같게 행마다 바꾸고 반올림한다. 실제 지출이 없는 여행은 담지 않는다.
+// 혼자 간 여행(soloTripIds)은 모임 행도 내 돈이다(새 여행의 기본 방식이 모임이라 혼자여도 모임으로 적힌다).
+export function spentByTrip(
+  rows: readonly SpentRow[],
+  soloTripIds: ReadonlySet<string>,
+): Map<string, Spent> {
+  const byTrip = new Map<string, Spent>();
+  for (const row of rows) {
+    let spent = byTrip.get(row.tripId);
+    if (!spent) {
+      spent = { currency: row.currency, mine: null, shared: null };
+      byTrip.set(row.tripId, spent);
+    }
+    const side = row.mine || soloTripIds.has(row.tripId) ? "mine" : "shared";
+    spent[side] =
+      (spent[side] ?? 0) +
+      toBudgetMinor(row.actual, row.actual.rate, row.currency);
+  }
+  return byTrip;
+}
+
+// 예산 통화가 같은 것끼리만 더한다(다른 통화를 합칠 환율이 없다). 순서는 CURRENCIES 순.
+export function sumSpent(list: Iterable<Spent>): Spent[] {
+  const byCurrency = new Map<string, Spent>();
+  for (const { currency, mine, shared } of list) {
+    const sum = byCurrency.get(currency) ?? {
+      currency,
+      mine: null,
+      shared: null,
+    };
+    if (mine !== null) sum.mine = (sum.mine ?? 0) + mine;
+    if (shared !== null) sum.shared = (sum.shared ?? 0) + shared;
+    byCurrency.set(currency, sum);
+  }
+  const order = (code: string) => {
+    const at = CURRENCIES.findIndex((c) => c.code === code);
+    return at === -1 ? CURRENCIES.length : at;
+  };
+  return [...byCurrency.values()].sort(
+    (a, b) => order(a.currency) - order(b.currency),
+  );
+}
