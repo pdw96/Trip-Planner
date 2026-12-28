@@ -16,6 +16,7 @@ import {
   type PeriodTotal,
   toBudgetMinor,
 } from "@/lib/budget";
+import type { Side } from "@/lib/budget-wallets";
 import { lineClass } from "@/lib/day-line";
 import { dateLabel, type TripDay } from "@/lib/schedule";
 import {
@@ -222,8 +223,14 @@ function BudgetCard({
   // 기록·보기만의 모임 지출은 보기만(고치기·지우기·넣기 없음).
   const readOnly = mineOnly && !mine;
 
+  // 넣는 양식의 쪽: 이 카드의 지갑. 함께 가는 모임 통장 여행에 내 돈 카드가 아직 없으면 여기서 고른다(#368).
+  const addSides: Side[] =
+    !mine && !paired && !mineOnly && config.entryMode === "both"
+      ? ["shared", "mine"]
+      : [wallet.side];
+
   // 고치는 항목의 날짜가 기간 밖이면 그 날짜도 고를 수 있게 둔다(저장해도 그대로 남도록).
-  // 쪽은 이 카드의 지갑(넣기는 서버가 이 값으로 모임·내 돈을 정하고, 고치기는 저장된 행의 쪽을 쓴다).
+  // 넣기는 서버가 이 값으로 모임·내 돈을 정하고, 고치기는 저장된 행의 쪽을 쓴다.
   const renderForm = (item: PanelExtra | null) => (
     <ExtraItemForm
       tripId={tripId}
@@ -241,7 +248,7 @@ function BudgetCard({
             ]
           : dateChoices
       }
-      sides={[wallet.side]}
+      sides={item === null ? addSides : [wallet.side]}
       onClose={close}
     />
   );

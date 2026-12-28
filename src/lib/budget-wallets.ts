@@ -7,6 +7,12 @@ export function isBudgetMode(v: unknown): v is BudgetMode {
   return v === "shared" || v === "personal" || v === "both";
 }
 
+// 적을 때의 방식(#368). 함께 가는 모임 통장 여행도 지출마다 모임·내 돈을 고른다. 혼자면 고를 까닭이 없다.
+// 내 예산을 정할 수 있는지와 어느 카드를 보일지는 원래 방식으로 본다. 보기만·기록은 부르는 쪽이 내 돈만으로 좁힌다.
+export function entryMode(mode: BudgetMode, together: boolean): BudgetMode {
+  return mode === "shared" && together ? "both" : mode;
+}
+
 // 새 항목·일정 양식에서 처음 고르는 쪽. 각자 방식만 내 돈이 먼저.
 export function defaultSide(mode: BudgetMode): Side {
   return mode === "personal" ? "mine" : "shared";

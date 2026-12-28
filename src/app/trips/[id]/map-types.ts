@@ -150,6 +150,8 @@ export type PanelWallet = {
 export type PanelBudget = {
   config: CurrencySettings & {
     mode: BudgetMode;
+    // 적을 때의 방식(모임·내 돈 고르기). 내 예산을 정할 수 있는지는 mode 로 본다.
+    entryMode: BudgetMode;
     isOwner: boolean;
     sharedTotal: number | null;
     myTotal: number | null;
