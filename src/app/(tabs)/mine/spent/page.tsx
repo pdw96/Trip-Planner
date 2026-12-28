@@ -52,6 +52,9 @@ async function SpentContent() {
         <p className="text-sm text-sub">
           다녀온 여행의 예산에 실제로 쓴 금액을 적으면 여기에 모여요.
         </p>
+        <div className="flex flex-col gap-1 text-[12.5px] text-sub">
+          <HowToEnter />
+        </div>
       </div>
     );
   }
@@ -83,6 +86,7 @@ async function SpentContent() {
         </section>
       ))}
       <footer className="flex flex-col gap-1 text-[12.5px] text-sub">
+        <HowToEnter />
         <p>
           다녀온 여행에 적은 실제 지출만 세요. 혼자 간 여행은 모두 내 돈으로
           세요.
@@ -96,6 +100,22 @@ async function SpentContent() {
         )}
       </footer>
     </div>
+  );
+}
+
+// 이 화면은 모아 보이기만 해서 어디서 적는지 알린다. 새 여행의 방식(모임 통장)에는 내 돈 칸이 없고, 방식은 주인만 바꾼다.
+function HowToEnter() {
+  return (
+    <>
+      <p>
+        금액은 여행 화면 맨 아래의 [+ 지출]에서 &lsquo;실제 지출&rsquo; 칸에
+        적어요. 예산을 먼저 정해야 보여요.
+      </p>
+      <p>
+        함께 간 여행에서 내 돈을 따로 적으려면 여행 주인이 예산 설정에서 방식을
+        &lsquo;둘 다&rsquo;나 &lsquo;각자&rsquo;로 바꿔요.
+      </p>
+    </>
   );
 }
 
@@ -123,7 +143,10 @@ function SpentRow({
         {spent ? (
           <SpentLines totals={[spent]} />
         ) : (
-          <span className="text-[12.5px] text-sub">실제 지출 없음</span>
+          <span className="text-[12.5px] text-sub">
+            {/* 떼어 낸 기록은 예산이 없으면 적을 곳이 없다(budget-area). */}
+            실제 지출 없음{trip.detachedAt === null && " · 여행을 열어 적기"}
+          </span>
         )}
       </Link>
     </li>
