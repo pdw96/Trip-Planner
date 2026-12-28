@@ -55,7 +55,7 @@ paths:
 - **브라우저가 보낸 좌표·이름은 믿지 않는다.** 카카오에는 장소 id 로 한 곳을 다시 묻는 API 가 없어, 서버가 같은 검색을 다시 불러 그 id 가 있을 때만 쓴다. 못 찾으면 다른 장소를 저장하지 않고 다시 고르게 한다.
 - **저장**: 카카오 값은 장소 id·이름·좌표(와 받은 시각)·시군구 코드뿐이고, 잔뼈(나만 일정)에는 id·좌표만 둔다. 주소·전화번호·`place_url`·경로는 저장하지 않는다. 운영정책이 "사용자 환경 개선 목적" 의 캐시와 최신 유지를 요구해 30일마다 새로 받는다. 못 찾아도 좌표를 비우지 않는다(Google 과 다르다. 비우면 다시 받을 길이 없다).
 - **섞지 않기**: 국내 여행에는 카카오 장소만, 해외·기존 여행에는 Google 장소만(Action 이 먼저 막고 SQL 이 한 번 더). 일정과 장소를 잇는 코드는 Google id 와 카카오 id 둘 다로 잇는다.
-- 키: `KAKAO_REST_API_KEY`(서버 전용, Vercel Production 에만 Sensitive, 머리글 `Authorization: KakaoAK <키>`), `KAKAO_MAPS_DEV`(로컬만). 프리뷰는 키를 받지 않아 검색이 503 이다. JS 키 `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`(공개 값, 카카오 앱의 JavaScript SDK 도메인에 등록한 곳에서만 쓰인다). 세션(Trip-Planner 환경)은 `dapi.kakao.com` 을 허용하고 시험용 REST 키를 네트워크 시크릿(머리글 `Authorization`, 앞말 없음, 값 `KakaoAK <키>` — 설정의 기본 앞말 `Bearer` 로는 카카오가 거절)으로 넣어 둔다(2026-12-18). 서버 코드는 `KAKAO_REST_API_KEY=dummy NODE_USE_ENV_PROXY=1` 로 돌리면 프록시가 키를 바꿔 넣는다. 무료량을 쓰니 시험 호출은 필요한 만큼만.
+- 키: `KAKAO_REST_API_KEY`(서버 전용, Vercel Production 과 시험 서버에만 Sensitive, 머리글 `Authorization: KakaoAK <키>`), `KAKAO_MAPS_DEV`(로컬과 시험 서버). 그 밖의 프리뷰는 키를 받지 않아 검색이 503 이다. JS 키 `NEXT_PUBLIC_KAKAO_MAP_JS_KEY`(공개 값, 카카오 앱의 JavaScript SDK 도메인에 등록한 곳에서만 쓰인다). 세션(Trip-Planner 환경)은 `dapi.kakao.com` 을 허용하고 시험용 REST 키를 네트워크 시크릿(머리글 `Authorization`, 앞말 없음, 값 `KakaoAK <키>` — 설정의 기본 앞말 `Bearer` 로는 카카오가 거절)으로 넣어 둔다(2026-12-18). 서버 코드는 `KAKAO_REST_API_KEY=dummy NODE_USE_ENV_PROXY=1` 로 돌리면 프록시가 키를 바꿔 넣는다. 무료량을 쓰니 시험 호출은 필요한 만큼만.
 - 무료량·비용: 무료 쿼터는 개발자 계정에서 **첫 번째로 활성화한 앱**에만 있다(하루 키워드 검색 100,000, 대중교통 1,000, 지도 JS SDK 300,000). 카카오 앱을 새로 만들거나 키를 바꿀 때 그 계정에 이미 다른 앱이 있는지 먼저 본다. 비즈월렛을 연결하지 않으면 넘어도 요금 없이 실패(`-10`, HTTP 400)만 한다.
 - 대중교통 응답의 첫 경로는 카카오 추천 순이라 가장 빠른 경로가 아닐 수 있다.
 - JS 키가 없을 때는 Playwright `page.route` 로 가짜 SDK(`window.kakao.maps` 의 `Map`·`LatLng`·`LatLngBounds`·`CustomOverlay`·`Polyline`·`load`)를 끼워 호출을 기록해 본다. 키가 있으면 아래처럼 진짜 SDK 를 쓴다.
@@ -64,7 +64,7 @@ paths:
 
 ## 네이버(기존 여행의 길찾기, #109)
 
-- 키 `NAVER_SEARCH_CLIENT_ID`·`SECRET`(NAVER API HUB, Vercel Production Sensitive). 세션 네트워크는 `naverapihub.apigw.ntruss.com` 을 막고 키도 없어 실제 응답은 프로덕션에서만 본다. 공식 문서 `api.ncloud-docs.com` 은 열려 있다. 기능은 처리방침 판 표지 `naverLocalSearch` 가 켠다.
+- 키 `NAVER_SEARCH_CLIENT_ID`·`SECRET`(NAVER API HUB, Vercel Production 과 시험 서버에 Sensitive). 세션 네트워크는 `naverapihub.apigw.ntruss.com` 을 막고 키도 없어 실제 응답은 프로덕션에서만 본다. 공식 문서 `api.ncloud-docs.com` 은 열려 있다. 기능은 처리방침 판 표지 `naverLocalSearch` 가 켠다.
 - 기존 여행(`kind` 가 null)의 한국 장소에만 붙는다. 출발지는 앞 장소이고 시트에서 출발지 → 도착지 차례로 고른다(#260). 좌표가 엉뚱하다는 말이 오면 `src/lib/naver-directions.ts` 의 `mapx`/`mapy` 단위 가정(10^7 배)부터 본다.
 - 사람이 고른 지역(`region_source='user'`)만 검색어에 붙는다. 새 국내 장소는 넣기 전에 지역 칸을 보여 `user` 로 넣고(#247, `previewPlaceRegionAction`), 그 전에 넣은 자동 지역은 여행 화면 확인 줄(#246)이 맡는다.
 
@@ -87,7 +87,7 @@ paths:
 
 ## 가 볼 곳(#210)
 
-- 장소가 일정에 쓰였는지는 `src/lib/place-groups.ts` 의 `scheduleDaysByPlace` 하나로 센다. 모두의 일정(척추)은 `place_id`, 나만 일정(잔뼈)은 `place_id` 가 늘 비어 있어 같은 `place_google_id` 의 장소로 센다. 일정과 장소를 잇는 새 기능도 두 경로를 다 본다(잔뼈를 세지 않던 빠짐이 #251 배포 뒤 드러나 #252 로 고침). 국내 여행의 잔뼈는 `place_kakao_id` 로 같은 카카오 장소에 센다(#287).
+- 장소가 일정에 쓰였는지는 `src/lib/place-groups.ts` 의 `scheduleDaysByPlace` 하나로 센다. 모두의 일정(척추)은 `place_id`, 나만 일정(잔뼈)은 `place_id` 가 늘 비어 있어 같은 `place_google_id` 의 장소로 센다. 일정과 장소를 잇는 새 기능도 두 경로를 다 본다(#252). 국내 여행의 잔뼈는 `place_kakao_id` 로 같은 카카오 장소에 센다(#287).
 
 ## 공휴일
 
