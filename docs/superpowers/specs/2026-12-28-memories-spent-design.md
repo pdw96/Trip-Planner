@@ -40,6 +40,7 @@
 - **세는 금액**: 실제 지출(`actual_amount`)만. 여행 화면과 같은 행(모임 행 + 내 행, 일정에 붙은 행은 그 일정이 보일 때)을 같은 함수(`toBudgetMinor`, 행마다 반올림)로 그 여행의 예산 통화로 바꾼다.
 - **혼자 간 여행**: 함께한 사람이 없고 기록이 아니면 모임 행도 내 돈으로 센다. 기록은 늘 함께 간 여행이었으므로 여기에 들지 않는다.
   - 받아들이는 한계: 함께 간 사람이 모두 나가거나 탈퇴한 여행은 앱이 혼자 간 여행과 구별하지 못해 모임 돈이 내 돈으로 옮겨 간다.
+- **기록과 원래 여행이 함께 있을 때**: 나갔다 다시 들어왔는데 기록이 붙지 못하고 남으면(#103 §5.4) 기록에 든 모임 지출 사본이 원래 여행과 겹친다. 여행 줄에는 둘 다 그대로 보이고, 합계에는 모임 돈을 한 번만 더하며(원래 여행 → 최근 기록 순) 화면 아래에 알린다. 원래 여행이 지워진 기록끼리는 같은 여행인지 몰라 그대로 센다(리뷰에서 찾음, Claude 판단).
 - **통화**: 예산 통화가 같은 여행끼리만 더한다. 여럿이면 통화마다 한 줄, 순서는 통화 목록 순(원화 먼저).
 - **빈 때**: 실제 지출이 하나도 없는 여행은 "실제 지출 없음". 모두 없으면 칸에 "실제 지출을 적으면 보여요". 한쪽만 있으면 그쪽만 보인다. 0원을 적은 것은 0원으로 보인다.
 
@@ -56,7 +57,7 @@
 
 ## 6. 코드
 
-- `src/lib/budget.ts`: 순수 함수 `spentByTrip`(여행별)·`sumSpent`(통화별). 시험은 `budget.test.mjs`.
+- `src/lib/budget.ts`: 순수 함수 `spentByTrip`(여행별)·`sumSpent`(통화별)·`countSharedOnce`(겹친 사본 빼기). 시험은 `budget.test.mjs`.
 - `src/db/queries/budget.ts`: `listSpentRows(userId, tripIds)`. `accessibleTrips` + `visibleToUser` + 일정 보임(`visibleItemSql`)을 한 문에 건다.
 - `src/app/(tabs)/mine/spent.ts`: 부르는 곳 둘(칸·화면)이 쓰는 읽기. `splitByOwner` 로 한 번 더 거르고, 버린 행이 있으면 `logServerError`(여행 화면과 같다).
 - `src/app/(tabs)/mine/page.tsx` 의 칸, `src/app/(tabs)/mine/spent/page.tsx` 화면.

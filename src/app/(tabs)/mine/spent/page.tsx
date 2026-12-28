@@ -41,11 +41,11 @@ async function SpentContent() {
     );
   }
 
-  const spent = await loadSpent(
+  const { byTrip, forTotals, skippedCopies } = await loadSpent(
     user.id,
     memories.flatMap((group) => group.trips),
   );
-  if (spent.size === 0) {
+  if (byTrip.size === 0) {
     return (
       <div className={emptyStateClass}>
         <p className="font-semibold">적은 실제 지출이 아직 없어요</p>
@@ -60,14 +60,14 @@ async function SpentContent() {
     <div className="flex flex-col gap-8">
       <section className={`${cardClass} flex flex-col gap-1.5`}>
         <h2 className={subTitleClass}>모두</h2>
-        <SpentLines totals={sumSpent(spent.values())} />
+        <SpentLines totals={sumSpent(forTotals.values())} />
       </section>
       {memories.map((group) => (
         <section key={group.year} className="flex flex-col gap-2">
           <h2 className={subTitleClass}>{group.year}년</h2>
           <SpentLines
             totals={sumSpent(
-              group.trips.flatMap((trip) => spent.get(trip.id) ?? []),
+              group.trips.flatMap((trip) => forTotals.get(trip.id) ?? []),
             )}
           />
           <ul className="flex flex-col border-b border-rule">
@@ -76,7 +76,7 @@ async function SpentContent() {
                 key={trip.id}
                 trip={trip}
                 today={today}
-                spent={spent.get(trip.id) ?? null}
+                spent={byTrip.get(trip.id) ?? null}
               />
             ))}
           </ul>
@@ -88,6 +88,12 @@ async function SpentContent() {
           세요.
         </p>
         <p>모임 돈은 함께 쓴 금액 전체예요. 내 몫으로 나눈 금액이 아니에요.</p>
+        {skippedCopies && (
+          <p>
+            같은 여행의 떼어 낸 기록이 따로 있으면 모임 돈은 합계에 한 번만
+            더해요.
+          </p>
+        )}
       </footer>
     </div>
   );

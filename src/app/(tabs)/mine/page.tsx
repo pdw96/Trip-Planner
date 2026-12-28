@@ -208,11 +208,11 @@ async function LoadedSpentCard({
   userId: string;
   memories: TripListsWithVisited["memories"];
 }) {
-  const spent = await loadSpent(
+  const { forTotals } = await loadSpent(
     userId,
     memories.flatMap((group) => group.trips),
   );
-  return <SpentCard totals={sumSpent(spent.values())} />;
+  return <SpentCard totals={sumSpent(forTotals.values())} />;
 }
 
 // 내가 쓴 돈 카드(#127 설계 §5). totals 가 null 이면 아직 읽는 중.

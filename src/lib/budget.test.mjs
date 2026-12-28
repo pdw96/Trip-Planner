@@ -5,6 +5,7 @@ import {
   budgetMeter,
   budgetStartValues,
   CURRENCIES,
+  countSharedOnce,
   currencyInfo,
   decideRate,
   formatMoney,
@@ -461,4 +462,47 @@ test("sumSpent: 예산 통화끼리만 더하고 통화 목록 순서로", () =>
     ],
   );
   assert.deepEqual(sumSpent([]), []);
+});
+
+test("countSharedOnce: 같은 여행의 원래 여행과 기록이 함께 있으면 모임 돈은 한 번만", () => {
+  const krw = (mine, shared) => ({ currency: "KRW", mine, shared });
+  const trip = (id, from = null, at = null) => ({
+    id,
+    detachedFromTripId: from,
+    detachedAt: at && new Date(at),
+  });
+  const run = (trips, spent) => {
+    const r = countSharedOnce(trips, new Map(Object.entries(spent)));
+    return { ...Object.fromEntries(r.spent), skipped: r.skipped };
+  };
+  // 원래 여행이 있으면 그쪽을 센다. 내 돈은 옮긴 것이라 모두 센다.
+  assert.deepEqual(
+    run([trip("r", "t", "2026-01-01"), trip("t"), trip("x")], {
+      r: krw(10, 500),
+      t: krw(20, 700),
+      x: krw(null, 1),
+    }),
+    { r: krw(10, null), t: krw(20, 700), x: krw(null, 1), skipped: true },
+  );
+  // 원래 여행이 없거나 거기 모임 돈이 없으면 가장 최근 기록.
+  assert.deepEqual(
+    run(
+      [trip("t"), trip("r1", "t", "2026-01-01"), trip("r2", "t", "2026-02-01")],
+      { t: krw(5, null), r1: krw(null, 100), r2: krw(null, 200) },
+    ),
+    {
+      t: krw(5, null),
+      r1: krw(null, null),
+      r2: krw(null, 200),
+      skipped: true,
+    },
+  );
+  // 원래 여행이 지워진 기록(detachedFromTripId null)끼리는 같은 여행인지 몰라 그대로 센다.
+  assert.equal(
+    run([trip("a", null, "2026-01-01"), trip("b", null, "2026-01-02")], {
+      a: krw(null, 1),
+      b: krw(null, 1),
+    }).skipped,
+    false,
+  );
 });

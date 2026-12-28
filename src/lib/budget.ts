@@ -637,3 +637,35 @@ export function sumSpent(list: Iterable<Spent>): Spent[] {
     (a, b) => order(a.currency) - order(b.currency),
   );
 }
+
+// 합계에 쓸 값: 같은 여행의 모임 돈을 한 번만 세게 한다. 여행에서 나갔다 다시 들어왔는데 떼어 낸 기록(#103)이 붙지 못하고
+// 남으면, 기록에 든 모임 지출의 사본이 원래 여행과 겹친다. 원래 여행 → 최근 기록 순으로 처음 있는 것만 남긴다.
+// 내 돈은 떼어 낼 때 옮긴 것이라 겹치지 않는다. 원래 여행이 지워진 기록끼리는 같은 여행인지 알 수 없어 그대로 둔다.
+export function countSharedOnce(
+  trips: readonly {
+    id: string;
+    detachedFromTripId: string | null;
+    detachedAt: Date | null;
+  }[],
+  spent: ReadonlyMap<string, Spent>,
+): { spent: Map<string, Spent>; skipped: boolean } {
+  const order = [...trips].sort((a, b) =>
+    a.detachedAt === null || b.detachedAt === null
+      ? Number(a.detachedAt !== null) - Number(b.detachedAt !== null)
+      : b.detachedAt.getTime() - a.detachedAt.getTime(),
+  );
+  const result = new Map(spent);
+  const counted = new Set<string>();
+  let skipped = false;
+  for (const trip of order) {
+    const own = spent.get(trip.id);
+    if (!own || own.shared === null) continue;
+    const origin = trip.detachedFromTripId ?? trip.id;
+    if (counted.has(origin)) {
+      result.set(trip.id, { ...own, shared: null });
+      skipped = true;
+    }
+    counted.add(origin);
+  }
+  return { spent: result, skipped };
+}
