@@ -7,11 +7,14 @@ import {
   subTitleClass,
 } from "@/app/ui/styles";
 import { TripRow } from "@/app/ui/trip-row";
+import { type Spent, sumSpent } from "@/lib/budget";
 import { getCurrentUser } from "@/lib/session";
 import { todayInSeoul } from "@/lib/trip-dates";
 import { withNames } from "@/lib/trip-people";
 import { TabPageHeader } from "../tab-page-header";
 import { loadTripLists, type TripListsWithVisited } from "../trip-lists";
+import { loadSpent } from "./spent";
+import { SpentLines } from "./spent-lines";
 import { Stat } from "./stat";
 
 // 내 여행 탭(#122 설계 §5.5): 혼자 가는 앞으로의 여행과, 다녀온 모든 여행(추억).
@@ -66,7 +69,7 @@ async function MineContent() {
       ) : (
         together.length > 0 && <TogetherNote />
       )}
-      <Memories lists={lists} today={today} />
+      <Memories userId={user.id} lists={lists} today={today} />
     </div>
   );
 }
@@ -80,9 +83,11 @@ function TogetherNote() {
 const MAX_CHIPS = 12;
 
 function Memories({
+  userId,
   lists,
   today,
 }: {
+  userId: string;
   lists: TripListsWithVisited;
   today: string;
 }) {
@@ -144,7 +149,10 @@ function Memories({
             domesticCount={visited.domesticCount}
             empty={visited.domestic.length === 0 && visited.abroad.length === 0}
           />
-          <Placeholder title="내가 쓴 돈" />
+          {/* 금액 읽기를 기다리느라 추억이 늦게 뜨지 않게 칸만 따로 채운다. */}
+          <Suspense fallback={<SpentCard totals={null} />}>
+            <LoadedSpentCard userId={userId} memories={memories} />
+          </Suspense>
         </div>
       </section>
       {memories.map((group) => (
@@ -193,11 +201,35 @@ function VisitedCard({
   );
 }
 
-function Placeholder({ title }: { title: string }) {
+async function LoadedSpentCard({
+  userId,
+  memories,
+}: {
+  userId: string;
+  memories: TripListsWithVisited["memories"];
+}) {
+  const { forTotals } = await loadSpent(
+    userId,
+    memories.flatMap((group) => group.trips),
+  );
+  return <SpentCard totals={sumSpent(forTotals.values())} />;
+}
+
+// 내가 쓴 돈 카드(#127 설계 §5). totals 가 null 이면 아직 읽는 중.
+function SpentCard({ totals }: { totals: Spent[] | null }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-dashed border-field-line p-3.5">
-      <span className="text-sm font-semibold">{title}</span>
-      <span className="text-[12.5px] text-sub">다음에 더해요</span>
-    </div>
+    <Link
+      href="/mine/spent"
+      className="flex min-w-0 flex-col gap-1 rounded-xl border border-field-line p-3.5 transition-colors hover:bg-surface"
+    >
+      <span className="text-sm font-semibold">내가 쓴 돈 ›</span>
+      {totals === null || totals.length === 0 ? (
+        <span className="text-[12.5px] text-sub">
+          {totals === null ? "불러오는 중…" : "실제 지출을 적으면 보여요"}
+        </span>
+      ) : (
+        <SpentLines totals={totals} />
+      )}
+    </Link>
   );
 }

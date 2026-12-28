@@ -1,4 +1,5 @@
 import { loadTripRegions } from "@/app/trips/trip-regions";
+import { listTripPeople } from "@/db/queries/trip-members";
 import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import { budgetStartValues, currencyInfo } from "@/lib/budget";
 import { countryCurrency } from "@/lib/countries";
@@ -18,7 +19,13 @@ export async function BudgetSection({
   trip: Trip;
   today: string;
 }) {
-  const budget = toPanelBudget(await loadBudget(userId, trip), trip);
+  // 함께 가는 여행인지는 일정 칸(schedule-section)과 같이 여행 사람으로 본다(cache 라 쿼리는 한 번).
+  const [loaded, people] = await Promise.all([
+    loadBudget(userId, trip),
+    listTripPeople(userId, trip.id),
+  ]);
+  const together = (people ?? []).some((person) => person.userId !== userId);
+  const budget = toPanelBudget(loaded, trip, together);
   // 예산이 없으면 처음 값(#100). 기준환율은 기다리지 않고 Promise 로 넘겨, 설정 양식을 열 때만 기다린다
   // (Frankfurter 가 느리거나 멈춰도 예산 줄이 늦게 뜨지 않게). 예산을 처음 정하지 못하는 보기만·기록(!canEdit)은 받지 않는다.
   // 현지 통화는 여행 일정 장소의 주 나라로 정한다(#134). 로더는 캐시라 같은 요청의 다른 칸과 쿼리를 나눈다.

@@ -9,6 +9,7 @@ import { listTripPeople } from "@/db/queries/trip-members";
 import type { TripWithAccess as Trip } from "@/db/queries/trips";
 import type { ScheduleItem } from "@/db/schema";
 import type { BudgetLine } from "@/lib/budget";
+import { entryMode } from "@/lib/budget-wallets";
 import { lineClass, lineVar } from "@/lib/day-line";
 import {
   type DayRoute,
@@ -209,7 +210,7 @@ export async function ScheduleSection({
             ? {
                 currency: budget.config.currency,
                 localCurrency: budget.config.localCurrency,
-                mode: budget.config.mode,
+                mode: entryMode(budget.config.mode, companions.length > 0),
               }
             : null
         }
