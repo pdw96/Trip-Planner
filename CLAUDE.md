@@ -3,11 +3,8 @@
 @AGENTS.md
 
 ## 스택
-- Next.js 16 (App Router, `src/`), React 19, Tailwind CSS 4, TypeScript
 - DB: Postgres + Drizzle ORM(`drizzle-orm/node-postgres`, `pg`). 연결은 `src/lib/db-connect.ts` 가 `DB_CONNECTION`(`url` = 접속 문자열, `cloudsql` = Cloud SQL 커넥터 + Vercel OIDC)으로 고른다. 프로덕션 DB 는 GCP 서울 Cloud SQL(2026-12-04 Neon 에서 전환, Neon 은 같은 날 삭제, #146). 자원은 `infra/`(Terraform), 운영 절차는 `infra/README.md`
-- 인증: Better Auth + Google 로그인 (`src/lib/auth.ts`, Drizzle 어댑터)
 - 배포: Vercel (`main` → 프로덕션, `dev` → 시험 서버 = 사용자 지정 환경 `staging`, #292). 기본 브랜치는 `dev`
-- 포맷/린트: Biome (`npm run lint`, `npm run format`)
 
 ## 환경
 - **개발 DB 는 세션 컨테이너 안 로컬 Postgres 16 이다**(#146). 클라우드 환경 설정 스크립트가 클러스터·`trip_planner` DB·비밀번호를 준비하고 서버는 꺼 둔다. DB 가 필요하면 먼저 `pg_ctlcluster 16 main start`. 회원 데이터가 없고, 시험 데이터는 여기에만 넣는다. 세션은 프로덕션 DB 에 닿는 네트워크도 접속 정보도 없다.
@@ -17,9 +14,7 @@
 ## 명령
 - `npm run dev` / `npm run build` — Next CLI 가 보안 올림을 알리며 멈추면 직접 올리지 말고 사용자에게 알린 뒤 같은 명령을 다시 돌린다(`AGENTS.md` 의 upgrade reminders 블록은 `next dev` 가 넣는다). 올릴 때는 `dependabot-pr` 스킬을 따른다
 - `npm run lint` · `npm run typecheck` — 커밋 전 둘 다 통과 (CI 의 `check` 가 다시 확인)
-- `npm test` — `src/**/*.test.mjs` 단위 시험과 `scripts/**/*.test.mjs`(지역 표·경계 표 스크립트) 시험 (CI `check` 에서도 돈다)
 - `node --test '.github/scripts/*.test.mjs'` — 사람 승인 게이트(`human-gate`) 스크립트 테스트
-- `npm run db:generate` — schema.ts 변경 후 마이그레이션 생성
 - `npm run db:migrate` — 로컬 개발 DB 에 마이그레이션 적용. `DATABASE_URL` 호스트가 `127.0.0.1`·`localhost`·`::1` 이 아니면 붙기 전에 멈춘다(`src/lib/db-target.ts`)
 - `npm run db:reset:dev` — 로컬 개발 DB 의 `drizzle`·`public` 스키마를 비우고 처음부터 적용(같은 검사)
 - `vercel-build` — Vercel 이 쓰는 빌드 명령. 프로덕션 빌드(`VERCEL_ENV=production`)는 프로덕션 DB 에, 시험 서버 빌드는 시험 DB(`trip_planner_staging`, 적용 기록이 저장소와 어긋날 때만 비우고 다시 만든다. 시험 계정 A·B 는 빌드마다 없으면 넣는다)에 마이그레이션을 적용한 뒤 `next build`. 그 밖의 프리뷰는 건너뛴다. 직접 돌리지 않는다. Vercel 프로젝트 설정의 Build Command 를 덮어쓰면 이 단계가 빠지니 덮어쓰지 않는다(빌드 로그에 `migrate:` 줄이 없으면 의심)
@@ -84,7 +79,7 @@
 - `dev` 머지 뒤: Vercel MCP 로 시험 서버 배포의 READY 와 빌드 로그 `migrate:` 줄을 본다. 세션은 시험 서버 화면을 열지 않는다(사용자 결정 2026-12-21, Vercel 로그인이 막는다). 화면은 PR 전에 로컬에서 본다. 그다음 열린 출시 PR(`dev`→`main`, 늘 하나, 없으면 만든다)의 본문을 고치고, 사용자에게 시험 서버 주소와 눌러 볼 것을 알린다.
 - 출시 PR 본문: 담긴 것(PR 목록), 써 볼 것, 위험 경로, 마이그레이션(이름·파괴적 여부·옛 코드와 새 DB 판정), 시험 서버에 올라간 커밋과 그 뒤 바뀐 빌드 밖 파일 목록(문서·`.github`·`.claude`·`infra`·`*.test.mjs` 만 바뀐 머지는 시험 서버를 다시 빌드하지 않는다. 그 뒤 빌드에 들어가는 파일이 바뀌었으면 다시 배포될 때까지 확인을 기다리라고 적는다).
 - 출시 PR 은 사용자가 시험 서버를 써 본 뒤 승인 버튼을 눌러야 통과하므로(아래 '사람 확인') 세션이 자동 머지를 켜도 된다. 병합 방식은 일반 merge 다(squash 아님). 프로덕션 배포 확인 댓글은 출시 PR 에, 그때 열린 세션이(없으면 다음 세션이 시작할 때) 남긴다.
-- `infra/staging/`·`infra/vercel/` 의 설정을 고친 PR 은 본문에 plan 예상(자원 주소와 바뀌는 칸)을 적는다. 머지 뒤 Actions `terraform` 이 사용자 승인 두 번을 받아 적용한다(#300, `infra/README.md` 'Actions 로 적용하기'). 세션은 승인할 때와 볼 것을 알리고, 요약이 예상과 같은지 읽어 알려 준다.
+- `infra/staging/`(`dev` 머지)·`infra/vercel/`(출시 PR 머지)의 설정이 바뀐 머지 뒤에는 Actions `terraform` 이 사용자 승인 두 번을 받아 적용한다(#300, `infra/README.md` 'Actions 로 적용하기'). 머지를 맡은 세션은 승인할 때와 볼 것을 알리고, 요약이 PR 에 적은 plan 예상과 같은지 읽어 알려 준다.
 - 급한 수정: `dev` 에 확인 안 된 것이 쌓여 출시할 수 없을 때만 `main` 에서 가지를 내 `main` 으로 PR 을 연다(사람 승인 필요). 머지 뒤 되합치는 PR(일반 merge)을 연다: `dev` 에서 낸 가지에 `main` 을 합쳐 `dev` 로(`main` 을 바로 `dev` 로 여는 PR 은 `dev` 의 최신을 담지 않아 머지되지 않는다).
 
 **리뷰 종료 기준.** 횟수가 아니라 결과로 멈춘다.
