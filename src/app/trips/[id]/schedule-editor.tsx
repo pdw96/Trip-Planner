@@ -113,7 +113,7 @@ function boneLabel(bone: RowBone): string {
 
 export type RowMoney = { estimate: Money | null; actual: ActualMoney | null };
 
-// 예산 설정의 두 통화와 방식(#14, #89).
+// 예산 설정의 두 통화와 적을 때의 방식(#14, #89, entryMode #368).
 export type EditorBudget = BudgetCurrencies & { mode: BudgetMode };
 
 // 그 일정에서 금액 칸을 보일 쪽(#89 §5.7): 방식의 쪽 + 그 일정에 행이 남아 있는 쪽. 잔뼈는 내 돈만(#104).

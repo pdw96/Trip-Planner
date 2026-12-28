@@ -99,7 +99,8 @@ export const MODE_LABELS: Record<BudgetMode, string> = {
 };
 
 const MODE_HINTS: Record<BudgetMode, string> = {
-  shared: "예산과 지출을 모두 함께 봐요.",
+  shared:
+    "모임 예산을 함께 봐요. 함께 가면 내 돈으로 쓴 것도 따로 적을 수 있어요.",
   personal: "예산과 지출을 사람마다 따로 적어요. 내 것은 나만 봐요.",
   both: "모임 예산과 내 예산을 함께 써요. 지출마다 누구 돈인지 골라요.",
 };

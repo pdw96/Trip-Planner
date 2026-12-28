@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   defaultSide,
   defaultSideFor,
+  entryMode,
   isBudgetMode,
   itemSides,
   personalTotalFor,
@@ -81,4 +82,20 @@ test("itemSides: 잔뼈는 내 돈 칸만, 척추는 visibleSides", () => {
   for (const mode of ["shared", "personal", "both"]) {
     assert.deepEqual(itemSides(mode, false, none), visibleSides(mode, none));
   }
+});
+
+test("entryMode: 함께 가는 모임 통장 여행은 적을 때 두 쪽을 고른다(#368)", () => {
+  const none = { shared: false, mine: false };
+  assert.equal(entryMode("shared", true), "both");
+  assert.equal(entryMode("shared", false), "shared");
+  for (const together of [true, false]) {
+    assert.equal(entryMode("personal", together), "personal");
+    assert.equal(entryMode("both", together), "both");
+  }
+  // 두 쪽이 보여도 처음 고른 쪽은 모임이다.
+  assert.deepEqual(itemSides(entryMode("shared", true), false, none), [
+    "shared",
+    "mine",
+  ]);
+  assert.equal(defaultSideFor(entryMode("shared", true), false), "shared");
 });

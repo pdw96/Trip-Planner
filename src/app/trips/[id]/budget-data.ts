@@ -11,6 +11,7 @@ import { listScheduleItems } from "@/db/queries/schedule-items";
 import type { TripRow as Trip, TripWithAccess } from "@/db/queries/trips";
 import { type BudgetLine, summarizeBudget, totalsByPeriod } from "@/lib/budget";
 import {
+  entryMode,
   personalTotalFor,
   type Side,
   splitByOwner,
@@ -86,9 +87,11 @@ export async function loadBudget(
   return { config, shared, mine, bySchedule };
 }
 
+// together: 나 말고 여행 사람이 있는가(entryMode).
 export function toPanelBudget(
   loaded: LoadedBudget | null,
   trip: TripWithAccess,
+  together: boolean,
 ): PanelBudget {
   if (!loaded) return null;
   const { config, shared, mine } = loaded;
@@ -126,6 +129,7 @@ export function toPanelBudget(
       localCurrency: config.localCurrency,
       plannedRate: config.plannedRate,
       mode: config.mode,
+      entryMode: entryMode(config.mode, together),
       isOwner: config.isOwner,
       sharedTotal: config.sharedTotal,
       myTotal: personal.total,

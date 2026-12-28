@@ -56,13 +56,14 @@ export function BudgetDock({
   const day =
     selected === "all" ? null : (days.find((d) => d.date === selected) ?? null);
   const defaultDate = day ? day.date : (today ?? "");
-  // 새 지출의 누구 돈은 방식대로(설계 §5.1): 모임 통장 → 모임, 각자 → 내 돈, 둘 다 → 고르기(처음은 모임).
+  // 새 지출의 누구 돈은 적을 때의 방식대로(entryMode, #368): 혼자 가는 모임 통장 → 모임, 각자 → 내 돈,
+  // 함께 가는 모임 통장·둘 다 → 고르기(처음은 모임).
   // 기록(#103)·보기만(#104)에서는 내 돈만(모임 쪽 쓰기는 서버가 막는다).
   const sides: Side[] = mineOnly
     ? ["mine"]
-    : config.mode === "both"
+    : config.entryMode === "both"
       ? ["shared", "mine"]
-      : [defaultSide(config.mode)];
+      : [defaultSide(config.entryMode)];
   // 이 지갑의 예산을 정할 수 있는가: 모임 통장 여행의 남은 내 돈은 아님, 기록·보기만의 모임 예산도 아님.
   const settableOf = (wallet: PanelWallet) =>
     wallet.side === "mine" ? config.mode !== "shared" : !mineOnly;
