@@ -11,7 +11,7 @@ description: '이 앱을 띄워 로그인한 화면을 Playwright 로 확인할 
 
 - 로컬 개발 DB 를 켠다: `pg_ctlcluster 16 main start` → `npm run db:migrate`.
 - `NODE_USE_ENV_PROXY=1 npm run dev`(Google 서버 키는 프록시가 넣는다. 빠뜨리면 Google 이 403/400).
-- 다시 띄울 때는 이전 `next-server` 가 포트를 쥐고 있지 않은지 먼저 본다(고치기 전 빌드를 다시 시험할 뻔했다, #21).
+- 다시 띄울 때는 이전 `next-server` 가 포트를 쥐고 있지 않은지 먼저 본다(남아 있으면 고치기 전 빌드를 시험하게 된다).
 - 고친 직후 사진이 옛 모양이면 요소 크기를 `getBoundingClientRect` 로 재 보고 다시 찍는다. `git stash` 처럼 파일을 빠르게 바꿨다 되돌리면 Turbopack 이 옛 CSS 를 계속 낼 수 있다 → `.next/dev` 를 지우고 다시 띄운다.
 
 ## 테스트 계정
