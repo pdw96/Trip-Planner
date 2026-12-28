@@ -5,6 +5,7 @@ import {
   budgetMeter,
   budgetStartValues,
   CURRENCIES,
+  countSharedOnce,
   currencyInfo,
   decideRate,
   formatMoney,
@@ -12,7 +13,9 @@ import {
   parseAmount,
   parseRateInput,
   rateInputValue,
+  spentByTrip,
   summarizeBudget,
+  sumSpent,
   toBudgetMinor,
   totalsByPeriod,
 } from "./budget.ts";
@@ -370,4 +373,136 @@ test("budgetStartValues: blank rate when missing or not an ECB currency", () => 
     localCurrency: "VND",
     plannedRate: "",
   });
+});
+
+// 내가 쓴 돈(#127).
+const won = (amount) => ({
+  amount,
+  currency: "KRW",
+  paidOn: null,
+  rate: null,
+  rateSource: null,
+});
+const spentRow = (tripId, mine, actual, currency = "KRW") => ({
+  tripId,
+  currency,
+  mine,
+  actual,
+});
+
+test("spentByTrip: 내 돈과 모임 돈을 따로 더하고, 행이 없는 쪽은 null", () => {
+  const spent = spentByTrip(
+    [
+      spentRow("a", true, won(1000)),
+      spentRow("a", false, won(20000)),
+      spentRow("a", false, won(5000)),
+      spentRow("b", false, won(0)),
+    ],
+    new Set(),
+  );
+  assert.deepEqual(spent.get("a"), {
+    currency: "KRW",
+    mine: 1000,
+    shared: 25000,
+  });
+  assert.deepEqual(spent.get("b"), { currency: "KRW", mine: null, shared: 0 });
+  assert.equal(spent.get("c"), undefined);
+});
+
+test("spentByTrip: 혼자 간 여행은 모임 행도 내 돈", () => {
+  const spent = spentByTrip(
+    [spentRow("a", false, won(700)), spentRow("a", true, won(300))],
+    new Set(["a"]),
+  );
+  assert.deepEqual(spent.get("a"), {
+    currency: "KRW",
+    mine: 1000,
+    shared: null,
+  });
+});
+
+test("spentByTrip: 현지 통화는 저장한 환율로 행마다 반올림(여행 화면 합계와 같음)", () => {
+  const yen = (amount) => ({
+    amount,
+    currency: "JPY",
+    paidOn: "2026-12-01",
+    rate: "9.25",
+    rateSource: "ecb",
+  });
+  const actuals = [yen(1), yen(1), yen(1050)];
+  const spent = spentByTrip(
+    actuals.map((actual) => spentRow("a", false, actual)),
+    new Set(),
+  );
+  const summary = summarizeBudget(
+    actuals.map((actual, i) => ({
+      id: String(i),
+      scheduleItemId: null,
+      title: "x",
+      date: null,
+      estimate: null,
+      actual,
+    })),
+    { currency: "KRW", totalAmount: 0, localCurrency: "JPY", plannedRate: "9" },
+  );
+  assert.equal(spent.get("a").shared, summary.actual);
+  assert.equal(spent.get("a").shared, 9 + 9 + 9713);
+});
+
+test("sumSpent: 예산 통화끼리만 더하고 통화 목록 순서로", () => {
+  assert.deepEqual(
+    sumSpent([
+      { currency: "USD", mine: 1250, shared: null },
+      { currency: "KRW", mine: null, shared: 3000 },
+      { currency: "KRW", mine: 100, shared: 4000 },
+    ]),
+    [
+      { currency: "KRW", mine: 100, shared: 7000 },
+      { currency: "USD", mine: 1250, shared: null },
+    ],
+  );
+  assert.deepEqual(sumSpent([]), []);
+});
+
+test("countSharedOnce: 같은 여행의 원래 여행과 기록이 함께 있으면 모임 돈은 한 번만", () => {
+  const krw = (mine, shared) => ({ currency: "KRW", mine, shared });
+  const trip = (id, from = null, at = null) => ({
+    id,
+    detachedFromTripId: from,
+    detachedAt: at && new Date(at),
+  });
+  const run = (trips, spent) => {
+    const r = countSharedOnce(trips, new Map(Object.entries(spent)));
+    return { ...Object.fromEntries(r.spent), skipped: r.skipped };
+  };
+  // 원래 여행이 있으면 그쪽을 센다. 내 돈은 옮긴 것이라 모두 센다.
+  assert.deepEqual(
+    run([trip("r", "t", "2026-01-01"), trip("t"), trip("x")], {
+      r: krw(10, 500),
+      t: krw(20, 700),
+      x: krw(null, 1),
+    }),
+    { r: krw(10, null), t: krw(20, 700), x: krw(null, 1), skipped: true },
+  );
+  // 원래 여행이 없거나 거기 모임 돈이 없으면 가장 최근 기록.
+  assert.deepEqual(
+    run(
+      [trip("t"), trip("r1", "t", "2026-01-01"), trip("r2", "t", "2026-02-01")],
+      { t: krw(5, null), r1: krw(null, 100), r2: krw(null, 200) },
+    ),
+    {
+      t: krw(5, null),
+      r1: krw(null, null),
+      r2: krw(null, 200),
+      skipped: true,
+    },
+  );
+  // 원래 여행이 지워진 기록(detachedFromTripId null)끼리는 같은 여행인지 몰라 그대로 센다.
+  assert.equal(
+    run([trip("a", null, "2026-01-01"), trip("b", null, "2026-01-02")], {
+      a: krw(null, 1),
+      b: krw(null, 1),
+    }).skipped,
+    false,
+  );
 });
