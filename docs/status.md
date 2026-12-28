@@ -16,17 +16,17 @@
 - **Terraform**: `infra/vercel/`·`infra/staging/` 은 Actions 가 적용한다(#300). 남은 것은 #204(`infra/` 는 plan 만 자동, 적용은 운영자 — 급하지 않다)이고, #205(`infra/`·`infra/github/` 적용까지 자동)는 보안 점검(#186) 뒤. 옛 `human-approved` 라벨의 설명을 바꾸는 한 칸(`update github_issue_label.human_approved description`)은 다음에 `infra/github/` 를 적용할 때 함께 나간다 — 그것만을 위해 적용하지 않아도 된다.
 - **Projects(#230)**: 쓰지 않는다. 공식 출시(공개 베타 끝) 뒤 다시 본다(사용자 결정 2026-12-11). 그때 스레드가 `.claude/settings.json` deny 를 읽는지부터 보고, 읽지 않으면 스레드를 막을 장치(claude.ai 커넥터에서 Vercel 런타임 로그·관측 도구 끄기 등)를 먼저 정한다.
 - **운영자가 할 일**: 접속기록 월간 점검(`docs/access-log-review.md`, 매월 첫 평일). 회원 접속기록 남은 확인(#117). 앱 로그인용 Google 클라이언트의 옛 비밀 삭제(2026-12-22 사용 중지함, 며칠 써 보고 이상이 없으면 — `infra/README.md` '비밀 바꾸기'). Vercel 의 Neon 통합은 다른 프로젝트 DB 2개가 쓰므로 Uninstall 하지 않는다.
-- **사용자 결정 대기**: 통계가 배포마다 다시 계산되는 것(#120).
+- **사용자 결정 대기**: 통계가 배포마다 다시 계산되는 것(#120). superpowers 플러그인을 끌지(#357): 구현 계획 문서 없이 몇 이슈를 해 본 뒤 결과를 보고 정한다.
 - 개선은 #120 남은 지적 모음, 써 볼 것은 #117. Dependabot PR 이 오면 `dependabot-pr` 스킬대로 처리한다(세션이 확인할 PR 은 사용자가 새 세션에 맡긴다).
 - **세션 둘을 나란히 돌릴 때**: 마이그레이션(`src/db/schema.ts`·`drizzle/`)과 처리방침 판(`src/app/privacy/**`)을 내는 세션은 동시에 하나씩만 둔다(번호·판이 엇갈린다). 꺼 둔 채 머지하는 기능(#284)은 판을 내지 않으니 여기에 들지 않는다. '다음 할 일' 은 둘 다 고치니 나중에 머지하는 쪽이 `dev` 를 받아 맞춘다.
 
 ## 찾는 곳
 
 - 끝난 이슈의 내용·이유: 그 이슈를 닫은 PR 본문(`git log` 의 `(#PR)`). 고치지 않은 지적은 PR 본문 "남은 지적"과 #120.
-- 설계: `docs/superpowers/specs/`, 구현 계획: `docs/superpowers/plans/`, 운영 절차: `docs/runbooks/`, 프로덕션 접근과 막는 장치: `docs/production-access.md`.
+- 설계: `docs/superpowers/specs/`, 옛 구현 계획: `docs/superpowers/plans/`(#357 부터 새로 만들지 않는다), 운영 절차: `docs/runbooks/`, 프로덕션 접근과 막는 장치: `docs/production-access.md`.
 - 시험 서버·출시 흐름(#292): 설계 `docs/superpowers/specs/2026-12-18-staging-server-design.md`, 자원 `infra/staging/`·`infra/github/`, 적용·확인·비상 절차 `infra/README.md` '시험 서버·GitHub 흐름'.
 - 프로덕션 DB(서울 Cloud SQL, #146): 자원 `infra/`(Terraform, 운영자가 Cloud Shell 에서 적용), 운영 절차 `infra/README.md`, 전환 기록 `docs/runbooks/2026-12-db-seoul-cutover.md`, 운영자 접속기록 점검 `docs/access-log-review.md`, 권한 기록 `docs/access-rights.md`.
-- 경로 규칙(`.claude/rules/`): `migrations`(스키마·마이그레이션), `logging`(로그 거르개), `queries`(쿼리·Server Action 권한 조건), `budget`(돈·환율), `ui`(화면 코드·양식), `maps`(지도·장소·동선·외부 API·호출 횟수 제한), `privacy-policy`(처리방침 판), `github-and-deps`(워크플로·의존성·tsconfig·Biome). 스킬: `browser-check`(로그인한 화면 확인), `dependabot-pr`.
+- 경로 규칙: `.claude/rules/`. 그 파일의 `paths` 에 드는 파일을 열 때만 불러와지니, 새 파일만 만드는 일이면 이름으로 찾아 먼저 읽는다.
 
 ## 알아 둘 것
 
@@ -46,14 +46,15 @@
 - **지도·장소 외부 서비스의 키나 앱(Google·카카오·네이버)을 새로 만들거나 바꾸기 전에** `.claude/rules/maps.md` 를 먼저 읽는다. 특히 카카오 무료 쿼터는 개발자 계정에서 첫 번째로 활성화한 앱에만 있다.
 - **DB 연결 재시도(#214·#215)**: Cloud SQL 커넥터가 낡은 인증서로 실패하면 새로 만들어 한 번 다시 붙는다. Vercel Logs 의 `[db] 연결 실패 — 커넥터를 새로 만들어 다시 붙는다` 경고(매시 17분 근처)는 정상이다. 그 뒤에도 `28000`·연결 실패 오류가 나면 #214 를 다시 연다.
 - **Dependabot ignore**: 없음(`@dependabot ignore …` 를 쓰면 여기 적는다. 확인은 `@dependabot show <패키지> ignore conditions`).
-- **브랜치(#292)**: 기본 브랜치는 `dev` 다. 클라우드 세션은 기본 브랜치를 받고, PR 의 기본 대상도 `dev` 다. 기능 PR → `dev` 는 squash, 출시 PR(`dev`→`main`)과 되합치기(`main`→`dev`)는 **일반 merge** 다 — squash 하면 `dev` 와 `main` 의 역사가 갈라져 다음 출시 PR 이 충돌한다(`main` 규칙은 merge 만 허용). `main` 에는 출시 머지 커밋이 쌓여 `dev` 보다 앞선 것처럼 보이지만 내용 차이는 없다. `dev` 에 새 머지가 들어오면 출시 PR 의 머리 커밋이 바뀌어 승인을 다시 묻는다.
+- **브랜치(#292)**: 흐름은 CLAUDE.md '브랜치와 출시'. 출시 PR 을 squash 하면 `dev` 와 `main` 의 역사가 갈라져 다음 출시 PR 이 충돌한다. `main` 에는 출시 머지 커밋이 쌓여 `dev` 보다 앞선 것처럼 보이지만 내용 차이는 없다.
 - **로그(#149)**: 서버 `console.*` 출력은 `src/lib/log-scrub.ts` 를 지나 오류 메시지가 지워지지만, 평범한 글자는 그대로 지나간다 — 회원 데이터를 로그 글자에 끼우지 않는다. 로그에 남길 고정 문구는 `LoggableError` 로 던진다. 빌드 로그는 거르지 않는다(prerender 중 오류는 메시지·props 가 빌드 로그에 그대로). 비밀값은 URL 경로·쿼리에 두지 않는다(Vercel 요청 로그가 경로를 모두 적는다). 초대 비밀값이 잠깐 남는 곳(요청 로그, 로그인 중 Better Auth `verification` 행 — 10분 뒤 쓸 수 없고 매시간 정리(#194)가 지움, 옛 `/invite/<토큰>` 링크의 경로)은 공유 설계 §5.3 의 6 과 `/invite#<토큰>` 변경(#149) — #142 에 적을 때 지금 코드로 다시 본다.
 - **배포**:
   - Vercel 은 Pro 요금제다(하루 배포 6000회, `docs/limits`). Hobby 때 하루 100회 한도 때문에 만든 설정이 남아 있고, 빌드 시간·비용을 아끼려고 그대로 둔다: `vercel.json` 이 작업 브랜치(`claude/*`, `ccr-*`) 미리보기를 끄고, 문서·`.claude`·`.github`·`infra`·`*.test.mjs` 만 바뀐 커밋은 빌드를 건너뛴다. 그래서 PR 에는 미리보기가 없고 `next build` 는 CI `check` 가 확인한다.
   - 프리뷰는 DB 접속 정보를 받지 않는다. 모듈 최상위에서 환경 변수를 요구하면 프리뷰 빌드가 멈추니, `src/db/index.ts` 처럼 첫 사용 때 확인한다(`src/lib/lazy-proxy.ts`). 로컬 재현: `env -u DATABASE_URL VERCEL_ENV=preview npx next build`. Vercel 의 `ignoreCommand` 환경에는 `origin` 리모트가 없다(#153).
   - 시험 서버(#292): `dev` 를 따라가는 Vercel 사용자 지정 환경 `staging`. 주소: `https://trip-planner-staging-pdw96.vercel.app`(2026-12-21 적용). 시험 DB 는 같은 Cloud SQL 의 `trip_planner_staging`, 로그인은 시험 계정 A·B 뿐이다. Vercel 보호가 `*.vercel.app` 을 막아 사용자는 휴대폰에서 Vercel 로그인 한 번으로 쓰고, 세션은 화면을 열지 않고 Vercel MCP 로 READY·빌드 로그만 본다(사용자 결정 2026-12-21). 대시보드에서 환경 변수를 고칠 때는 `infra/README.md` '대시보드에서 환경 변수를 고칠 때'(같은 이름의 줄이 환경마다 있다 — 2026-12-21 프로덕션 지도 키 사고).
   - 세션에서 프로덕션 주소를 부르면 가끔 403 과 "Vercel Security Checkpoint" 화면(머리글 `X-Vercel-Mitigated: challenge`)이 온다. 앱 고장이 아니다. 2026-12-27 에는 20초쯤 뒤 다시 부르니 200 이었다. `Retry-After` 만큼 기다려 다시 부르고 판정한다(#194 예약 작업이 연 이슈도 이 경우인지 먼저 본다).
-  - 세션이 응답을 볼 수 있는 `*.vercel.app` 주소는 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 뿐이다(시험 주소는 Vercel 로그인으로 넘어간다). 배포 확인은 Vercel MCP 의 READY, 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄. 런타임 로그·오류 도구는 deny(#142). 오류는 Vercel 오류 알림(#263)으로 안다: 처리되지 않은 요청 오류(`onRequestError`)와 서버 코드가 `logServerError` 로 남긴 오류마다 사용자 지정 지표 `app.server_error` 에 1이 남고(`src/lib/server-error.ts`, 속성 없음), 운영자가 건 모니터 '서버 오류(5xx)'·'앱 오류'(5분 창, 0 초과, Vercel → Observability → Alerts)가 운영자 Gmail 로 알린다(개인 Gmail 에서 `from:notifications@vercel.com subject:"Alert on trip-planner"` 전달 필터). 한 번 울린 알림은 끝날 때까지 다시 보내지 않는다(2026-12-12 시험). 두 모니터는 2026-12-12 걸었고 운영자 Gmail 까지 오는 것을 확인했다. '앱 오류' 는 환경을 거르지 않아 시험 서버 오류에도 울린다(#120). 알림 화면의 'Recommended Alert Tuning'(기준을 올리자는 Vercel AI 제안)은 적용하지 않는다 — 기준을 올리면 '알림 없음 = 0건'이 성립하지 않는다. console 을 가로채 세면 Vercel 런타임 안에서 라이브러리 경고까지 오류로 세진다(#265·#266 배포에서 확인) — 서버 코드의 오류 로그는 `console.error` 대신 `logServerError` 로 남긴다. 배포 뒤 1시간 안에 알림이 없으면 0건, 오면 운영자가 Logs(Pro + Observability Plus 라 30일 보관, 한 번에 연속 14일까지 봄)에서 건수·종류만 알려 준다. 경고(`console.warn`)는 세지 않는다. Observability Plus 를 끄거나 모니터를 지우면 '알림 없음 = 0건'이 성립하지 않으니 이 기준을 다시 본다.
+  - 세션이 응답을 볼 수 있는 `*.vercel.app` 주소는 프로덕션 도메인 `trip-planner-beta-pink.vercel.app` 뿐이다(시험 주소는 Vercel 로그인으로 넘어간다). 마이그레이션 적용은 빌드 로그(`list_deployment_events`)의 `migrate:` 줄로 본다.
+  - 오류 알림(#263): '알림 없음 = 0건' 의 근거는 모니터 '서버 오류(5xx)'·'앱 오류'(`infra/vercel/monitors.tf`, 5분 창에 1건이라도 있으면 운영자 Gmail 로. 전달 필터 `from:notifications@vercel.com subject:"Alert on trip-planner"`)다. 한 번 울린 알림은 끝날 때까지 다시 보내지 않는다. '앱 오류' 는 환경을 거르지 않아 시험 서버 오류에도 울린다(#120). 경고(`console.warn`)는 세지 않는다. Vercel 의 'Recommended Alert Tuning'(기준을 올리자는 제안)을 적용하거나, Observability Plus 를 끄거나, 모니터를 지우면 이 기준이 성립하지 않는다.
 - **커넥터**: 막힌 것(Neon, Vercel 쓰기, `GCP SQL` 쓰기)과 이유는 `docs/production-access.md`. `GCP SQL`·`GCP Logging` 은 읽기 전용이고 도구 인자에 DB 프로젝트 ID 가 필요하다(저장소에 적지 않음 — 운영자에게 묻는다). 로그는 `_Required` 만 읽힌다. OAuth 앱이 테스트 상태라 7일마다 다시 연결해야 한다(끊기면 사용자에게 알린다).
 - **도구**:
   - 법령은 법제처 MCP(`klaw_mcp`)의 `get_article` 로 받아 그 본문만 인용한다. 고시(행정규칙)는 `get_admin_rule` 로 받는다(2026-12-27 「개인정보의 안전성 확보조치 기준」 제5조로 확인).
