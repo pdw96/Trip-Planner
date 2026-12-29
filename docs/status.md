@@ -1,6 +1,6 @@
 # 지금 상태
 
-2026-12-28 기준. 새 세션은 이 파일부터 읽는다. 여기에는 지금 할 일과, 어느 파일을 고치든 필요한 함정만 둔다. 특정 파일에만 필요한 팁은 `.claude/rules/`(그 파일을 열면 Claude Code 가 불러온다), 여러 단계 절차는 `.claude/skills/`, 끝난 일의 기록은 PR·git 이 맡는다(#108, 공식 권고 https://code.claude.com/docs/en/memory).
+2026-12-29 기준. 새 세션은 이 파일부터 읽는다. 여기에는 지금 할 일과, 어느 파일을 고치든 필요한 함정만 둔다. 특정 파일에만 필요한 팁은 `.claude/rules/`(그 파일을 열면 Claude Code 가 불러온다), 여러 단계 절차는 `.claude/skills/`, 끝난 일의 기록은 PR·git 이 맡는다(#108, 공식 권고 https://code.claude.com/docs/en/memory).
 
 ## 다음 할 일
 
@@ -17,7 +17,7 @@
 - **Terraform**: `infra/vercel/`·`infra/staging/` 은 Actions 가 적용한다(#300). 남은 것은 #204(`infra/` 는 plan 만 자동, 적용은 운영자 — 급하지 않다)이고, #205(`infra/`·`infra/github/` 적용까지 자동)는 보안 점검(#186) 뒤. 옛 `human-approved` 라벨의 설명을 바꾸는 한 칸(`update github_issue_label.human_approved description`)은 다음에 `infra/github/` 를 적용할 때 함께 나간다 — 그것만을 위해 적용하지 않아도 된다.
 - **Projects(#230)**: 쓰지 않는다. 공식 출시(공개 베타 끝) 뒤 다시 본다(사용자 결정 2026-12-11). 그때 스레드가 `.claude/settings.json` deny 를 읽는지부터 보고, 읽지 않으면 스레드를 막을 장치(claude.ai 커넥터에서 Vercel 런타임 로그·관측 도구 끄기 등)를 먼저 정한다.
 - **운영자가 할 일**: 접속기록 월간 점검(`docs/access-log-review.md`, 매월 첫 평일). 회원 접속기록 남은 확인(#117). 앱 로그인용 Google 클라이언트의 옛 비밀 삭제(2026-12-22 사용 중지함, 며칠 써 보고 이상이 없으면 — `infra/README.md` '비밀 바꾸기'). Vercel 의 Neon 통합은 다른 프로젝트 DB 2개가 쓰므로 Uninstall 하지 않는다.
-- **사용자 결정 대기**: 통계가 배포마다 다시 계산되는 것(#120). superpowers 플러그인을 끌지(#357): 구현 계획 문서 없이 몇 이슈를 해 본 뒤 결과를 보고 정한다.
+- **사용자 결정 대기**: 통계가 배포마다 다시 계산되는 것(#120).
 - 개선은 #120 남은 지적 모음, 써 볼 것은 #117. Dependabot PR 이 오면 `dependabot-pr` 스킬대로 처리한다(세션이 확인할 PR 은 사용자가 새 세션에 맡긴다).
 - **세션 둘을 나란히 돌릴 때**: 마이그레이션(`src/db/schema.ts`·`drizzle/`)과 처리방침 판(`src/app/privacy/**`)을 내는 세션은 동시에 하나씩만 둔다(번호·판이 엇갈린다). 꺼 둔 채 머지하는 기능(#284)은 판을 내지 않으니 여기에 들지 않는다. '다음 할 일' 은 둘 다 고치니 나중에 머지하는 쪽이 `dev` 를 받아 맞춘다.
 
@@ -58,6 +58,7 @@
   - 오류 알림(#263): '알림 없음 = 0건' 의 근거는 모니터 '서버 오류(5xx)'·'앱 오류'(`infra/vercel/monitors.tf`, 5분 창에 1건이라도 있으면 운영자 Gmail 로. 전달 필터 `from:notifications@vercel.com subject:"Alert on trip-planner"`)다. 한 번 울린 알림은 끝날 때까지 다시 보내지 않는다. '앱 오류' 는 환경을 거르지 않아 시험 서버 오류에도 울린다(#120). 경고(`console.warn`)는 세지 않는다. Vercel 의 'Recommended Alert Tuning'(기준을 올리자는 제안)을 적용하거나, Observability Plus 를 끄거나, 모니터를 지우면 이 기준이 성립하지 않는다.
 - **커넥터**: 막힌 것(Neon, Vercel 쓰기, `GCP SQL` 쓰기)과 이유는 `docs/production-access.md`. `GCP SQL`·`GCP Logging` 은 읽기 전용이고 도구 인자에 DB 프로젝트 ID 가 필요하다(저장소에 적지 않음 — 운영자에게 묻는다). 로그는 `_Required` 만 읽힌다. OAuth 앱이 테스트 상태라 7일마다 다시 연결해야 한다(끊기면 사용자에게 알린다).
 - **도구**:
+  - 문서를 읽으려고 클라우드 환경에 더한 허용 호스트는 다 읽은 세션이 뺀다(#377). 앱·빌드·설정 스크립트가 쓰는 것은 남긴다.
   - 법령은 법제처 MCP(`klaw_mcp`)의 `get_article` 로 받아 그 본문만 인용한다. 고시(행정규칙)는 `get_admin_rule` 로 받는다(2026-12-27 「개인정보의 안전성 확보조치 기준」 제5조로 확인).
   - 라이브러리 문서는 Context7 계정 커넥터(`version` 에 package.json 버전). Next 는 `node_modules/next/dist/docs` 가 먼저. npm 최신은 `npm view <패키지> dist-tags` 로 `rc` 같은 태그도 본다.
   - Google Cloud 문서(`cloud.google.com` → `docs.cloud.google.com`)는 세션 네트워크가 막는다. Context7 의 `/websites/cloud_google_logging` 처럼 받는다. Terraform provider 동작은 문서보다 소스(`raw.githubusercontent.com/hashicorp/terraform-provider-google/…`)가 정확하다 — `_Default` 싱크·버킷 넘겨받기를 거기서 확인했다(#197).
