@@ -58,3 +58,5 @@ jobs:
         env:
           DATABASE_URL: postgresql://ci:ci@ci.invalid/ci
           BETTER_AUTH_SECRET: ci-build-only-not-a-real-secret-000000
+      # 러너의 PostgreSQL로 임시 DB를 만들고 빌드한 앱을 로컬에서 검사한다(#382).
+      - run: bash scripts/check-security.sh

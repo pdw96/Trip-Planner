@@ -45,6 +45,12 @@
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "tailwindcss": "4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "^7"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    }
   }
 }
