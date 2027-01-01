@@ -10,8 +10,9 @@ const SEOUL_DATE = new Intl.DateTimeFormat("en-CA", {
 
 // 로케일 출력 형식에 기대지 않도록 부분별로 꺼내 조립한다.
 export function todayInSeoul(now: Date = new Date()): string {
+  const parts = SEOUL_DATE.formatToParts(now);
   const part = (type: string) =>
-    SEOUL_DATE.formatToParts(now).find((p) => p.type === type)?.value ?? "";
+    parts.find((p) => p.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 

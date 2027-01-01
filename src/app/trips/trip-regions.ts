@@ -1,5 +1,9 @@
 import "server-only";
 import { cache } from "react";
+import {
+  detailRegionRows,
+  type TripDetailData,
+} from "@/db/queries/detail-regions";
 import { type CountedPlaceRow, listCountedPlaces } from "@/db/queries/places";
 import { type NaverRule, naverRule } from "@/lib/leg-display";
 import { naverLocalSearchActive } from "@/lib/privacy-versions";
@@ -14,12 +18,9 @@ import { showsNaverLinks, type TripKind } from "@/lib/trip-kind";
 
 // 여행 한 줄(#134)을 만드는 서버 쪽 묶음. 표는 브라우저로 보내지 않고 글자만 보낸다.
 
-// 한 요청 안에서 여러 칸이 같은 여행을 물어도 쿼리는 한 번.
-export const loadTripRegions = cache(
-  async (userId: string, tripId: string): Promise<TripRegionSummary> => {
-    const rows = await listCountedPlaces(userId, [tripId]);
-    return tripRegions(rows.map(toStop));
-  },
+export const detailRegions = cache(
+  (detail: TripDetailData): TripRegionSummary =>
+    tripRegions(detailRegionRows(detail).map(toStop)),
 );
 
 export function toStop(r: CountedPlaceRow): TripStop {
@@ -62,10 +63,13 @@ export async function loadNaverRule(
     regionSource: string | null;
   }[],
   kind: TripKind | null,
+  detail?: TripDetailData,
 ): Promise<NaverRule> {
   // 네이버 링크는 종류 없는 기존 여행에만(#287). 국내(카카오)·해외는 빈 규칙: 어느 장소도 네이버로 열지 않는다.
   if (!showsNaverLinks(kind)) return naverRule([], null);
-  const { mainCountryCode } = await loadTripRegions(userId, tripId);
+  const { mainCountryCode } = detail
+    ? detailRegions(detail)
+    : tripRegions((await listCountedPlaces(userId, [tripId])).map(toStop));
   return naverRule(
     places.map((p) => {
       const ids = {

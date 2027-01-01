@@ -96,16 +96,20 @@ export function groupSchedule<T extends SortableItem>(
   items: T[],
   startDate: string,
   endDate: string,
+  calendar = tripDays(startDate, endDate),
 ): ScheduleGroups<T> {
   const sortedItems = [...items].sort(compareScheduleItems);
-  const days = tripDays(startDate, endDate).map((day) => ({
-    day,
-    items: hangBones(sortedItems.filter((item) => item.date === day.date)),
-  }));
+  // 정렬된 항목을 한 번만 순회한다. 날마다 전체 일정을 다시 필터링하지 않는다.
+  const byDate = new Map<string, T[]>();
   const startYear = startDate.slice(0, 4);
   const outside: ScheduleGroups<T>["outside"] = [];
   for (const item of sortedItems) {
-    if (item.date >= startDate && item.date <= endDate) continue;
+    if (item.date >= startDate && item.date <= endDate) {
+      const group = byDate.get(item.date);
+      if (group) group.push(item);
+      else byDate.set(item.date, [item]);
+      continue;
+    }
     const last = outside.at(-1);
     if (last?.date === item.date) {
       last.items.push(item);
@@ -118,6 +122,10 @@ export function groupSchedule<T extends SortableItem>(
     }
   }
   for (const group of outside) group.items = hangBones(group.items);
+  const days = calendar.map((day) => ({
+    day,
+    items: hangBones(byDate.get(day.date) ?? []),
+  }));
   return { days, outside };
 }
 
