@@ -15,6 +15,7 @@ export type PurgeResult = {
   sessionsDeleted: number;
   verificationsDeleted: number;
   sessionsCleared: number;
+  inquiriesDeleted: number;
 };
 
 export async function runPurge(): Promise<PurgeResult> {
@@ -26,6 +27,13 @@ export async function runPurge(): Promise<PurgeResult> {
     dv AS (
       DELETE FROM verification WHERE expires_at < (SELECT t FROM n) RETURNING 1
     ),
+    di AS (
+      -- 답변 시각에 한국 달력으로 1년을 더한다. 2월 29일은 이듬해 2월 28일 같은 시각에 만료된다.
+      DELETE FROM inquiries
+      WHERE answered_at IS NOT NULL
+        AND (answered_at AT TIME ZONE 'Asia/Seoul') + interval '1 year' <= (now() AT TIME ZONE 'Asia/Seoul')
+      RETURNING 1
+    ),
     cs AS (
       UPDATE session SET ip_address = NULL, user_agent = NULL
       WHERE expires_at >= (SELECT t FROM n)
@@ -36,7 +44,8 @@ export async function runPurge(): Promise<PurgeResult> {
     SELECT (SELECT count(*) FROM ds), (SELECT count(*) FROM dv), (SELECT count(*) FROM cs)
     RETURNING sessions_deleted AS "sessionsDeleted",
       verifications_deleted AS "verificationsDeleted",
-      sessions_cleared AS "sessionsCleared"`);
+      sessions_cleared AS "sessionsCleared",
+      (SELECT count(*)::int FROM di) AS "inquiriesDeleted"`);
   return result.rows[0];
 }
 
