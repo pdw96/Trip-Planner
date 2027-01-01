@@ -1,0 +1,30 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>개발 DB 비용 비교</title>
+<style>body{font:16px/1.6 system-ui;color:#153344;max-width:780px;margin:5vh auto;padding:0 5%}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:16px}input{display:block;width:95%;font:inherit;padding:6px;border-radius:6px;border:1px solid #8ea4a8}table{width:100%;margin:24px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #bdd3d7;padding:12px 4px}th:first-child,td:first-child{text-align:left}strong{color:#086659}small{color:#516572}h1{letter-spacing:-1px}</style>
+<h1>개발 DB 월 비용 비교</h1>
+<p>서울 · PostgreSQL 18 Enterprise · 단일 영역 · 월 730시간 기준<br><strong>예시 단가입니다.</strong> <a href="https://cloud.google.com/sql/pricing">Google 공식 가격표</a>의 서울 단가를 입력하세요.</p>
+<main id="fields"></main>
+<table><thead><tr><th>DB 사양</th><th>상시</th><th>요청 시</th><th>월 절감</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="result" aria-live="polite"></p>
+<small>각 행은 같은 사양으로 비교합니다. 요청 시에는 매번 삭제하며 운영 DB 비용, 잔존 자원, 백업, 네트워크, Vercel, 세금과 할인은 제외합니다. 2 vCPU는 메모리 7.5 GiB 포함 시간당 요금을 입력하세요. 입력값은 외부로 전송되지 않습니다.</small>
+<script>
+function costs([micro,custom,ssd,gb,count,duration,extra,fx]){
+ const hours=count*(duration+extra/60)
+ if(hours>730||gb<10||!Number.isInteger(count)||fx<=0||[micro,custom,ssd,gb,count,duration,extra,fx].some(x=>!Number.isFinite(x)||x<0))return null
+ const pair=rate=>{const p=rate+ssd*gb/730;return [730*p,hours*p,(730-hours)*p]}
+ return {hours,fx,values:[pair(micro),pair(custom)]}
+}
+const params=[['소형 $/시간',0.015],['2 vCPU $/시간',0.15],['SSD $/GiB·월',0.22],['SSD GiB',10],['월 실행 횟수',4],['회당 사용 시간',2],['준비·정리 분/회',30],['환율 원/USD',1400]]
+const fields=document.querySelector('#fields'),rows=document.querySelector('#rows'),result=document.querySelector('#result')
+fields.innerHTML=params.map(([label,n])=>`<label>${label}<input type="number" min="0" step="any" value="${n}"></label>`).join('')
+function update(){
+ const x=costs(Array.from(fields.querySelectorAll('input'),i=>i.valueAsNumber))
+ rows.textContent=''
+ if(!x){result.textContent='입력값을 확인하세요. 월 730시간 이내, 실행 횟수는 정수, SSD는 10 GiB 이상입니다.';return}
+ const money=v=>`$${v.toFixed(2)}<br><small>₩${Math.round(v*x.fx).toLocaleString('ko-KR')}</small>`
+ rows.innerHTML=x.values.map((a,i)=>`<tr><th>${i?'2 vCPU':'소형'}</th>${a.map(n=>`<td>${money(n)}</td>`).join('')}</tr>`).join('')
+ result.innerHTML=`월 ${x.hours.toFixed(1)}시간 사용 시 <strong>${((1-x.hours/730)*100).toFixed(1)}% 절감</strong><br>소형 상시 + 2 vCPU 요청 시 합계 ${money(x.values[0][0]+x.values[1][1])}`
+}
+fields.oninput=update
+update()
+</script></html>
