@@ -1,14 +1,13 @@
 import { logServerError } from "@/lib/server-error";
 import "server-only";
+import { cache } from "react";
 import {
   actualOf,
   estimateOf,
-  getTripBudget,
-  listBudgetItems,
   type TripBudgetConfig,
 } from "@/db/queries/budget";
-import { listScheduleItems } from "@/db/queries/schedule-items";
-import type { TripRow as Trip, TripWithAccess } from "@/db/queries/trips";
+import type { getTripPatch } from "@/db/queries/trip-detail";
+import type { TripWithAccess } from "@/db/queries/trips";
 import { type BudgetLine, summarizeBudget, totalsByPeriod } from "@/lib/budget";
 import {
   entryMode,
@@ -20,7 +19,7 @@ import {
 import type { PanelBudget, PanelWallet } from "./map-types";
 
 // 여행 화면의 예산 데이터(#14, #89). 예산 시트·아래 줄과 일정 칸(양식·체크칸)이 같은 cache 결과를 쓴다.
-// 호출하는 쪽이 이미 getTrip 으로 이 사용자의 여행임을 확인했다. 쿼리들도 같은 접근 조건을 다시 건다.
+// 호출하는 쪽이 getTripPatch이 접근을 확인한 결과를 넘긴다.
 
 export type LoadedBudget = {
   config: TripBudgetConfig;
@@ -35,15 +34,15 @@ export type LoadedBudget = {
 };
 
 // 예산 설정이 없으면 null.
-export async function loadBudget(
+export const loadBudget = cache(function loadBudget(
+  {
+    config,
+    expenses: allRows,
+    items,
+    trip,
+  }: NonNullable<Awaited<ReturnType<typeof getTripPatch>>>,
   userId: string,
-  trip: Trip,
-): Promise<LoadedBudget | null> {
-  const [config, allRows, items] = await Promise.all([
-    getTripBudget(userId, trip.id),
-    listBudgetItems(userId, trip.id),
-    listScheduleItems(userId, trip.id),
-  ]);
+): LoadedBudget | null {
   if (!config) return null;
   // 남의 행은 줄을 만들기 전에 버린다. 쿼리가 이미 거르므로 여기 오면 이상 상황이다(id·금액은 남기지 않는다).
   const split = splitByOwner(allRows, userId);
@@ -85,7 +84,7 @@ export async function loadBudget(
   const shared = toLines(split.shared, "shared");
   const mine = toLines(split.mine, "mine");
   return { config, shared, mine, bySchedule };
-}
+});
 
 // together: 나 말고 여행 사람이 있는가(entryMode).
 export function toPanelBudget(
