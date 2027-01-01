@@ -27,16 +27,25 @@ export BETTER_AUTH_URL=http://127.0.0.1:35431
 export BETTER_AUTH_SECRET
 BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/migrate.mjs
+node --conditions=react-server --import tsx scripts/check-oauth.cjs
+env -i PATH="$PATH" node --conditions=react-server --import tsx scripts/check-member-records.cjs
+# 실제 DB 잠금 경합에는 두 연결이 필요하다. 단일 연결 대기열은 별도로 검사한다.
+TRIP_DB_POOL_MAX=2 node --conditions=react-server --import tsx scripts/check-trip-concurrency.cjs
+TRIP_DB_POOL_MAX=1 node --conditions=react-server --import tsx scripts/check-trip-pool.cjs
 for zone in UTC Asia/Seoul; do
+  TZ=$zone node --conditions=react-server --import tsx scripts/check-inquiry-retention.cjs
   TZ=$zone node --conditions=react-server --import tsx scripts/check-trip-access.cjs
 done
 
+# CI에서는 추가 정책을 강제해 차단되는 화면 동작을 찾는다.
+export TRIP_CSP_MODE="${TRIP_CSP_MODE:-enforce}"
 node_modules/.bin/next start -H 127.0.0.1 -p 35431 &
 server=$!
 for _ in {1..30}; do
   kill -0 "$server"
   if curl --silent --fail --max-time 2 "$BETTER_AUTH_URL/" >/dev/null; then
     node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-local-security.mjs 35431
+    node --conditions=react-server --import tsx scripts/check-trip-browser.cjs
     exit 0
   fi
   sleep 1
