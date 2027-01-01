@@ -56,3 +56,20 @@ variable "google_maps_map_id" {
   type        = string
   description = "Google 지도 Map ID(NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID). 공개 값"
 }
+
+# 신규 DB 준비와 권한 시험을 마친 뒤 staging.tfvars에만 지정한다.
+variable "isolated_staging" {
+  type = object({
+    project_id     = string
+    project_number = string
+  })
+  default = null
+  validation {
+    condition = var.isolated_staging == null ? true : (
+      can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.isolated_staging.project_id)) &&
+      can(regex("^[1-9][0-9]{5,19}$", var.isolated_staging.project_number)) &&
+      !contains([var.project_id, var.maps_project_id], var.isolated_staging.project_id)
+    )
+    error_message = "독립 시험 DB의 프로젝트 ID와 번호를 확인하세요. 운영·지도 프로젝트는 사용할 수 없습니다."
+  }
+}
