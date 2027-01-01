@@ -20,7 +20,7 @@ locals {
   # 비밀 아님(sensitive = false). 브라우저로 나가는 공개 값과 연결 대상 이름뿐이다.
   # 주지 않는 것: GOOGLE_CLIENT_ID·SECRET(Google 로그인 없음), OPERATOR_EMAIL(운영자 화면 404), STATS_API_KEY, CRON_SECRET, MEMBER_ACCESS_BUCKET.
   # 꺼 둔 기능을 시험 서버에서 켜는 <이름>_DEV=1 도 여기에 더한다(.claude/rules/privacy-policy.md).
-  public_env = {
+  existing_env = {
     DB_CONNECTION                       = "cloudsql"
     CLOUD_SQL_INSTANCE                  = data.google_sql_database_instance.main.connection_name
     CLOUD_SQL_DATABASE                  = google_sql_database.staging.name
@@ -33,6 +33,16 @@ locals {
     NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY = google_apikeys_key.staging_browser.key_string
     NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID      = var.google_maps_map_id
   }
+  # 공유 DB와 기존 사용자의 Terraform 주소는 그대로 둔다. 새 프로젝트의 신원만 사용한다.
+  isolated = var.isolated_staging
+  public_env = local.isolated == null ? tomap(local.existing_env) : tomap(merge(local.existing_env, {
+    STAGING_DB_TARGET         = "${local.isolated.project_id}:${local.isolated.project_number}"
+    CLOUD_SQL_INSTANCE        = "${local.isolated.project_id}:asia-northeast3:trip-planner-staging"
+    CLOUD_SQL_DATABASE        = "trip_planner_staging"
+    CLOUD_SQL_IAM_USER        = "trip-isolated-staging@${local.isolated.project_id}.iam"
+    GCP_SERVICE_ACCOUNT_EMAIL = "trip-isolated-staging@${local.isolated.project_id}.iam.gserviceaccount.com"
+    GCP_WIF_AUDIENCE          = "//iam.googleapis.com/projects/${local.isolated.project_number}/locations/global/workloadIdentityPools/trip-staging/providers/vercel-staging"
+  }))
 }
 
 # key_string 이 sensitive 라 맵 통째로는 for_each 에 못 쓴다. 이름 목록으로 돈다.
