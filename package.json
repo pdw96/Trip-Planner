@@ -14,7 +14,13 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/migrate.mjs",
     "db:reset:dev": "node --env-file-if-exists=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/db-reset-dev.mjs",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "env:up": "node docker/compose.mjs up",
+    "env:down": "node docker/compose.mjs down",
+    "env:preview": "node docker/compose.mjs preview",
+    "env:test": "node docker/compose.mjs test",
+    "env:password": "node docker/compose.mjs password",
+    "env:reset": "node docker/compose.mjs reset"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

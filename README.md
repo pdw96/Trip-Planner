@@ -2,6 +2,39 @@
 
 여행 일정, 동선, 공동·개인 예산을 관리하는 Next.js와 PostgreSQL 앱입니다. 개발 현황은 [지금 상태](docs/status.md), 환경 변수는 [.env.example](.env.example)을 참고하세요. IBM Plex Sans KR 글꼴은 설치한 패키지에서 제공합니다.
 
+## Codex 클라우드에서 개발하기
+
+Linux, Node.js 26, 로컬 Docker 소켓과 Compose v2가 필요합니다. 저장소 루트에서 실행하세요.
+
+```bash
+npm ci
+npm run env:up
+npm run env:password
+npm run env:test
+npm run env:down
+```
+
+- 기본 주소는 `http://localhost:3000`입니다. 현재 머신에서만 열립니다. 시험 계정 A 또는 B를 선택하고 개인 터미널에 출력한 비밀번호를 사용하세요. 비밀번호는 공유하지 마세요.
+- Node와 PostgreSQL 18은 같은 네트워크 공간을 사용합니다. DB는 그 안의 루프백에서만 연결됩니다. 앱은 소스와 Linux용 의존성을 읽기 전용으로 마운트합니다. 저장소의 환경 파일과 운영 인증 정보는 전달하지 않습니다. 외부 지도·소셜 로그인은 이 구성의 시험 대상에서 제외됩니다.
+- 시작할 때 마이그레이션과 시험 계정 준비가 실행됩니다. `env:test`는 DB 격리 설정, 마이그레이션 수, 로그인과 세션을 검사한 뒤 단위 테스트를 실행합니다. 의존성이 바뀌면 종료 후 `npm ci`부터 다시 실행하세요.
+- `env:down`은 DB와 암호 볼륨을 유지합니다. `npm run env:reset -- --confirm`은 이 머신의 `trip-codex` 프로젝트 볼륨 두 개를 삭제하고 새 암호로 다시 시작합니다. 같은 머신의 여러 체크아웃에서 동시에 사용하지 마세요.
+
+### 개인 HTTP 미리보기와 세션 재개
+
+Codex 환경 편집에서 HTTP 미리보기에 3000을 추가하고 현재 채팅에 적용하세요. 다른 서버가 3000을 사용하지 않는 상태에서 아래 명령을 실행하세요. `CODEX_PREVIEW_HOST`에는 발급된 URL의 호스트 이름만 입력합니다. 로컬 모드가 실행 중이면 먼저 `npm run env:down`으로 종료하세요.
+
+```bash
+read -r -p 'Codex HTTP 미리보기 호스트 이름 입력 ' CODEX_PREVIEW_HOST
+CODEX_PREVIEW_HOST="$CODEX_PREVIEW_HOST" /usr/bin/python3 -IS /run/codex/preview.py start 3000 "$(command -v node)" docker/compose.mjs preview
+```
+
+미리보기 모드는 모든 인터페이스에서 3000을 수신하므로 격리된 Codex 환경에서만 사용하세요. 실행기는 현재 환경이 깨어날 때 같은 작업 경로와 명령을 다시 사용합니다. 새 환경을 만들면 의존성 설치와 등록이 다시 필요합니다. 자동 실행까지 해제하려면 다음 순서로 종료하세요.
+
+```bash
+/usr/bin/python3 -IS /run/codex/preview.py forget 3000
+npm run env:down
+```
+
 ## 로컬 검사
 
 Node.js 26과 npm을 사용합니다. 운영 키와 실제 회원 정보가 없는 깨끗한 작업 디렉터리에서 실행하세요. 아래 빌드 값은 CI 전용 예시입니다.

@@ -1,0 +1,73 @@
+name: trip-codex
+services:
+  db:
+    image: postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+    # 앱과 네트워크 공간을 공유한다. PostgreSQL은 이 안의 loopback만 수신한다.
+    ports:
+      - "${TRIP_BIND:-127.0.0.1}:3000:3000"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -d -o postgres -g postgres -m 0700 /local
+        install -m 0644 /init-local.sh /docker-entrypoint-initdb.d/10-local.sh
+        export POSTGRES_PASSWORD="$$(openssl rand -hex 32)"
+        exec docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1
+    environment:
+      POSTGRES_DB: trip_local_staging
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - data:/var/lib/postgresql
+      - local:/local
+      - ./docker/init.sh:/init-local.sh:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "test -s /local/db && pg_isready -h 127.0.0.1 -U trip_local -d trip_local_staging",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+  app:
+    image: node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+    network_mode: service:db
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))",
+        ]
+      start_period: 25s
+      interval: 15s
+      timeout: 12s
+      retries: 4
+    working_dir: /app
+    init: true
+    command:
+      [
+        "node",
+        "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON",
+        "docker/start.mjs",
+      ]
+    environment:
+      CODEX_PREVIEW_HOST: "${CODEX_PREVIEW_HOST:-}"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - local:/local:ro
+      - ./docker:/app/docker:ro
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+      - ./drizzle:/app/drizzle:ro
+      - ./node_modules:/app/node_modules:ro
+      - ./package.json:/app/package.json:ro
+      - ./package-lock.json:/app/package-lock.json:ro
+      - ./next.config.ts:/app/next.config.ts:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+volumes:
+  data:
+  local:
