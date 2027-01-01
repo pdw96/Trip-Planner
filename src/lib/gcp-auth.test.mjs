@@ -27,3 +27,44 @@ test("gcpAuthClient 는 받은 audience 로 토큰을 구하는 Workload Identit
   assert.equal(await client.retrieveSubjectToken(), "oidc");
   assert.deepEqual(asked, [AUDIENCE]);
 });
+
+test("한 시간 만료 전후의 동시 인증 요청 512건은 토큰 교환을 공유한다", async (t) => {
+  const hour = 3_600_000;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
+  let oidc = 0;
+  const client = gcpAuthClient(OPTS, async () => `fixture-${++oidc}`);
+  const exchange = t.mock.method(
+    client.stsCredential,
+    "exchangeToken",
+    async ({ subjectToken, audience }) => {
+      assert.equal(audience, AUDIENCE);
+      return { access_token: subjectToken };
+    },
+  );
+  const iam = t.mock.method(
+    client.transporter,
+    "request",
+    async ({ headers }) => ({
+      data: {
+        accessToken: headers.authorization,
+        expireTime: new Date(Date.now() + hour).toISOString(),
+      },
+    }),
+  );
+  async function burst(generation) {
+    const responses = await Promise.all(
+      Array.from({ length: 512 }, () => client.getAccessToken()),
+    );
+    assert.ok(
+      responses.every((r) => r.token === `Bearer fixture-${generation}`),
+    );
+    assert.equal(oidc, generation);
+    assert.equal(exchange.mock.callCount(), generation);
+    assert.equal(iam.mock.callCount(), generation);
+  }
+  await burst(1);
+  t.mock.timers.tick(hour / 2);
+  await burst(1);
+  t.mock.timers.tick(hour / 2 + 1);
+  await burst(2);
+});

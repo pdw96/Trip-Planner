@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
-import { createPool, resolveDbConnection } from "./db-connect.ts";
+import {
+  createPool,
+  resolveDbConnection,
+  runtimePoolSize,
+} from "./db-connect.ts";
+
+test("앱 DB 풀은 명시한 1과 4만 허용하고 그 밖에는 기본 2를 유지한다", () => {
+  for (const value of [undefined, "", "0", "-1", "2", "4x", "8", "1000"])
+    assert.equal(runtimePoolSize(value), 2);
+  assert.equal(runtimePoolSize("1"), 1);
+  assert.equal(runtimePoolSize("4"), 4);
+});
 
 const URL_POOLED = "postgres://u:pw@db.example.test/app";
 const URL_DIRECT = "postgres://u:pw@direct.example.test/app";
@@ -179,7 +190,8 @@ test("createPool callback connect reports a load error to the callback", async (
   await pool.end();
 });
 
-test("createPool attaches an idle error listener and a connect timeout", async () => {
+test("createPool attaches an idle error listener and a connect timeout", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
   const { deps } = fakeDeps();
   const opts = {
     max: 2,
@@ -195,8 +207,20 @@ test("createPool attaches an idle error listener and a connect timeout", async (
     // 쉬는 연결 오류가 와도 프로세스가 죽지 않는다(리스너가 받는다).
     pool.emit(
       "error",
-      Object.assign(new Error("idle reset"), { code: "ECONNRESET" }),
+      Object.assign(new Error("idle reset"), {
+        code: "ECONNRESET",
+        client: { secretKey: 123 },
+      }),
     );
+    assert.deepEqual(logged.mock.calls.at(-1).arguments, [
+      "[db] 쉬는 연결 오류",
+      "ECONNRESET",
+    ]);
+    pool.emit("error", { code: "unexpected payload", client: {} });
+    assert.deepEqual(logged.mock.calls.at(-1).arguments, [
+      "[db] 쉬는 연결 오류",
+      "UNKNOWN",
+    ]);
     await pool.end();
   }
 });
@@ -487,5 +511,219 @@ test("createPool cloudsql does not make a connector after end", async () => {
     assert.equal(calls.connector, before);
   } finally {
     first.close();
+  }
+});
+
+test("cloudsql 종료한 빈 풀은 첫 연결 요청에도 인증을 시작하지 않는다", async () => {
+  const { calls, deps } = portDeps([]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    deps,
+  );
+  await pool.end();
+  await assert.rejects(pool.connect(), /end/);
+  assert.equal(calls.connector, 0);
+  assert.equal(calls.getOptions, 0);
+});
+
+test("cloudsql 초기 512개 대여가 커넥터 하나와 연결 두 개를 공유한다", async () => {
+  const ok = await okServer();
+  const { calls, deps } = portDeps([ok.port]);
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    { ...RETRY_OPTS, max: 2 },
+    deps,
+  );
+  const clients = new Set();
+  try {
+    await Promise.all(
+      Array.from({ length: 512 }, async () => {
+        const client = await pool.connect();
+        clients.add(client);
+        client.release();
+      }),
+    );
+    assert.equal(clients.size, 2);
+    assert.equal(pool.waitingCount, 0);
+    assert.equal(calls.connector, 1);
+    assert.equal(calls.getOptions, 1);
+  } finally {
+    await pool.end();
+    ok.close();
+  }
+  assert.deepEqual(calls.close, [0]);
+});
+
+test("초기 준비의 일시적 실패 뒤 512개 대여가 재시도 하나만 공유한다", async () => {
+  const ok = await okServer();
+  const { deps } = portDeps([ok.port]);
+  const create = deps.createConnector;
+  let attempts = 0;
+  deps.createConnector = (auth) => {
+    const connector = create(auth);
+    const original = connector.getOptions.bind(connector);
+    connector.getOptions = async (opts) => {
+      if (++attempts === 1)
+        throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
+      return original(opts);
+    };
+    return connector;
+  };
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    { ...RETRY_OPTS, max: 2 },
+    deps,
+  );
+  try {
+    await Promise.all(
+      Array.from({ length: 512 }, async () => (await pool.connect()).release()),
+    );
+    assert.equal(attempts, 2);
+    assert.equal(pool.waitingCount, 0);
+  } finally {
+    await pool.end();
+    ok.close();
+  }
+});
+
+test("커넥터의 영구 거부와 대기 지시를 존중하고 503도 한 번만 재시도한다", async () => {
+  for (const [status, wait, expected] of [
+    [403, null, 1],
+    [429, null, 1],
+    [503, "30", 1],
+    [503, null, 2],
+  ]) {
+    let attempts = 0;
+    const error = Object.assign(new Error("failed"), {
+      response: { status, headers: { get: () => wait } },
+    });
+    const pool = createPool(
+      resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+      RETRY_OPTS,
+      {
+        ...fakeDeps().deps,
+        createConnector: () => ({
+          getOptions: async () => {
+            attempts++;
+            throw error;
+          },
+          close() {},
+        }),
+      },
+    );
+    try {
+      const result = await Promise.allSettled(
+        Array.from({ length: 256 }, () => pool.connect()),
+      );
+      assert.ok(
+        result.every((r) => r.status === "rejected" && r.reason === error),
+      );
+      assert.equal(attempts, expected);
+    } finally {
+      await pool.end();
+    }
+  }
+});
+
+test("옵션 재시도 대기 중 종료한 풀은 커넥터를 다시 열지 않는다", async () => {
+  let attempts = 0;
+  let notify;
+  const started = new Promise((resolve) => {
+    notify = resolve;
+  });
+  const error = Object.assign(new Error("reset"), { code: "ECONNRESET" });
+  const pool = createPool(
+    resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+    RETRY_OPTS,
+    {
+      ...fakeDeps().deps,
+      createConnector: () => ({
+        getOptions: async () => {
+          attempts++;
+          notify();
+          throw error;
+        },
+        close() {},
+      }),
+    },
+  );
+  const pending = assert.rejects(pool.connect(), (e) => e === error);
+  await started;
+  await new Promise((resolve) => setImmediate(resolve));
+  await pool.end();
+  await pending;
+  assert.equal(attempts, 1);
+});
+
+test("57개 준비 작업의 요청 제한이 23개 추가 대여에도 전파되고 다음 대여는 복구된다", async (t) => {
+  const warnings = t.mock.method(console, "warn", () => {});
+  const ok = await okServer();
+  const pools = [];
+  const errors = [];
+  let attempts = 0;
+  const gate = Promise.withResolvers();
+  try {
+    for (let i = 0; i < 57; i++) {
+      const { deps } = portDeps([ok.port]);
+      const create = deps.createConnector;
+      const error = Object.assign(new Error("rate limit"), {
+        response: { status: 429 },
+      });
+      errors.push(error);
+      deps.createConnector = (auth) => {
+        const connector = create(auth);
+        const get = connector.getOptions.bind(connector);
+        let first = true;
+        connector.getOptions = async (opts) => {
+          attempts++;
+          if (!first) return get(opts);
+          first = false;
+          await gate.promise;
+          throw error;
+        };
+        return connector;
+      };
+      pools.push(
+        createPool(
+          resolveDbConnection(CLOUDSQL_ENV, "runtime"),
+          RETRY_OPTS,
+          deps,
+        ),
+      );
+    }
+    const requests = pools.map((pool) => pool.query("select 1"));
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const pool of pools.slice(0, 23))
+      requests.push(pool.query("select 1"));
+    gate.resolve();
+    const results = await Promise.allSettled(requests);
+    assert.equal(attempts, 57);
+    assert.equal(results.length, 80);
+    const logs = warnings.mock.calls.map((call) => call.arguments.join(" "));
+    assert.equal(logs.length, 57);
+    assert.equal(
+      logs.filter(
+        (x) => x === "[db] prepare failed borrowers=2 rateLimited=true",
+      ).length,
+      23,
+    );
+    assert.equal(
+      logs.filter(
+        (x) => x === "[db] prepare failed borrowers=1 rateLimited=true",
+      ).length,
+      34,
+    );
+    results.forEach((result, i) => {
+      assert.equal(result.status, "rejected");
+      assert.equal(result.reason, errors[i % 57]);
+    });
+    const client = await pools[0].connect();
+    client.release();
+    assert.equal(attempts, 58);
+  } finally {
+    gate.resolve();
+    await Promise.all(pools.map((pool) => pool.end()));
+    ok.close();
   }
 });
