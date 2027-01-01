@@ -17,7 +17,11 @@ import {
   planMigrations,
   resolveMigrationTarget,
 } from "../src/lib/db-target.ts";
-import { resetSchemas, seedStagingAccounts } from "./staging-db.mjs";
+import {
+  resetSchemas,
+  seedStagingAccounts,
+  verifyIsolatedStaging,
+} from "./staging-db.mjs";
 
 // pg_advisory_xact_lock 키. 이 앱의 마이그레이션 전용이라 다른 잠금과 겹치지 않을 임의의 고정 값이다.
 const LOCK_KEY = 139_202_612;
@@ -161,6 +165,8 @@ try {
   pool.on("error", onConnectionError);
   client = await pool.connect();
   client.on("error", onConnectionError);
+  if (target.staging && process.env.STAGING_DB_TARGET)
+    await verifyIsolatedStaging(client, target.connection.user);
   migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
   journal = JSON.parse(
     readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),

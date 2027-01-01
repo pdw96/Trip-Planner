@@ -29,10 +29,42 @@ const CLOUDSQL_VARS = [
   ["GCP_SERVICE_ACCOUNT_EMAIL", "serviceAccount"],
 ] as const;
 
+// 전환 중 일부 설정만 바뀐 배포에서 기존 인스턴스로 연결하지 않는다.
+function checkIsolatedTarget(env: Record<string, string | undefined>) {
+  const target = env.STAGING_DB_TARGET;
+  if (
+    target === undefined &&
+    !env.CLOUD_SQL_INSTANCE?.endsWith(":trip-planner-staging") &&
+    !env.CLOUD_SQL_IAM_USER?.startsWith("trip-isolated-staging@") &&
+    !env.GCP_SERVICE_ACCOUNT_EMAIL?.startsWith("trip-isolated-staging@") &&
+    !env.GCP_WIF_AUDIENCE?.includes("/workloadIdentityPools/trip-staging/")
+  )
+    return;
+  const match = /^([a-z][a-z0-9-]{4,28}[a-z0-9]):([1-9][0-9]{5,19})$/.exec(
+    target ?? "",
+  );
+  const user = `trip-isolated-staging@${match?.[1]}.iam`;
+  if (
+    !match ||
+    env.VERCEL_ENV !== "preview" ||
+    env.VERCEL_TARGET_ENV !== "staging" ||
+    env.DB_CONNECTION !== "cloudsql" ||
+    env.CLOUD_SQL_INSTANCE !==
+      `${match[1]}:asia-northeast3:trip-planner-staging` ||
+    env.CLOUD_SQL_DATABASE !== "trip_planner_staging" ||
+    env.CLOUD_SQL_IAM_USER !== user ||
+    env.GCP_SERVICE_ACCOUNT_EMAIL !== `${user}.gserviceaccount.com` ||
+    env.GCP_WIF_AUDIENCE !==
+      `//iam.googleapis.com/projects/${match[2]}/locations/global/workloadIdentityPools/trip-staging/providers/vercel-staging`
+  )
+    throw new Error("독립 시험 DB 연결 설정이 일치하지 않습니다.");
+}
+
 export function resolveDbConnection(
   env: Record<string, string | undefined>,
   purpose: "runtime" | "deploy",
 ): DbConnection {
+  checkIsolatedTarget(env);
   const mode = env.DB_CONNECTION || "url";
   if (mode === "url") {
     const name =
