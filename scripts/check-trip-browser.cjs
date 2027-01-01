@@ -90,6 +90,20 @@ async function checkPagePolicy(browser) {
   }
 }
 
+// 초기 응답만 별도 문서로 파싱한다. 실행 중인 화면과 RSC 스크립트의 문자열은 검사 대상에서 제외한다.
+function initialTripContent(page, markup) {
+  return page.evaluate((source) => {
+    const doc = new DOMParser().parseFromString(source, "text/html");
+    return {
+      title: doc.querySelector("h1")?.textContent.trim() ?? null,
+      back: [...doc.querySelectorAll('a[href="/"]')].some(
+        (link) => link.textContent.trim() === "← 뒤로",
+      ),
+      nonces: [...doc.scripts].map((script) => script.nonce),
+    };
+  }, markup);
+}
+
 async function run(width = 390, height = 844) {
   const helper = betterAuth({ ...auth.options, plugins: [testUtils()] });
   const { test } = await helper.$context;
@@ -509,14 +523,23 @@ async function run(width = 390, height = 844) {
     await doneBox.waitFor();
     await join(false);
     {
+      // 공백이 있는 종료 태그와 스크립트 안의 가짜 제목·링크를 구분한다.
+      const fixture = await initialTripContent(
+        owner,
+        `<script nonce="fixture">const data = '<h1>서울 여행</h1><a href="/">← 뒤로</a>';</script ><h1>다른 여행</h1>`,
+      );
+      assert.deepEqual(fixture, {
+        title: "다른 여행",
+        back: false,
+        nonces: ["fixture"],
+      });
       const nonces = new Set();
       for (const page of [member, owner, member]) {
         const doc = await page.request.get(trip);
         const markup = await doc.text();
-        // 초기 HTML 자체에 제목과 뒤로 가기가 있어야 한다. RSC 데이터는 제외한다.
-        const html = markup.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
-        assert.match(html, /<h1[^>]*>서울 여행<\/h1>/);
-        assert.ok(html.includes("뒤로"));
+        const initial = await initialTripContent(page, markup);
+        assert.equal(initial.title, "서울 여행");
+        assert.ok(initial.back);
         assert.match(doc.headers()["cache-control"], /no-store/);
         const nonce = doc
           .headers()
@@ -527,8 +550,8 @@ async function run(width = 390, height = 844) {
           ].match(/'nonce-([^']+)'/)[1];
         assert.ok(!nonces.has(nonce));
         nonces.add(nonce);
-        for (const tag of markup.match(/<script\b[^>]*>/gi))
-          assert.ok(tag.includes(`nonce="${nonce}"`));
+        assert.ok(initial.nonces.length > 0);
+        for (const value of initial.nonces) assert.equal(value, nonce);
         assert.equal(markup.includes("동행 개인 교통비"), page === member);
         await doc.dispose();
       }
