@@ -43,7 +43,7 @@ const CATEGORY: Readonly<Record<string, PlaceCategoryCode>> = {
 };
 
 export function kakaoCategory(code: string): PlaceCategoryCode {
-  return CATEGORY[code] ?? "etc";
+  return Object.hasOwn(CATEGORY, code) ? CATEGORY[code] : "etc";
 }
 
 function text(raw: unknown): string {

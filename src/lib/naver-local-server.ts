@@ -1,4 +1,4 @@
-import { logServerError } from "@/lib/server-error";
+import { logServerError, startMapCall } from "@/lib/server-error";
 import "server-only";
 import {
   NAVER_LOCAL_MAX,
@@ -25,6 +25,8 @@ export async function searchNaverLocal(
   const secret = process.env.NAVER_SEARCH_CLIENT_SECRET;
   if (!id || !secret) return { ok: false, reason: "no-key" };
   const url = `${LOCAL_URL}?${new URLSearchParams({ query, display: String(NAVER_LOCAL_MAX) })}`;
+  const finish = startMapCall("naver.search");
+  let ok = false;
   try {
     const res = await fetch(url, {
       headers: {
@@ -46,6 +48,7 @@ export async function searchNaverLocal(
       logServerError(`[naver] 지역 검색 결과를 읽지 못함 ${items}건`);
       return { ok: false, reason: "failed" };
     }
+    ok = true;
     return { ok: true, places };
   } catch (error) {
     logServerError(
@@ -53,5 +56,7 @@ export async function searchNaverLocal(
       error instanceof Error ? error.name : "unknown",
     );
     return { ok: false, reason: "failed" };
+  } finally {
+    finish(ok);
   }
 }

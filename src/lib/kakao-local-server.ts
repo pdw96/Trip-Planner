@@ -1,4 +1,4 @@
-import { logServerError } from "@/lib/server-error";
+import { logServerError, startMapCall } from "@/lib/server-error";
 import "server-only";
 import type { LatLng } from "@/lib/geo";
 import {
@@ -97,7 +97,9 @@ export async function searchKakaoKeyword(
     params.set("y", String(near.lat));
     params.set("radius", String(Math.min(20000, Math.max(0, near.radius))));
   }
+  const finish = startMapCall("kakao.local");
   const res = await kakaoGet("장소 검색", key, `${KEYWORD_URL}?${params}`);
+  finish(res !== null);
   if (!res) return { ok: false, reason: "failed" };
   const { places, isEnd } = parseKakaoKeyword(res.body);
   return { ok: true, places, isEnd };
@@ -110,7 +112,9 @@ export async function fetchKakaoRegionCode(
   const key = restKey();
   if (!key) return { ok: false };
   const params = new URLSearchParams({ x: String(at.lng), y: String(at.lat) });
+  const finish = startMapCall("kakao.local");
   const res = await kakaoGet("지역", key, `${REGION_URL}?${params}`);
+  finish(res !== null);
   if (!res) return { ok: false };
   return { ok: true, sggCode: parseKakaoRegionCode(res.body) };
 }
@@ -128,9 +132,11 @@ export async function fetchKakaoTransit(
     end_x: String(to.lng),
     end_y: String(to.lat),
   });
+  const finish = startMapCall("kakao.transit");
   const res = await kakaoGet("대중교통", key, `${TRANSIT_URL}?${params}`);
-  if (!res) return { ok: false };
-  const result = parseKakaoTransit(res.body, encodePolyline);
+  const result = res ? parseKakaoTransit(res.body, encodePolyline) : null;
+  finish(result !== null && result.kind !== "failed");
+  if (!res || !result) return { ok: false };
   if (result.kind === "failed") {
     const status =
       typeof res.body === "object" && res.body !== null
