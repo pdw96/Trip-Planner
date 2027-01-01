@@ -1,4 +1,4 @@
-import { logServerError } from "@/lib/server-error";
+import { logServerError, startMapCall } from "@/lib/server-error";
 import "server-only";
 import type { LatLng } from "@/lib/geo";
 import {
@@ -62,6 +62,8 @@ async function call(
   fieldMask: string,
   init: { method: "GET" | "POST"; body?: unknown },
 ): Promise<(Result & { googleStatus?: string | null }) | null> {
+  const finish = startMapCall(`google.${tag}`);
+  let ok = false;
   try {
     const res = await fetch(url, {
       method: init.method,
@@ -79,8 +81,12 @@ async function call(
     let body: unknown = null;
     try {
       body = await res.json();
+      ok = res.ok;
     } catch {
-      body = null;
+      if (res.ok) {
+        logServerError(`[${tag}] ${operation}: 응답 형식 오류`);
+        return null;
+      }
     }
     if (!res.ok) {
       const gs = errorStatus(body);
@@ -94,6 +100,8 @@ async function call(
     const name = error instanceof Error ? error.name : "unknown";
     logServerError(`[${tag}] ${operation}: 요청 실패 ${name}`);
     return null;
+  } finally {
+    finish(ok);
   }
 }
 

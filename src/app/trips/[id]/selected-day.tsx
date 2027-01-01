@@ -147,5 +147,8 @@ export function ShownWhen({
   const shown =
     selected === value ||
     (selected === "all" && (value === "all" || inView(value)));
-  return <div hidden={!shown}>{children}</div>;
+  // 처음 보이기 전에는 편집기 트리를 만들지 않는다. 열었던 날짜는 상태를 유지한다.
+  const [mounted, setMounted] = useState(shown);
+  if (shown && !mounted) setMounted(true);
+  return <div hidden={!shown}>{(mounted || shown) && children}</div>;
 }

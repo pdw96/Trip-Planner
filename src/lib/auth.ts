@@ -9,6 +9,8 @@ import { stagingLogin } from "@/lib/staging-login-plugin";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
+  // 세션과 회원을 한 문장에서 읽는다. 요청 간 세션 캐시는 사용하지 않는다.
+  advanced: { database: { joins: true } },
   socialProviders: {
     google: {
       // 시험 서버는 Google 열쇠 없이 시험 계정만 쓴다. 등록하면 "missing clientId" 경고가 계속 남는다(#343).

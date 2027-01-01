@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   errorTextClass,
   fieldClass,
@@ -58,7 +58,9 @@ export function DateRangePicker({
     initialSelection(applied.startDate, applied.endDate),
     today,
   );
-  const errorId = "trip-dates-error";
+  const fieldId = useId();
+  const errorId = useId();
+  const titleId = useId();
 
   function openPicker() {
     setDraft(initialSelection(applied.startDate, applied.endDate));
@@ -74,11 +76,11 @@ export function DateRangePicker({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor="trip-dates" className="text-[13px] font-semibold">
+      <label htmlFor={fieldId} className="text-[13px] font-semibold">
         여행 날짜
       </label>
       <button
-        id="trip-dates"
+        id={fieldId}
         type="button"
         onClick={openPicker}
         aria-haspopup="dialog"
@@ -99,7 +101,7 @@ export function DateRangePicker({
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: 바깥(backdrop) 클릭 닫기. 키보드는 dialog 기본 동작(Esc)으로 닫힌다 */}
       <dialog
         ref={dialogRef}
-        aria-labelledby="trip-dates-title"
+        aria-labelledby={titleId}
         onClose={() => setOpen(false)}
         onClick={(e) => {
           // 바깥(backdrop)을 누르면 아무것도 바꾸지 않고 닫는다.
@@ -109,6 +111,7 @@ export function DateRangePicker({
       >
         {open && (
           <PickerSheet
+            titleId={titleId}
             draft={draft}
             today={today}
             range={range}
@@ -183,6 +186,7 @@ function reducedMotion(): boolean {
 }
 
 function PickerSheet({
+  titleId,
   draft,
   today,
   range,
@@ -191,6 +195,7 @@ function PickerSheet({
   onApply,
   onClose,
 }: {
+  titleId: string;
   draft: Selection;
   today: string;
   range: CalendarRange;
@@ -369,7 +374,7 @@ function PickerSheet({
     <>
       <div className="flex flex-col gap-2 px-5 pt-5">
         <div className="flex items-center justify-between">
-          <h2 id="trip-dates-title" className="text-lg font-bold">
+          <h2 id={titleId} className="text-lg font-bold">
             여행 날짜 선택
           </h2>
           <button

@@ -4,14 +4,21 @@ import { useRef, useState } from "react";
 import type { BudgetStartValues } from "@/lib/budget";
 import type { TripDay } from "@/lib/schedule";
 import { BudgetDock, BudgetSetupDock } from "./budget-dock";
-import { BudgetSheet, type SheetRequest } from "./budget-sheet";
+import type { SheetRequest } from "./budget-sheet";
 import type { PanelBudget } from "./map-types";
+import { onDemand } from "./on-demand";
+import { useSavedView } from "./saved-view";
+
+const BudgetSheet = onDemand(
+  () => import("./budget-sheet").then((m) => m.BudgetSheet),
+  "예산",
+);
 
 // 아래 예산 줄과 예산 시트(#97 설계). 예산은 시트에서만 본다(맨 아래 예산 칸 없음).
 // wrapper 없이 fragment 로 그린다: 줄(sticky bottom)이 article 의 직계 자식이어야 article 끝까지 따라온다.
 export function BudgetArea({
   tripId,
-  budget,
+  budget: initialBudget,
   isOwner,
   startValues,
   days,
@@ -34,6 +41,8 @@ export function BudgetArea({
   // 떼어 낸 기록(#103). 예산 설정이 없을 때 줄을 그릴지만 가른다.
   record: boolean;
 }) {
+  const { data } = useSavedView();
+  const budget = data ? data.budget : initialBudget;
   const [request, setRequest] = useState<SheetRequest | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   // 닫아도 줄지 않는 번호(시트가 열 때마다 안의 카드를 새로 만든다).
@@ -63,27 +72,33 @@ export function BudgetArea({
           days={days}
           today={today}
           mineOnly={mineOnly}
+          onPrepare={BudgetSheet.preload}
           onOpen={() => open("view")}
           openerRef={openerRef}
         />
       ) : (
-        <BudgetSetupDock onOpen={() => open("settings")} />
+        <BudgetSetupDock
+          onPrepare={BudgetSheet.preload}
+          onOpen={() => open("settings")}
+        />
       )}
-      <BudgetSheet
-        tripId={tripId}
-        budget={budget}
-        isOwner={isOwner}
-        startValues={startValues}
-        days={days}
-        mineOnly={mineOnly}
-        request={request}
-        onClose={() => {
-          setRequest(null);
-          // "예산 정하기" 로 열어 예산을 정했으면 연 버튼이 사라져 브라우저가 초점을 돌려줄 곳이 없다.
-          if (document.activeElement === document.body)
-            openerRef.current?.focus();
-        }}
-      />
+      {request && (
+        <BudgetSheet
+          tripId={tripId}
+          budget={budget}
+          isOwner={isOwner}
+          startValues={startValues}
+          days={days}
+          mineOnly={mineOnly}
+          request={request}
+          onClose={() => {
+            setRequest(null);
+            // "예산 정하기" 로 열어 예산을 정했으면 연 버튼이 사라져 브라우저가 초점을 돌려줄 곳이 없다.
+            if (document.activeElement === document.body)
+              openerRef.current?.focus();
+          }}
+        />
+      )}
     </>
   );
 }

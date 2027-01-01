@@ -1,4 +1,5 @@
 import "server-only";
+import type { Placeholder } from "drizzle-orm";
 import { type SQL, sql } from "drizzle-orm";
 import { scheduleItems } from "@/db/schema";
 import { tripWriterSql } from "./trips";
@@ -21,18 +22,24 @@ export function visibleItemSql(alias: ItemAlias, userId: string): SQL {
 }
 
 // query builder 용(scheduleItems 칸).
-export function visibleItem(userId: string): SQL {
+export function visibleItem(userId: string | Placeholder): SQL {
   return sql`(${scheduleItems.forUserId} IS NULL OR ${scheduleItems.forUserId} = ${userId}::text OR EXISTS (SELECT 1 FROM schedule_item_people p WHERE p.schedule_item_id = ${scheduleItems.id} AND p.user_id = ${userId}::text))`;
 }
 
 // 척추를 쓰는 "여행 규칙": 기록 여행(#103)이 아니고 주인 또는 고치기인 함께하는 사람(#104, trips.ts 의 tripWriterSql).
 // 보기만인 사람은 척추를 넣거나 고치거나 지우거나 끝내거나 순서를 바꾸지 못한다.
 // tripId 는 validIds 를 거친 값이다(tripWriterSql 의 전제).
-export function spineWritableSql(userId: string, tripId: string): SQL {
+export function spineWritableSql(
+  userId: string | Placeholder,
+  tripId: string | Placeholder,
+): SQL {
   return tripWriterSql(userId, tripId);
 }
 
-export function editableItem(userId: string, tripId: string): SQL {
+export function editableItem(
+  userId: string | Placeholder,
+  tripId: string | Placeholder,
+): SQL {
   return sql`((${scheduleItems.forUserId} IS NULL AND ${spineWritableSql(userId, tripId)}) OR ${scheduleItems.forUserId} = ${userId}::text)`;
 }
 

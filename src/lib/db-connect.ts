@@ -114,6 +114,7 @@ class DeferredPool extends pg.Pool {
   #load: () => Promise<Partial<pg.PoolConfig>>;
   #close: () => void;
   #ready: Promise<void> | null = null;
+  #pending: { borrowers: number } | null = null;
   // 커넥터를 새로 만들 때마다 오른다. 동시에 실패한 연결들이 커넥터를 한 번만 새로 만들게 한다.
   #generation = 0;
   // 지금 options 에 든 stream 을 준 커넥터의 세대. 실패한 연결이 어느 커넥터를 썼는지 가른다.
@@ -129,18 +130,71 @@ class DeferredPool extends pg.Pool {
     this.#close = close;
   }
 
+  // 옵션을 처음 구하는 동안에는 SQL을 보내지 않는다. 한 번의 일시적 장애가
+  // 대기 중인 모든 요청에 전파되지 않도록 같은 준비 작업 안에서 한 번만 더 시도한다.
+  async #loadOptions(): Promise<Partial<pg.PoolConfig>> {
+    try {
+      return await this.#load();
+    } catch (error) {
+      if (!(error instanceof Error) || this.ending || this.ended) throw error;
+      const { code, response } = error as Error & {
+        code?: string;
+        response?: {
+          status?: number;
+          headers?: { get?: (name: string) => string | null };
+        };
+      };
+      // 인증 거부·할당량 초과·서버가 대기를 지시한 경우 SDK 판단을 유지한다.
+      if (
+        response
+          ? ![500, 502, 503, 504].includes(response.status ?? 0) ||
+            response.headers?.get?.("retry-after") != null
+          : !["ECONNRESET", "ETIMEDOUT", "EPIPE", "EAI_AGAIN"].includes(
+              code ?? "",
+            )
+      )
+        throw error;
+      await new Promise((resolve) =>
+        setTimeout(resolve, 250 + Math.random() * 250),
+      );
+      if (this.ending || this.ended) throw error;
+      return this.#load();
+    }
+  }
+
   #prepare(): Promise<void> {
-    if (this.#ready) return this.#ready;
+    if (this.#ready) {
+      if (this.#pending) this.#pending.borrowers++;
+      return this.#ready;
+    }
+    const pending = { borrowers: 1 };
+    this.#pending = pending;
     const generation = this.#generation;
-    const ready: Promise<void> = this.#load().then(
+    const ready: Promise<void> = this.#loadOptions().then(
       (extra) => {
         // 그사이 커넥터를 다시 만들었으면(renew) 낡은 결과로 새 stream 을 덮지 않는다.
         if (generation !== this.#generation) return;
+        this.#pending = null;
         Object.assign(this.options, extra);
         this.#optionsGeneration = generation;
       },
       (error: unknown) => {
-        if (this.#ready === ready) this.#ready = null;
+        if (this.#ready === ready) {
+          this.#ready = null;
+          this.#pending = null;
+        }
+        // 한 인증 실패가 몇 개의 대여에 전파됐는지 집계한다. 원문이나 요청 정보는 기록하지 않는다.
+        const status =
+          error instanceof Error
+            ? (error as Error & { response?: { status?: unknown } }).response
+                ?.status
+            : undefined;
+        const limited =
+          status === 429 ||
+          (error instanceof Error && /rate limit/i.test(error.message));
+        console.warn(
+          `[db] prepare failed borrowers=${pending.borrowers} rateLimited=${limited}`,
+        );
         throw error;
       },
     );
@@ -161,6 +215,8 @@ class DeferredPool extends pg.Pool {
   }
 
   async #checkout(): Promise<pg.PoolClient> {
+    // 첫 대여 전이나 옵션 조회 실패 뒤에 종료된 풀도 인증과 갱신 타이머를 시작하지 않는다.
+    if (this.ending || this.ended) return super.connect();
     await this.#prepare();
     // super.connect 가 쓰는 stream 의 세대를 같은 틱에서 잡는다.
     const generation = this.#optionsGeneration;
@@ -204,6 +260,12 @@ class DeferredPool extends pg.Pool {
   }
 }
 
+// 함수 인스턴스마다 만드는 풀이다. 부하 시험에서 비교한 값만 허용한다.
+export function runtimePoolSize(value: string | undefined): 1 | 2 | 4 {
+  if (value === "1") return 1;
+  return value === "4" ? 4 : 2;
+}
+
 export type PoolOptions = {
   max: number;
   idleTimeoutMillis: number;
@@ -212,9 +274,17 @@ export type PoolOptions = {
 };
 
 // 쉬는 연결이 서버 쪽에서 끊기면 pg 는 pool 에 'error' 를 낸다. 받는 곳이 없으면 프로세스가 죽는다.
-// 앱에서는 console 거르개(src/lib/log-scrub.ts)를 거쳐 정한 칸만 남는다. 스크립트는 자기 리스너를 더 단다.
+// pg 오류에 연결 객체가 붙기도 한다. 로그 거르개가 없는 로컬 실행에서도 코드만 남긴다.
 function onIdleError(error: unknown): void {
-  logServerError("[db] 쉬는 연결 오류", error);
+  const code =
+    error && typeof error === "object" && "code" in error ? error.code : null;
+  logServerError(
+    "[db] 쉬는 연결 오류",
+    typeof code === "string" &&
+      /^(?:[0-9A-Z]{5}|ECONNRESET|EPIPE|ETIMEDOUT|ECONNREFUSED)$/.test(code)
+      ? code
+      : "UNKNOWN",
+  );
 }
 
 export function createPool(

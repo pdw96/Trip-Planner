@@ -117,6 +117,43 @@ test("잘못된 요청·모양 틀림은 실패", () => {
   assert.deepEqual(parse(ok([], { totalTime: "12" })), { kind: "failed" });
 });
 
+test("정상 상태에 경로가 없으면 직선, 경로 시간이나 단계가 잘못되면 실패", () => {
+  assert.deepEqual(parse({ status: "OK", routes: [] }), {
+    kind: "straight",
+    notice: null,
+  });
+  assert.deepEqual(parse(ok(null)), { kind: "failed" });
+  for (const totalTime of [-1, Number.POSITIVE_INFINITY, Number.NaN]) {
+    assert.deepEqual(parse(ok([], { totalTime })), { kind: "failed" });
+  }
+});
+
+test("첫 경로의 첫 승차를 표시하고 잘못된 환승 수와 한 점짜리 선을 버린다", () => {
+  const body = ok(
+    [
+      null,
+      step("SUBWAY", [[127.1, 37.4], [127.1], [127.1, 37.4]], [{ name: "  " }]),
+      step("BUS", [], [{ name: "다음 노선" }]),
+      step("WALKING", [], []),
+    ],
+    { totalTime: 600, transfers: 1.5 },
+  );
+  body.routes.push(
+    ...ok([step("BUS", [], [{ name: "대안 노선" }])], { totalTime: 240 })
+      .routes,
+  );
+  assert.deepEqual(parse(body), {
+    kind: "transit",
+    transit: {
+      durationSeconds: 600,
+      lineName: null,
+      vehicle: "SUBWAY",
+      transfers: 1,
+      polyline: null,
+    },
+  });
+});
+
 test("한국 밖·숫자 아닌 점은 버린다", () => {
   const result = parse(
     ok([

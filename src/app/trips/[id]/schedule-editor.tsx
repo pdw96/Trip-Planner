@@ -2,7 +2,6 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { APIProvider } from "@vis.gl/react-google-maps";
 import {
   createContext,
   use,
@@ -36,18 +35,16 @@ import {
 } from "@/lib/schedule-input";
 import { placeSearchAvailable } from "@/lib/trip-kind";
 import { failureText, keepOnFailure } from "../action-failure";
-import { setScheduleItemActualAction } from "../budget-actions";
 import { FormAlert } from "../form-alert";
 import { ADD_FAILED, DELETE_FAILED, SAVE_FAILED } from "../messages";
 import {
   createScheduleItemAction,
   deleteScheduleItemAction,
   leaveScheduleItemAction,
-  setScheduleItemDoneAction,
   setScheduleItemMineMoneyAction,
   updateScheduleItemAction,
 } from "../schedule-actions";
-import { SideSwitch } from "./budget-forms";
+import { SideSwitch } from "./budget-controls";
 import type { PlaceOption } from "./map-types";
 import {
   actualDetailValues,
@@ -55,15 +52,20 @@ import {
   type BudgetCurrencies,
   currencyLabel,
 } from "./money-fields";
+import { onDemand } from "./on-demand";
 import { usePlaceProvider } from "./place-provider";
-import {
-  type DateOption,
-  type PersonOption,
-  ScheduleItemForm,
-  ScheduleMoneyForm,
-  type WhoOption,
-} from "./schedule-item-form";
+import { useSavedView } from "./saved-view";
+import type { DateOption, PersonOption, WhoOption } from "./schedule-item-form";
 import { useSelectedDay } from "./selected-day";
+
+const ScheduleItemForm = onDemand(
+  () => import("./schedule-item-form").then((m) => m.ScheduleItemForm),
+  "일정 양식",
+);
+const ScheduleMoneyForm = onDemand(
+  () => import("./schedule-item-form").then((m) => m.ScheduleMoneyForm),
+  "금액 양식",
+);
 
 export type { DateOption, PersonOption };
 
@@ -179,13 +181,9 @@ function useOpen(): OpenState {
 
 // Next 는 지나온 화면을 숨겨 보관(Activity)하므로, 화면을 떠날 때 열린 입력칸을 닫는다.
 // (그대로 두면 다음 방문에 쓰다 만 입력칸이나 지난 오류 문구가 남는다.)
-// 브라우저 키가 있으면 일정 칸도 APIProvider 로 감싼다. 지도 칸과 같은 설정이어야 한다
-// (Maps 스크립트는 페이지에 한 번만 불러오고, 다른 설정으로 다시 부르면 무시된다).
-// 국내 여행(공급자 카카오, #287)은 감싸지 않는다: Google 스크립트를 불러오지 않는다. 장소 검색칸은 카카오 검색칸이다(place-search.tsx).
 export function ScheduleEditorProvider({
   places,
-  browserKey,
-  budget,
+  budget: initialBudget,
   companions,
   naverMap,
   record,
@@ -193,7 +191,6 @@ export function ScheduleEditorProvider({
   children,
 }: {
   places: PlaceOption[];
-  browserKey: string | null;
   budget: EditorBudget | null;
   companions: PersonOption[];
   naverMap: NaverRule;
@@ -202,11 +199,22 @@ export function ScheduleEditorProvider({
   spineReadOnly: boolean;
   children: React.ReactNode;
 }) {
+  const { data } = useSavedView();
+  const config = data?.budget?.config;
+  const budget = data
+    ? config
+      ? {
+          currency: config.currency,
+          localCurrency: config.localCurrency,
+          mode: config.entryMode,
+        }
+      : null
+    : initialBudget;
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [moved, setMoved] = useState<OpenState["moved"]>(null);
   useLayoutEffect(() => () => setOpenKey(null), []);
-  const { provider, kakaoSearch } = usePlaceProvider();
-  const kakao = provider === "kakao";
+  const { provider, kakaoSearch, googleKey } = usePlaceProvider();
+
   const body = (
     <OpenContext
       value={{
@@ -216,7 +224,7 @@ export function ScheduleEditorProvider({
         searchEnabled:
           placeSearchAvailable(provider, {
             kakaoSearch,
-            googleKey: browserKey !== null,
+            googleKey: googleKey !== null,
           }) && !record,
         budget,
         companions,
@@ -229,12 +237,7 @@ export function ScheduleEditorProvider({
       {children}
     </OpenContext>
   );
-  if (kakao || !browserKey) return body;
-  return (
-    <APIProvider apiKey={browserKey} language="ko">
-      {body}
-    </APIProvider>
-  );
+  return body;
 }
 
 // 장소마다 네이버 지도로 열지 정하는 규칙(#36, #134).
@@ -293,6 +296,9 @@ export function AddScheduleItem({
     return (
       <button
         type="button"
+        onFocus={ScheduleItemForm.preload}
+        onPointerEnter={ScheduleItemForm.preload}
+        onPointerDown={ScheduleItemForm.preload}
         onClick={() => setOpenKey(key)}
         className={`${ROW_GRID} min-h-10 w-full items-center rounded-[10px] text-left hover:bg-surface`}
       >
@@ -369,7 +375,7 @@ export function AddScheduleItem({
 // 비켜 주지만, 끌 수도 놓을 자리도 아니다). 남이 더해 준 잔뼈는 고치기·지우기·완료 없이 내 돈과 빠지기만.
 export function ScheduleItemRow({
   tripId,
-  item,
+  item: initialItem,
   dateOptions,
   sortable,
   railTop,
@@ -395,6 +401,9 @@ export function ScheduleItemRow({
   } = useOpen();
   const { selected, inView } = useSelectedDay();
   const kakao = usePlaceProvider().provider === "kakao";
+  const { data, save: saveTrip } = useSavedView();
+  const row = data?.rows[initialItem.id];
+  const item = row ? { ...initialItem, ...row } : initialItem;
   const bone = item.bone;
   // 남이 만들어 나를 더해 준 잔뼈(#104 §5.4).
   const guest = bone !== null && !bone.mine;
@@ -466,7 +475,11 @@ export function ScheduleItemRow({
     startToggle(async () => {
       setOptimisticDone(next);
       // 연결이 끊기면 요청 자체가 실패(reject)한다. 오류 화면으로 넘기지 않고 같은 실패 문구로 되돌린다.
-      const ok = await setScheduleItemDoneAction(tripId, item.id, next).then(
+      const ok = await saveTrip(tripId, {
+        kind: "done",
+        item: item.id,
+        done: next,
+      }).then(
         (result) => result.ok,
         () => false,
       );
@@ -766,6 +779,9 @@ export function ScheduleItemRow({
   const title = moneyOnly ? (
     <button
       type="button"
+      onFocus={ScheduleMoneyForm.preload}
+      onPointerEnter={ScheduleMoneyForm.preload}
+      onPointerDown={ScheduleMoneyForm.preload}
       onClick={() => setOpenKey(moneyKey)}
       // sr-only 덧말은 Chrome 이 블록으로 보아 이름에 빈칸을 넣어 "… , 내 돈 적기"로 읽혔다(#120). 이름을 통째로 준다.
       aria-label={`${name}, 내 돈 적기`}
@@ -778,6 +794,9 @@ export function ScheduleItemRow({
   ) : (
     <button
       type="button"
+      onFocus={ScheduleItemForm.preload}
+      onPointerEnter={ScheduleItemForm.preload}
+      onPointerDown={ScheduleItemForm.preload}
       onClick={() => setOpenKey(key)}
       className={`${titleClass} hover:underline`}
     >
@@ -997,19 +1016,21 @@ function ActualEntry({
     }));
   }
 
+  const { save: saveTrip } = useSavedView();
   function save(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
     startSave(async () => {
-      const result = await setScheduleItemActualAction(
-        tripId,
-        item.id,
+      const result = await saveTrip(tripId, {
+        kind: "actual",
+        item: item.id,
         side,
         amount,
         currency,
-      ).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
-      if (result.ok) onClose();
-      else setError(result.error);
+      }).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
+      if (result.ok) {
+        onClose();
+      } else setError(result.error);
     });
   }
 

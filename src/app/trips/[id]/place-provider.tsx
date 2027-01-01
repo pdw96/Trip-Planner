@@ -11,6 +11,7 @@ export type PlaceProviderValue = {
   provider: PlaceProvider;
   tripId: string;
   kakaoSearch: boolean;
+  googleKey: string | null;
 };
 
 export const PlaceProviderContext = createContext<PlaceProviderValue | null>(
@@ -21,11 +22,12 @@ export function PlaceProviderScope({
   provider,
   tripId,
   kakaoSearch,
+  googleKey,
   children,
 }: PlaceProviderValue & { children: ReactNode }) {
   const value = useMemo(
-    () => ({ provider, tripId, kakaoSearch }),
-    [provider, tripId, kakaoSearch],
+    () => ({ provider, tripId, kakaoSearch, googleKey }),
+    [provider, tripId, kakaoSearch, googleKey],
   );
   return <PlaceProviderContext value={value}>{children}</PlaceProviderContext>;
 }

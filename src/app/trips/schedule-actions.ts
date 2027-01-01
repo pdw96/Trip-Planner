@@ -2,22 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
+import { getScheduleBudgetRows } from "@/db/queries/budget";
 import {
-  actualOf,
-  estimateOf,
-  getScheduleBudgetRows,
-  getTripBudget,
-  setScheduleItemAmounts,
-  type TripBudgetConfig,
-} from "@/db/queries/budget";
-import {
-  countPlaces,
-  findPlaceIdByGoogleId,
-  findPlaceIdByKakaoId,
-  MAX_PLACES_PER_TRIP,
-} from "@/db/queries/places";
-import {
-  type BonePlace,
   createBoneItem,
   createScheduleItem,
   createScheduleItemWithNewKakaoPlace,
@@ -28,7 +14,6 @@ import {
   listDayOrder,
   listScheduleItems,
   MAX_SCHEDULE_ITEM_PEOPLE,
-  setScheduleItemDone,
   setScheduleItemPeople,
   updateBoneItem,
   updateScheduleItem,
@@ -37,35 +22,17 @@ import {
   withDayOrderLock,
 } from "@/db/queries/schedule-items";
 import { getTrip } from "@/db/queries/trips";
-import type { BudgetItem, ScheduleItem } from "@/db/schema";
-import type { ActualMoney, Money } from "@/lib/budget";
-import {
-  type AmountFields,
-  hasCurrencyError,
-  type ParsedAmounts,
-  parseAmountFields,
-  parseSide,
-} from "@/lib/budget-input";
-import type { Side } from "@/lib/budget-wallets";
-import { allowExternalCall } from "@/lib/external-call-limit";
+import type { ScheduleItem } from "@/db/schema";
 import {
   keepScheduleFields,
   readBase,
   SCHEDULE_BASE_NAMES,
 } from "@/lib/form-base";
-import { fetchPlaceCoords, fetchRegionIds } from "@/lib/google-maps-server";
 import { isUuid } from "@/lib/ids";
-import { kakaoMapsEnabled } from "@/lib/kakao-enabled";
-import { type KakaoPlace, pickFromResults } from "@/lib/kakao-local";
-import { searchKakaoKeyword } from "@/lib/kakao-local-server";
-import type { FetchedRegion } from "@/lib/region-ids";
 import { newPlaceRegionPick } from "@/lib/region-pick";
 import {
   EMPTY_SCHEDULE_FIELDS,
-  type GooglePlacePick,
-  type KakaoSchedulePick,
   parseScheduleInput,
-  type ScheduleFieldErrors,
   type ScheduleFields,
   type ScheduleFormState,
   type ScheduleInput,
@@ -79,17 +46,28 @@ import {
 } from "@/lib/schedule-order";
 import { getCurrentUser } from "@/lib/session";
 import { isValidIsoDate } from "@/lib/trip-input";
-import { isTripKind, placeProvider, placeSourceFit } from "@/lib/trip-kind";
-import { moneyParsers, resolveActualRate } from "./budget-rate";
 import {
   MONEY_SAVE_FAILED,
   PEOPLE_INVALID,
   PEOPLE_SAVE_FAILED,
-  PLACE_LIMIT,
-  PLACE_NOT_FOUND,
   REGION_INVALID,
   SAVE_FAILED,
 } from "./messages";
+import {
+  type MoneyPlan,
+  type PreviousRows,
+  parseMoney,
+  readEstimateKept,
+  readSides,
+  sidesFor,
+  writeMoney,
+} from "./schedule-money";
+import {
+  placeSourceError,
+  resolveBonePlace,
+  withoutPicked,
+  writeWithPlace,
+} from "./schedule-place";
 
 // tripId·itemId·date 는 bind 로 오지만 클라이언트가 바꿀 수 있는 값이다.
 // 쿼리의 uuid 검사와 여행 접근 조건(userId 범위), 입력 검증의 날짜 규칙이 막는다.
@@ -171,229 +149,8 @@ async function savePeople(
   }
 }
 
-// 양식이 금액 칸을 그린 쪽(hidden "sides", 예 "shared,mine", #89). 모르는 글자는 버린다.
-// 칸이 없으면(그 칸이 생기기 전의 낡은 양식) 모임 쪽만 그린 것으로 본다. 그린 쪽만 읽고 쓴다
-// (그리지 않은 쪽을 빈 값으로 읽어 저장된 금액을 지우지 않게).
-function readSides(formData: FormData): Side[] {
-  const raw = formData.get("sides");
-  return typeof raw === "string" ? sideList(raw) : ["shared"];
-}
-
-// 고치기 양식에서 예상 칸을 건드리지 않은 쪽(#347). 표시가 없는 양식(배포 전에 연 화면)은 보낸 예상을 쓴다.
-function readEstimateKept(formData: FormData): Side[] {
-  const raw = formData.get("estimateKept");
-  return typeof raw === "string" ? sideList(raw) : [];
-}
-
-function sideList(raw: string): Side[] {
-  const sides: Side[] = [];
-  for (const token of raw.split(",")) {
-    const side = parseSide(token.trim());
-    if (side !== null && !sides.includes(side)) sides.push(side);
-  }
-  return sides;
-}
-
-// --- 예산 금액 (#14, 쪽별 #89) ---
-// 예산 설정이 있는 여행에서만 일정 양식의 금액 칸을 읽는다. 일정 쓰기(이미 데이터를 바꾸는 CTE)와 한 문에 합치지 않고,
-// 일정을 저장한 뒤 금액이 바뀐 쪽만 쓴다. 금액만 실패하면 일정은 남기고 알린다(설계 §5.7.2).
-// 쪽(모임 / 내 돈)마다 6칸이 따로 있다. 내 돈 칸은 mine* 이름으로 오고, 오류도 mine* 키로 돌려준다.
-// 서버는 두 쪽 모두 받는다(어느 쪽을 보일지는 화면이 정함). 내 돈 행의 주인은 쿼리가 userId 로 정한다.
-
-const MINE_FIELD: Record<keyof AmountFields, keyof ScheduleFields> = {
-  estimateAmount: "mineEstimateAmount",
-  estimateCurrency: "mineEstimateCurrency",
-  actualAmount: "mineActualAmount",
-  actualCurrency: "mineActualCurrency",
-  actualPaidOn: "mineActualPaidOn",
-  actualRate: "mineActualRate",
-};
-
-const AMOUNT_KEYS = Object.keys(MINE_FIELD) as (keyof AmountFields)[];
-
-// 그 쪽 칸을 AmountFields 모양으로 꺼낸다.
-function amountFieldsOf(values: ScheduleFields, side: Side): AmountFields {
-  const out = {} as AmountFields;
-  for (const key of AMOUNT_KEYS) {
-    out[key] = side === "mine" ? values[MINE_FIELD[key]] : values[key];
-  }
-  return out;
-}
-
-type SideAmounts = {
-  side: Side;
-  amounts: ParsedAmounts & { actualTouched: boolean };
-  // 양식에서 예상 칸을 건드리지 않았다(#347). 보낸 예상 대신 지금 저장된 예상을 그대로 둔다.
-  estimateKept: boolean;
-};
-
-type MoneyPlan = {
-  settings: TripBudgetConfig;
-  sides: SideAmounts[];
-} | null;
-
-type PreviousRows = Awaited<ReturnType<typeof getScheduleBudgetRows>>;
-
-// actualShown: 쪽마다 실제 칸을 읽을지(그 칸을 실제로 그린 양식이 보낸 표시가 있을 때만).
-async function parseMoney(
-  userId: string,
-  tripId: string,
-  values: ScheduleFields,
-  sides: Side[],
-  opts: {
-    actualShown: Record<Side, boolean>;
-    defaultPaidOn: string;
-    estimateKept?: Side[];
-  },
-): Promise<
-  { ok: true; plan: MoneyPlan } | { ok: false; errors: ScheduleFieldErrors }
-> {
-  const settings = await getTripBudget(userId, tripId);
-  if (!settings) return { ok: true, plan: null };
-  const allowed = {
-    currency: settings.currency,
-    localCurrency: settings.localCurrency,
-  };
-  const errors: ScheduleFieldErrors = {};
-  const parsedSides: SideAmounts[] = [];
-  for (const side of sides) {
-    const parsed = parseAmountFields(
-      amountFieldsOf(values, side),
-      allowed,
-      moneyParsers,
-      {
-        actualShown: opts.actualShown[side],
-        defaultPaidOn: opts.defaultPaidOn,
-      },
-    );
-    if (parsed.ok) {
-      parsedSides.push({
-        side,
-        amounts: parsed.value,
-        estimateKept: opts.estimateKept?.includes(side) ?? false,
-      });
-      continue;
-    }
-    for (const key of AMOUNT_KEYS) {
-      const message = parsed.errors[key];
-      if (message !== undefined) {
-        errors[side === "mine" ? MINE_FIELD[key] : key] = message;
-      }
-    }
-  }
-  if (Object.keys(errors).length > 0) {
-    // 다른 사람이 그 사이 예산 통화를 바꿨으면 화면을 새로 그려 바뀐 통화를 고를 수 있게 한다(#120).
-    if (hasCurrencyError(errors)) revalidatePath(tripPath(tripId));
-    return { ok: false, errors };
-  }
-  return { ok: true, plan: { settings, sides: parsedSides } };
-}
-
-function sameMoney(a: Money | null, b: Money | null): boolean {
-  if (a === null || b === null) return a === b;
-  return a.amount === b.amount && a.currency === b.currency;
-}
-
-function sameActual(a: ActualMoney | null, b: ActualMoney | null): boolean {
-  if (a === null || b === null) return a === b;
-  return (
-    sameMoney(a, b) &&
-    a.paidOn === b.paidOn &&
-    a.rate === b.rate &&
-    a.rateSource === b.rateSource
-  );
-}
-
-// 한 쪽의 금액이 그 쪽 처음 값(previous)과 다르면 쓴다. 실패하면 false.
-async function writeSide(
-  userId: string,
-  tripId: string,
-  itemId: string,
-  settings: TripBudgetConfig,
-  { side, amounts, estimateKept }: SideAmounts,
-  previous: BudgetItem | null,
-): Promise<boolean> {
-  const prevEstimate = previous ? estimateOf(previous) : null;
-  const prevActual = previous ? actualOf(previous) : null;
-  const estimate = estimateKept ? prevEstimate : amounts.estimate;
-  try {
-    let actual: ActualMoney | null = prevActual;
-    if (amounts.actualTouched) {
-      actual = amounts.actual
-        ? await resolveActualRate(amounts.actual, prevActual, settings)
-        : null;
-    }
-    if (sameMoney(prevEstimate, estimate) && sameActual(prevActual, actual)) {
-      return true;
-    }
-    return await setScheduleItemAmounts(userId, tripId, itemId, side, {
-      estimate,
-      actual,
-    });
-  } catch {
-    return false;
-  }
-}
-
-// 바뀐 쪽만 쓴다. 한 쪽이라도 실패하면 false(일정은 이미 저장됨). 다른 쪽은 그대로 시도한다.
-async function writeMoney(
-  userId: string,
-  tripId: string,
-  itemId: string,
-  plan: MoneyPlan,
-  previous: PreviousRows | null,
-): Promise<boolean> {
-  if (!plan) return true;
-  const results = await Promise.all(
-    plan.sides.map((entry) =>
-      writeSide(
-        userId,
-        tripId,
-        itemId,
-        plan.settings,
-        entry,
-        previous?.[entry.side] ?? null,
-      ),
-    ),
-  );
-  return results.every(Boolean);
-}
-
 function tripPath(tripId: string): string {
   return `/trips/${tripId}`;
-}
-
-// 고른 Google·카카오 장소 값을 비운다(장소를 다시 고르게 할 때).
-function withoutPicked(values: ScheduleFields): ScheduleFields {
-  return {
-    ...values,
-    googlePlaceId: "",
-    googleLabel: "",
-    googleCategory: "",
-    kakaoPlaceId: "",
-    kakaoQuery: "",
-    kakaoPage: "",
-    kakaoLabel: "",
-    kakaoCategory: "",
-  };
-}
-
-// 보낸 장소의 공급자가 이 여행과 맞는지(#287). 맞지 않으면(낡은 화면·꾸민 요청) 장소 칸 오류 문구, 맞으면 null.
-// 카카오가 꺼졌으면(처리방침 표지 전) 카카오 장소 넣기는 없는 것과 같다(createPlaceAction 과 같이 찾을 수 없음).
-// 국내 여행에 Google 장소가 오면 Google 을 부르기 전에 거절한다(국내 여행은 Google 을 부르지 않는다).
-function placeSourceError(
-  kind: string | null,
-  input: ScheduleInput,
-): string | null {
-  const provider = placeProvider(isTripKind(kind) ? kind : null);
-  const fit = placeSourceFit(
-    provider,
-    input.kakao !== null,
-    input.google !== null,
-  );
-  if (fit === "mismatch") return PLACE_NOT_FOUND;
-  if (input.kakao !== null && !kakaoMapsEnabled()) notFound();
-  return null;
 }
 
 // --- 그날 순서 (#41) ---
@@ -441,305 +198,6 @@ async function settleDayOrder(
   } catch {
     console.warn("[schedule-order] 그날 순서를 쓰지 못했어요.");
   }
-}
-
-type GoogleResolution =
-  | { kind: "existing"; placeId: string }
-  | {
-      kind: "new";
-      coords: { lat: number; lng: number };
-      region: FetchedRegion;
-    }
-  | { kind: "error"; message: string };
-
-// 같은 Google 장소가 이 여행에 이미 있으면 그 장소로(Google 을 부르지 않음).
-// 없으면 장소 수 상한을 먼저 확인하고(호출 비용 상한, place-actions 와 같은 이유) 서버 키로 좌표와 지역 Place ID(#133)를 받는다.
-// 지역은 못 받아도 계속한다(지도 칸 로더가 나중에 다시 묻는다). 양식이 보여 준 지역을 사람이 보고 넣었으면(pickedRegion, #247)
-// Google 에 지역을 묻지 않고 그것을 쓴다.
-// 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
-async function resolveGooglePlace(
-  userId: string,
-  tripId: string,
-  googlePlaceId: string,
-  pickedRegion: FetchedRegion | null,
-): Promise<GoogleResolution> {
-  try {
-    const existing = await findPlaceIdByGoogleId(userId, tripId, googlePlaceId);
-    if (existing) return { kind: "existing", placeId: existing };
-    if ((await countPlaces(userId, tripId)) >= MAX_PLACES_PER_TRIP) {
-      return { kind: "error", message: PLACE_LIMIT };
-    }
-  } catch {
-    return { kind: "error", message: SAVE_FAILED };
-  }
-  // 회원별 횟수(#332). 넘으면 Google 을 부르지 않는다.
-  if (!(await allowExternalCall("search", userId))) {
-    return { kind: "error", message: SAVE_FAILED };
-  }
-  const coords = await fetchPlaceCoords(googlePlaceId);
-  if (!coords.ok) {
-    return {
-      kind: "error",
-      message: coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED,
-    };
-  }
-  const point = { lat: coords.lat, lng: coords.lng };
-  return {
-    kind: "new",
-    coords: point,
-    region: pickedRegion ?? (await fetchRegionIds(point)),
-  };
-}
-
-type KakaoResolution =
-  | { kind: "existing"; placeId: string }
-  | {
-      kind: "new-kakao";
-      coords: { lat: number; lng: number };
-      kakaoPlaceId: string;
-      kakaoName: string;
-    }
-  | { kind: "error"; message: string };
-
-// 고른 카카오 장소를 같은 검색으로 다시 찾는다. 그 id 가 결과에 없으면(검색어를 고쳤거나 결과가 바뀜) 다른 장소를 쓰지 않고
-// "장소를 찾지 못했어요". 좌표·이름은 이 결과의 값만 쓴다(양식이 보낸 값은 쓰지 않는다).
-async function refindKakaoPlace(
-  userId: string,
-  pick: KakaoSchedulePick,
-): Promise<{ ok: true; place: KakaoPlace } | { ok: false; message: string }> {
-  // 회원별 횟수(#332). 넘으면 카카오를 부르지 않는다.
-  if (!(await allowExternalCall("search", userId))) {
-    return { ok: false, message: SAVE_FAILED };
-  }
-  const search = await searchKakaoKeyword(pick.query, pick.page);
-  if (!search.ok) return { ok: false, message: SAVE_FAILED };
-  const found = pickFromResults(search.places, pick.kakaoPlaceId);
-  if (!found) return { ok: false, message: PLACE_NOT_FOUND };
-  return { ok: true, place: found };
-}
-
-// resolveGooglePlace 의 카카오판(#287). 같은 카카오 장소가 이 여행에 이미 있으면 그 장소로(카카오를 부르지 않음).
-// 없으면 장소 수 상한을 먼저 확인하고 같은 검색을 다시 불러 좌표·카카오 이름을 받는다. 지역은 채우지 않는다(③).
-// 호출하는 쪽이 여행(·일정) 접근과 공급자(placeSourceError)를 이미 확인했다.
-async function resolveKakaoPlace(
-  userId: string,
-  tripId: string,
-  pick: KakaoSchedulePick,
-): Promise<KakaoResolution> {
-  try {
-    const existing = await findPlaceIdByKakaoId(
-      userId,
-      tripId,
-      pick.kakaoPlaceId,
-    );
-    if (existing) return { kind: "existing", placeId: existing };
-    if ((await countPlaces(userId, tripId)) >= MAX_PLACES_PER_TRIP) {
-      return { kind: "error", message: PLACE_LIMIT };
-    }
-  } catch {
-    return { kind: "error", message: SAVE_FAILED };
-  }
-  const found = await refindKakaoPlace(userId, pick);
-  if (!found.ok) return { kind: "error", message: found.message };
-  return {
-    kind: "new-kakao",
-    coords: { lat: found.place.lat, lng: found.place.lng },
-    kakaoPlaceId: found.place.kakaoPlaceId,
-    kakaoName: found.place.name,
-  };
-}
-
-type BonePlaceResolution =
-  | {
-      kind: "ok";
-      place: BonePlace | null | "keep";
-      copyFromPlaceId: string | null;
-    }
-  | { kind: "error"; message: string };
-
-// 잔뼈의 장소(#104 §5.7). 잔뼈는 '가 볼 곳'(places)에 넣지 않고 값을 잔뼈 칸에 적는다(기록 여행에서도 됨).
-// - 이 여행 장소를 고름(placeId) 또는 같은 Google(카카오) 장소가 이 여행에 있음 → 그 장소 값 복사(Google·카카오를 부르지 않음).
-// - 새 Google 장소 → 좌표만 받는다(지역 Place ID 는 채우지 않음, 장소 수 상한 없음: places 에 넣지 않으므로).
-// - 새 카카오 장소(#287) → 같은 검색을 다시 불러 그 결과의 좌표만 받는다(카카오 이름은 잔뼈에 두지 않는다).
-// - 고치기에서 지금 잔뼈 장소와 같은 Google(카카오) 장소이거나, 장소가 있는 잔뼈의 이름표 글자를 그대로 보냄 → 그대로("keep").
-//   (지금 양식은 잔뼈의 Google 장소를 글자 칸에 이름표로 채워 보낸다. 제목만 고쳐도 좌표가 지워지지 않게.)
-// - 그 밖 → Google 장소 없음(적은 글자만).
-// 호출하는 쪽이 여행(·일정) 접근을 이미 확인했다.
-async function resolveBonePlace(
-  userId: string,
-  tripId: string,
-  input: ScheduleInput,
-  current: Pick<
-    ScheduleItem,
-    "place" | "placeGoogleId" | "placeKakaoId"
-  > | null,
-): Promise<BonePlaceResolution> {
-  const { google, kakao } = input;
-  if (kakao) {
-    if (current && current.placeKakaoId === kakao.kakaoPlaceId) {
-      return { kind: "ok", place: "keep", copyFromPlaceId: null };
-    }
-    let existing: string | null;
-    try {
-      existing = await findPlaceIdByKakaoId(userId, tripId, kakao.kakaoPlaceId);
-    } catch {
-      return { kind: "error", message: SAVE_FAILED };
-    }
-    if (existing) {
-      return { kind: "ok", place: null, copyFromPlaceId: existing };
-    }
-    const found = await refindKakaoPlace(userId, kakao);
-    if (!found.ok) return { kind: "error", message: found.message };
-    return {
-      kind: "ok",
-      place: {
-        googlePlaceId: null,
-        kakaoPlaceId: found.place.kakaoPlaceId,
-        label: kakao.label,
-        lat: found.place.lat,
-        lng: found.place.lng,
-        fetchedAt: new Date(),
-      },
-      copyFromPlaceId: null,
-    };
-  }
-  if (google) {
-    if (current && current.placeGoogleId === google.googlePlaceId) {
-      return { kind: "ok", place: "keep", copyFromPlaceId: null };
-    }
-    let existing: string | null;
-    try {
-      existing = await findPlaceIdByGoogleId(
-        userId,
-        tripId,
-        google.googlePlaceId,
-      );
-    } catch {
-      return { kind: "error", message: SAVE_FAILED };
-    }
-    if (existing) {
-      return { kind: "ok", place: null, copyFromPlaceId: existing };
-    }
-    if (!(await allowExternalCall("search", userId))) {
-      return { kind: "error", message: SAVE_FAILED };
-    }
-    const coords = await fetchPlaceCoords(google.googlePlaceId);
-    if (!coords.ok) {
-      return {
-        kind: "error",
-        message: coords.notFound ? PLACE_NOT_FOUND : SAVE_FAILED,
-      };
-    }
-    return {
-      kind: "ok",
-      place: {
-        googlePlaceId: google.googlePlaceId,
-        kakaoPlaceId: null,
-        label: google.label,
-        lat: coords.lat,
-        lng: coords.lng,
-        fetchedAt: new Date(),
-      },
-      copyFromPlaceId: null,
-    };
-  }
-  if (input.placeId !== null) {
-    return { kind: "ok", place: null, copyFromPlaceId: input.placeId };
-  }
-  if (
-    current &&
-    (current.placeGoogleId !== null || current.placeKakaoId !== null) &&
-    input.place !== null &&
-    input.place === current.place
-  ) {
-    return { kind: "ok", place: "keep", copyFromPlaceId: null };
-  }
-  return { kind: "ok", place: null, copyFromPlaceId: null };
-}
-
-// 쓰기 결과. placeLinked: 장소를 이으려 했는가(0행일 때 "장소를 다시 골라 주세요"로 돌려줄지 정한다).
-type WriteOutcome =
-  | { kind: "written" }
-  | { kind: "missed"; placeLinked: boolean }
-  | { kind: "error"; message: string };
-
-// Google·카카오 장소가 있으면 기존 장소 경로 또는 장소+일정 한 문 쓰기로, 없으면 지금 쓰기로.
-// 공급자가 여행과 맞는지는 부르는 쪽이 이미 확인했다(placeSourceError).
-async function writeWithPlace(
-  userId: string,
-  tripId: string,
-  isRecord: boolean,
-  input: ScheduleInput,
-  write: (input: ScheduleInput) => Promise<boolean>,
-  writeWithNewPlace: (
-    input: ScheduleInput & { google: GooglePlacePick },
-    coords: { lat: number; lng: number },
-    region: FetchedRegion,
-  ) => Promise<boolean>,
-  writeWithNewKakaoPlace: (
-    input: ScheduleInput & { kakao: KakaoSchedulePick },
-    kakao: { kakaoPlaceId: string; kakaoName: string },
-    coords: { lat: number; lng: number },
-  ) => Promise<boolean>,
-  pickedRegion: FetchedRegion | null,
-): Promise<WriteOutcome> {
-  const { google, kakao } = input;
-  // 떼어 낸 기록(#103)에는 새 장소를 만들지 않는다. Google·카카오를 부르기 전에 막고 "장소를 다시 골라 주세요"로 돌려준다.
-  if ((google || kakao) && isRecord) {
-    return { kind: "missed", placeLinked: true };
-  }
-  let resolution: GoogleResolution | KakaoResolution | null = null;
-  if (kakao) {
-    resolution = await resolveKakaoPlace(userId, tripId, kakao);
-  } else if (google) {
-    resolution = await resolveGooglePlace(
-      userId,
-      tripId,
-      google.googlePlaceId,
-      pickedRegion,
-    );
-  }
-  if (resolution?.kind === "error") return resolution;
-  let written: boolean;
-  try {
-    if (resolution?.kind === "existing") {
-      written = await write({
-        ...input,
-        google: null,
-        kakao: null,
-        placeId: resolution.placeId,
-      });
-    } else if (kakao && resolution?.kind === "new-kakao") {
-      written = await writeWithNewKakaoPlace(
-        { ...input, kakao },
-        {
-          kakaoPlaceId: resolution.kakaoPlaceId,
-          kakaoName: resolution.kakaoName,
-        },
-        resolution.coords,
-      );
-    } else if (google && resolution?.kind === "new") {
-      written = await writeWithNewPlace(
-        { ...input, google },
-        resolution.coords,
-        resolution.region,
-      );
-    } else {
-      written = await write(input);
-    }
-  } catch {
-    return { kind: "error", message: SAVE_FAILED };
-  }
-  if (written) return { kind: "written" };
-  return {
-    kind: "missed",
-    placeLinked: google !== null || kakao !== null || input.placeId !== null,
-  };
-}
-
-// 잔뼈에는 내 돈만 적는다(#104 §5.6). 양식이 모임 쪽을 보내도 읽지 않는다(쿼리도 잔뼈의 모임 돈을 막는다, Task 4).
-function sidesFor(sides: Side[], bone: boolean): Side[] {
-  return bone ? sides.filter((side) => side === "mine") : sides;
 }
 
 // 잔뼈 넣기(#104 §5.4): 주인 = 나, 여행 접근만 필요(기록 여행도 됨). 그날 순서(척추 position)는 건드리지 않는다.
@@ -1358,30 +816,6 @@ export async function reorderScheduleItemsAction(
   } catch {
     return { ok: false };
   }
-
-  revalidatePath(tripPath(tripId));
-  return { ok: true };
-}
-
-// 줄에서 바로 부르는 낙관적 갱신이라, 대상 없음과 저장 실패를 똑같이 { ok: false } 로 돌려준다
-// (반응이 같으므로 남의 일정이 있는지 드러나지 않는다).
-export async function setScheduleItemDoneAction(
-  tripId: string,
-  itemId: string,
-  done: boolean,
-): Promise<{ ok: boolean }> {
-  const user = await getCurrentUser();
-  if (!user) redirect("/");
-  if (typeof done !== "boolean") return { ok: false };
-
-  let updated: boolean;
-  try {
-    // 완료를 풀어도 실제 지출은 지우지 않는다(#89 §5.6: 미리 결제한 일정, 사람마다인 실제).
-    updated = await setScheduleItemDone(user.id, tripId, itemId, done);
-  } catch {
-    return { ok: false };
-  }
-  if (!updated) return { ok: false };
 
   revalidatePath(tripPath(tripId));
   return { ok: true };

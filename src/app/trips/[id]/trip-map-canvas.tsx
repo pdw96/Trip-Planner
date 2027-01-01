@@ -1,7 +1,7 @@
 "use client";
-
 import {
   AdvancedMarker,
+  APIProvider,
   ColorScheme,
   Map as GoogleMap,
   Polyline,
@@ -51,6 +51,16 @@ function dashIcons(color: string): google.maps.IconSequence[] {
 }
 
 export function TripMapCanvas({
+  apiKey,
+  ...props
+}: React.ComponentProps<typeof Canvas> & { apiKey: string }) {
+  return (
+    <APIProvider apiKey={apiKey} language="ko">
+      <Canvas {...props} />
+    </APIProvider>
+  );
+}
+function Canvas({
   mapId,
   pins,
   lines,

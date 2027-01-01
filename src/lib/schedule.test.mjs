@@ -214,3 +214,24 @@ test("groupSchedule hangs bones between spine items by time", () => {
     ["A", "x", "B"],
   );
 });
+
+test("공유 날짜 목록을 바꾸지 않고 일정 1,200개를 날짜별로 한 번씩 배치한다", () => {
+  const start = "2026-12-01";
+  const end = "2027-01-29";
+  const calendar = Object.freeze(tripDays(start, end).map(Object.freeze));
+  const items = Array.from({ length: 1200 }, (_, i) =>
+    item(String(i), calendar[i % calendar.length].date, null),
+  );
+  const { days, outside } = groupSchedule(items, start, end, calendar);
+  assert.equal(outside.length, 0);
+  assert.equal(days.length, 60);
+  for (const [i, group] of days.entries()) {
+    assert.equal(group.day, calendar[i]);
+    assert.equal(group.items.length, 20);
+    assert.ok(group.items.every((entry) => entry.date === group.day.date));
+  }
+  assert.equal(
+    new Set(days.flatMap((group) => group.items)).size,
+    items.length,
+  );
+});

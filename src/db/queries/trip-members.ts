@@ -13,7 +13,13 @@ import {
 import { isUuid } from "@/lib/ids";
 import type { CompanionRow } from "@/lib/trip-people";
 import { detachMembersCtes, reattachRecordCtes } from "./trip-records";
-import { accessibleTrips, ownedTrips } from "./trips";
+import {
+  accessibleTrips,
+  executeTripBudgetWrite,
+  listedTrips,
+  ownedTrips,
+  withMembershipChange,
+} from "./trips";
 
 // 함께하는 사람·초대 링크 쿼리(#15). 보기는 accessibleTrips, 링크·내보내기는 ownedTrips 를 같은 SQL 문 안에 넣는다.
 // 이메일은 고르지 않는다(이름·사진만).
@@ -80,26 +86,6 @@ export const listTripPeople = cache(async function listTripPeople(
     ...members.map((m) => ({ ...m, image: m.image ?? null, isOwner: false })),
   ];
 });
-
-// 주인이고 링크가 켜져 있을 때만 만든 시각.
-export async function getInviteCreatedAt(
-  userId: string,
-  tripId: string,
-): Promise<Date | null> {
-  if (!isUuid(tripId)) return null;
-  const [row] = await db
-    .select({ createdAt: trips.inviteTokenCreatedAt })
-    .from(trips)
-    .where(
-      and(
-        eq(trips.id, tripId),
-        ownedTrips(userId),
-        isNotNull(trips.inviteTokenHash),
-      ),
-    )
-    .limit(1);
-  return row?.createdAt ?? null;
-}
 
 // 새 링크로 바꾼다(옛 링크는 죽는다). 주인이 아니면 false.
 // 기록 여행(#103)에서는 초대 링크를 만들지 않는다(detached_at IS NULL, 0행 → false).
@@ -171,7 +157,7 @@ export type JoinResult = {
 };
 
 // 링크 확인과 넣기를 한 문으로 한다. 주인·상한 초과·틀린 해시·이미 멤버면 null.
-// 동시에 참여하면 상한을 조금 넘을 수 있다(설계 §5.1).
+// 같은 여행의 참여가 끝난 뒤 새 스냅숏에서 멤버 수와 초대 링크를 다시 확인한다.
 // 새로 들어온 사람은 언제나 보기만이다(#104 §5.1, 기록이 붙어 돌아오는 사람도). 주인이 고치기로 바꿔 준다.
 // 기록 여행(#103)에는 참여하지 않는다(t.detached_at IS NULL, 링크가 남아 있어도 null).
 // 같은 문에서 이 사람이 이 여행에서 떼어 낸 기록 하나를 붙인다(#103 §5.4, trip-records.ts 의 reattachRecordCtes).
@@ -181,14 +167,41 @@ export async function joinTrip(
   userId: string,
   hash: string,
 ): Promise<JoinResult | null> {
-  const result = await db.execute<{
-    trip_id: string;
-    reattached_record_id: string | null;
-  }>(sql`
+  return withMembershipChange(userId, async (tx) => {
+    // 원본을 잠가 나가기·통화 변경을 먼저 끝낸 뒤, 새로 생긴 기록까지 별도 문으로 잠근다.
+    // 기록에 돈을 넣으면 붙일 수 있는 후보가 달라지므로 통화 판정 전 후보 전부를 잠근다.
+    const [target] = await tx
+      .select({ id: trips.id })
+      .from(trips)
+      .where(
+        and(
+          eq(trips.inviteTokenHash, hash),
+          isNull(trips.detachedAt),
+          ne(trips.userId, userId),
+        ),
+      )
+      .for("no key update");
+    if (!target) return null;
+    await tx
+      .select({ id: trips.id })
+      .from(trips)
+      .where(
+        and(
+          ownedTrips(userId),
+          eq(trips.detachedFromTripId, target.id),
+          isNotNull(trips.detachedAt),
+        ),
+      )
+      .orderBy(asc(trips.id))
+      .for("no key update");
+    const result = await tx.execute<{
+      trip_id: string;
+      reattached_record_id: string | null;
+    }>(sql`
     WITH joined AS (
       INSERT INTO trip_members (trip_id, user_id, role)
       SELECT t.id, ${userId}::text, 'viewer' FROM trips t
-      WHERE t.invite_token_hash = ${hash}::text
+      WHERE t.id = ${target.id}::uuid AND t.invite_token_hash = ${hash}::text
         AND t.detached_at IS NULL
         AND t.user_id <> ${userId}::text
         AND (SELECT count(*) FROM trip_members m WHERE m.trip_id = t.id) < ${MAX_MEMBERS_PER_TRIP}
@@ -198,12 +211,13 @@ export async function joinTrip(
     ${reattachRecordCtes(userId)}
     SELECT j.trip_id, (SELECT id FROM gone_record) AS reattached_record_id
     FROM joined j`);
-  const first = result.rows[0];
-  if (!first) return null;
-  return {
-    tripId: first.trip_id,
-    reattachedRecordId: first.reattached_record_id ?? null,
-  };
+    const first = result.rows[0];
+    if (!first) return null;
+    return {
+      tripId: first.trip_id,
+      reattachedRecordId: first.reattached_record_id ?? null,
+    };
+  });
 }
 
 // 함께하는 사람의 권한을 바꾼다(#104). 부른 사람이 그 여행의 주인이고 기록이 아니며, 대상이 지금 멤버일 때만 한 문으로.
@@ -306,14 +320,18 @@ export async function removeMember(
     .from(trips)
     .where(ownedTrips(ownerId))
     .getSQL();
-  const result = await db.execute<{ trip_id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ trip_id: string }>(
+    ownerId,
+    tripId,
+    sql`
     WITH ${detachMembersCtes(
       tripId,
       sql`trip_members.user_id = ${memberUserId}::text
         AND trip_members.trip_id IN (${ownedTripIds})`,
       { sourceDeleted: false },
     )}
-    SELECT trip_id FROM removed`);
+    SELECT trip_id FROM removed`,
+  );
   return result.rows.length > 0;
 }
 
@@ -323,13 +341,17 @@ export async function leaveTrip(
   tripId: string,
 ): Promise<boolean> {
   if (!isUuid(tripId)) return false;
-  const result = await db.execute<{ trip_id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ trip_id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH ${detachMembersCtes(
       tripId,
       sql`trip_members.user_id = ${userId}::text`,
       { sourceDeleted: false },
     )}
-    SELECT trip_id FROM removed`);
+    SELECT trip_id FROM removed`,
+  );
   return result.rows.length > 0;
 }
 
@@ -357,7 +379,7 @@ export async function listTripCompanions(
       and(
         isNull(trips.detachedAt),
         ne(trips.userId, userId),
-        accessibleTrips(userId),
+        listedTrips(userId),
       ),
     );
   const members = db
@@ -371,7 +393,7 @@ export async function listTripCompanions(
     .from(trips)
     .innerJoin(tripMembers, eq(tripMembers.tripId, trips.id))
     .innerJoin(user, eq(user.id, tripMembers.userId))
-    .where(and(ne(tripMembers.userId, userId), accessibleTrips(userId)));
+    .where(and(ne(tripMembers.userId, userId), listedTrips(userId)));
   const recordCompanions = db
     .select({
       tripId: sql<string>`${trips.id}`.as("trip_id"),

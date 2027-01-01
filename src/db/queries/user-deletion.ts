@@ -7,6 +7,7 @@ import { db } from "@/db";
 import type { MemberRole } from "@/db/schema";
 import type { HeirChoice } from "@/lib/account-deletion";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
+import { accessibleTrips, withMembershipChange } from "./trips";
 
 // 넘겨받을 사람(설계 §5.1-1, #104 §5.6): 그 여행의 고치기인 사람 중 가장 먼저 들어온 사람, 고치기가 없으면 보기만인
 // 사람 중 가장 먼저 들어온 사람(여행과 남은 사람의 몫을 지우지 않는다). 같은 시각이면 user_id 순.
@@ -174,20 +175,20 @@ export async function heirChoicesValid(
 // 한 행을 두 CTE 가 쓰지 않는다: trip_members 는 heir_rows(넘겨받는 사람 행)만, trips 는 handed 만,
 // trip_record_companions 는 heir_companions(넘겨받는 사람 행)만, budget_items 는 kept(U 의 것이 아닌 행)만 쓰고, cascade 는 U 의 행과 지워지는 여행의 행만 지운다.
 //
-// 동시성: 읽기는 문 시작 스냅숏이다.
-// - 이 문과 동시에 누가 U 의 혼자 여행에 참여하면 스냅숏에 없어 "함께하는 사람 없는 여행"으로 보고 지운다. 참여한 사람의
-//   멤버 행도 cascade 로 지워진다. 여행 지우기(deleteTrip)와 같은 창이라 받아들인다.
-// - 넘겨받을 사람이 동시에 나가면(leaveTrip) heir_rows 는 이미 지워진 행을 건너뛰고 handed 는 그 사람에게 여행을 넘긴다.
-//   그 사람은 나갔는데 주인이 된다(떼어 낸 기록도 따로 생긴다). 두 문이 같은 순간에 겹쳐야 하는 드문 경우라 받아들인다.
-// - 동시에 누가 U 의 나만 일정에 금액을 새로 넣으면 그 행은 스냅숏에 없어 kept 에 걸리지 않고 cascade 로 지워진다.
-//   deleteScheduleItem 과 같은 창이라 받아들인다.
-// - 같은 탈퇴가 두 번 오면 두 번째는 gone 이 0행이고 heirs 도 비어 아무것도 바뀌지 않는다.
+// 참여·나가기·지출 저장과 순서를 맞춘다. 잠금 대기 뒤 새 스냅숏에서 승계자를 다시 고르고,
+// 먼저 저장된 타인의 지출도 kept가 옮긴다. 여러 여행을 잠글 때는 참여와 같은 순서를 쓴다.
 // 돌려주는 값: user 행을 지웠으면 true, 이미 없으면 false.
 export async function deleteUserAccount(
   userId: string,
   choices: HeirChoice[] = [],
 ): Promise<boolean> {
-  const result = await db.execute<{ id: string }>(sql`
+  const deleted = await withMembershipChange(userId, async (tx) => {
+    await tx.execute(sql`
+      SELECT id FROM trips
+      WHERE ${accessibleTrips(userId)}
+      ORDER BY (detached_at IS NOT NULL), id
+      FOR NO KEY UPDATE`);
+    const result = await tx.execute<{ id: string }>(sql`
     WITH chosen AS (
       SELECT c.trip_id, c.user_id FROM ${choicesSql(choices)}
     ),
@@ -243,5 +244,7 @@ export async function deleteUserAccount(
       DELETE FROM "user" WHERE id = ${userId} RETURNING id
     )
     SELECT id FROM gone`);
-  return result.rows.length > 0;
+    return result.rows.length > 0;
+  });
+  return deleted ?? false;
 }

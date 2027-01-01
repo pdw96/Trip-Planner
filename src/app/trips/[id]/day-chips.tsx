@@ -4,6 +4,7 @@ import { Fragment, useLayoutEffect, useRef } from "react";
 import { lineClass } from "@/lib/day-line";
 import { dateLabel, shortDateLabel } from "@/lib/schedule";
 import { CalendarIcon, NextIcon, PrevIcon } from "./day-nav-icons";
+import { prepareMap } from "./map-loader";
 import { useSelectedDay } from "./selected-day";
 
 // 고른 칩이 줄 밖에 있으면 줄만 옮겨 가운데에 둔다. 숨은 줄(닫힌 시트)에서는 크기가 0 이라 아무 일 없다 —
@@ -110,6 +111,9 @@ export function DayChips({
             <Fragment key={d.date}>
               <button
                 type="button"
+                onPointerEnter={prepareMap}
+                onFocus={prepareMap}
+                onPointerDown={prepareMap}
                 onClick={() => select(d.date)}
                 aria-pressed={active}
                 aria-label={`${d.dayNumber}일차 ${dateLabel(d.date, false)}`}

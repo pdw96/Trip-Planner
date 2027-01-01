@@ -6,6 +6,26 @@ export function kakaoSdkUrl(appKey: string): string {
   return `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(appKey)}&autoload=false`;
 }
 
+export function appendKakaoSdkScript(
+  doc: Document,
+  appKey: string,
+  onLoad: () => void,
+  onError: () => void,
+): void {
+  const script = doc.createElement("script");
+  // CSP가 숨기는 nonce 속성 대신 DOM의 nonce 프로퍼티를 읽는다.
+  const nonce = doc.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
+  if (nonce) script.nonce = nonce;
+  script.src = kakaoSdkUrl(appKey);
+  script.async = true;
+  script.onload = onLoad;
+  script.onerror = () => {
+    script.remove();
+    onError();
+  };
+  doc.head.appendChild(script);
+}
+
 // 카카오 기능이 켜졌고(kakaoMapsEnabled) JavaScript 키가 있을 때만 지도를 띄운다. 꺼졌으면 브라우저가 카카오를 부르지 않는다
 // (처리방침 판 시행 전, 설계 '처리방침'). JavaScript 키는 웹 도메인 제한이 걸린 공개 값이다(Google 브라우저 키와 같은 자리).
 export function kakaoMapConfig(o: {

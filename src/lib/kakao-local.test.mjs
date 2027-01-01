@@ -5,6 +5,7 @@ import {
   kakaoCategory,
   kakaoPlaceUrl,
   kakaoRouteUrl,
+  kakaoSearchUrl,
   normalizeKakaoQuery,
   parseKakaoKeyword,
   parseKakaoPick,
@@ -78,6 +79,60 @@ test("parseKakaoKeyword: 모양이 틀리면 빈 결과", () => {
   assert.deepEqual(parseKakaoKeyword({}), { places: [], isEnd: true });
 });
 
+test("parseKakaoKeyword: 경계 좌표를 허용하고 잘못된 행을 빼도 다음 쪽을 유지한다", () => {
+  assert.deepEqual(
+    parseKakaoKeyword({
+      meta: { is_end: false },
+      documents: [
+        doc({ x: 127, y: "37" }),
+        doc({ x: "   ", y: "37" }),
+        doc({ x: "Infinity", y: "37" }),
+        doc({ id: 123, x: "127", y: "37" }),
+      ],
+    }),
+    { places: [], isEnd: false },
+  );
+  assert.deepEqual(
+    parseKakaoKeyword({
+      documents: [
+        doc({
+          id: "1",
+          place_name: "  모의 카페  ",
+          road_address_name: "   ",
+          address_name: "  모의동 1  ",
+          category_group_code: " CE7 ",
+          x: "124",
+          y: "33",
+        }),
+        doc({ id: "2", x: "132", y: "39" }),
+        doc({ id: "3", x: "123.999", y: "33" }),
+        doc({ id: "4", x: "132", y: "39.001" }),
+      ],
+    }),
+    {
+      places: [
+        {
+          kakaoPlaceId: "1",
+          name: "모의 카페",
+          address: "모의동 1",
+          category: "cafe",
+          lat: 33,
+          lng: 124,
+        },
+        {
+          kakaoPlaceId: "2",
+          name: "카카오프렌즈 코엑스점",
+          address: "서울 강남구 영동대로 513",
+          category: "etc",
+          lat: 39,
+          lng: 132,
+        },
+      ],
+      isEnd: true,
+    },
+  );
+});
+
 test("kakaoCategory", () => {
   assert.equal(kakaoCategory("FD6"), "food");
   assert.equal(kakaoCategory("CE7"), "cafe");
@@ -88,12 +143,27 @@ test("kakaoCategory", () => {
   assert.equal(kakaoCategory(""), "etc");
 });
 
+test("카카오 장소의 카테고리 코드는 상속 속성 이름이어도 기본값을 쓴다", () => {
+  for (const code of ["constructor", "__proto__", "toString"]) {
+    assert.equal(kakaoCategory(code), "etc");
+    const { places } = parseKakaoKeyword({
+      documents: [doc({ category_group_code: code })],
+    });
+    assert.equal(places[0].category, "etc");
+  }
+});
+
 test("normalizeKakaoQuery", () => {
   assert.equal(normalizeKakaoQuery("  해운대  "), "해운대");
   assert.equal(normalizeKakaoQuery(""), null);
   assert.equal(normalizeKakaoQuery("   "), null);
   assert.equal(normalizeKakaoQuery("가".repeat(100)), "가".repeat(100));
   assert.equal(normalizeKakaoQuery("가".repeat(101)), null);
+  assert.equal(
+    normalizeKakaoQuery(`  ${"🚉".repeat(100)}  `),
+    "🚉".repeat(100),
+  );
+  assert.equal(normalizeKakaoQuery("🚉".repeat(101)), null);
 });
 
 test("KAKAO_PLACE_ID_PATTERN", () => {
@@ -152,4 +222,22 @@ test("kakaoRouteUrl: 출발이 없으면 도착만", () => {
     kakaoRouteUrl(null, { label: "도착", lat: 37.5, lng: 127.1 }),
     "https://map.kakao.com/link/to/%EB%8F%84%EC%B0%A9,37.5,127.1",
   );
+});
+
+test("카카오맵 링크의 장소 이름과 검색어는 URL 경로 한 칸으로 인코딩한다", () => {
+  const label = "카페 A/B #2 ?&%,";
+  const search = new URL(kakaoSearchUrl(label));
+  assert.equal(search.origin, "https://map.kakao.com");
+  assert.deepEqual(
+    search.pathname.split("/").slice(1).map(decodeURIComponent),
+    ["link", "search", label],
+  );
+  assert.equal(search.search, "");
+  assert.equal(search.hash, "");
+  const route = new URL(kakaoRouteUrl(null, { label, lat: 37.5, lng: 127.1 }));
+  assert.deepEqual(route.pathname.split("/").slice(1).map(decodeURIComponent), [
+    "link",
+    "to",
+    `${label},37.5,127.1`,
+  ]);
 });
