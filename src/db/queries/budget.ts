@@ -1,4 +1,5 @@
 import "server-only";
+import type { Placeholder } from "drizzle-orm";
 import {
   and,
   asc,
@@ -30,8 +31,14 @@ import {
 } from "@/lib/budget";
 import { type BudgetMode, isBudgetMode, type Side } from "@/lib/budget-wallets";
 import { isUuid } from "@/lib/ids";
+import { lazyProxy } from "@/lib/lazy-proxy";
 import { spineWritableSql, visibleItem, visibleItemSql } from "./item-access";
-import { accessibleTrips, editableTrips, tripWriterSql } from "./trips";
+import {
+  accessibleTrips,
+  editableTrips,
+  executeTripBudgetWrite,
+  tripWriterSql,
+} from "./trips";
 
 // 예산 쿼리(#14). 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단하고, 같은 SQL 문 안에 넣는다.
 // 조건 확인과 쓰기를 한 문(조건부 insert/update, 데이터를 바꾸는 CTE)으로 해 그 사이에 다른 요청이 끼지 않게 한다.
@@ -65,7 +72,7 @@ function itemInAccessibleTrip(userId: string, tripId: string): SQL {
 // 지출 행이 이 사용자에게 보이는가(#89, 설계 §5.3): 모임 행(owner_user_id null)이거나 내 행.
 // 지출 행을 읽거나 쓰는 모든 쿼리가 itemInAccessibleTrip 과 함께 건다. 보이는 행 = 쓸 수 있는 행.
 // 여행 주인도 남의 내 돈 행은 보지도 고치지도 못한다. 예외는 upsertTripBudget 의 통화 잠금 검사 하나(그곳 주석).
-function visibleToUser(userId: string): SQL {
+export function visibleToUser(userId: string | Placeholder): SQL {
   return or(
     isNull(budgetItems.ownerUserId),
     eq(budgetItems.ownerUserId, userId),
@@ -138,7 +145,7 @@ function rowWritableSql(alias: string, userId: string, tripId: string): SQL {
 }
 
 // 접근 가능한 여행 id 서브쿼리(원시 SQL 문 안에서 쓴다).
-function accessibleTripIdsSql(userId: string): SQL {
+function accessibleTripIdsSql(userId: string | Placeholder): SQL {
   return sql`(SELECT ${trips.id} FROM ${trips} WHERE ${accessibleTrips(userId)})`;
 }
 
@@ -172,6 +179,96 @@ export type TripBudgetConfig = CurrencySettings & {
   isOwner: boolean;
 };
 
+// 양식 검증에 필요한 값만 한 번에 읽는다. 저장은 별도 트랜잭션에서 권한과 통화를 재확인한다.
+const settingsInput = lazyProxy(() => {
+  const uid = sql.placeholder("userId");
+  return db
+    .select({
+      userId: trips.userId,
+      canEdit: sql<boolean>`${editableTrips(uid)}`,
+      mode: tripBudgets.mode,
+    })
+    .from(trips)
+    .leftJoin(tripBudgets, eq(tripBudgets.tripId, trips.id))
+    .where(and(eq(trips.id, sql.placeholder("tripId")), accessibleTrips(uid)))
+    .prepare("budget_settings_input_v1");
+});
+export async function getBudgetSettingsInput(userId: string, tripId: string) {
+  if (!validIds(tripId)) return null;
+  const [row] = await settingsInput.execute({ userId, tripId });
+  if (!row) return null;
+  const { mode, ...trip } = row;
+  return {
+    trip,
+    config:
+      mode === null
+        ? null
+        : { mode: isBudgetMode(mode) ? mode : ("shared" as const) },
+  };
+}
+
+const actualInput = lazyProxy(() => {
+  const uid = sql.placeholder("userId");
+  return db
+    .select({
+      date: scheduleItems.date,
+      settings: {
+        currency: tripBudgets.currency,
+        localCurrency: tripBudgets.localCurrency,
+        plannedRate: tripBudgets.plannedRate,
+      },
+      expense: budgetItems,
+    })
+    .from(trips)
+    .innerJoin(
+      scheduleItems,
+      and(
+        eq(scheduleItems.tripId, trips.id),
+        eq(scheduleItems.id, sql.placeholder("itemId")),
+        visibleItem(uid),
+      ),
+    )
+    .leftJoin(tripBudgets, eq(tripBudgets.tripId, trips.id))
+    .leftJoin(
+      budgetItems,
+      and(
+        eq(budgetItems.tripId, trips.id),
+        eq(budgetItems.scheduleItemId, scheduleItems.id),
+        visibleToUser(uid),
+        sql`${budgetItems.ownerUserId} IS NOT DISTINCT FROM ${sql.placeholder("owner")}::text`,
+      ),
+    )
+    .where(and(eq(trips.id, sql.placeholder("tripId")), accessibleTrips(uid)))
+    .prepare("budget_actual_input_v1");
+});
+export async function getActualInput(
+  userId: string,
+  tripId: string,
+  itemId: string,
+  side: Side,
+) {
+  if (!validIds(tripId, itemId)) return null;
+  const [row] = await actualInput.execute({
+    userId,
+    tripId,
+    itemId,
+    owner: ownerFor(userId, side),
+  });
+  if (!row) return null;
+  const { settings, date, expense } = row;
+  return {
+    date,
+    settings: settings && {
+      ...settings,
+      plannedRate:
+        settings.plannedRate === null
+          ? null
+          : normalizeRate(settings.plannedRate),
+    },
+    previous: expense ? actualOf(expense) : null,
+  };
+}
+
 // 한 화면 요청 안에서 지도 칸과 일정 칸이 같은 결과를 나눠 쓰도록 cache 로 감싼다.
 // 여행 설정 + 주인인가 + 내 예산(user_id = userId 행만)을 한 문으로 읽는다.
 export const getTripBudget = cache(
@@ -200,21 +297,34 @@ export const getTripBudget = cache(
       .where(and(eq(tripBudgets.tripId, tripId), accessibleTrips(userId)))
       .limit(1);
     if (!row) return null;
-    return {
-      currency: row.currency,
-      localCurrency: row.localCurrency,
-      plannedRate:
-        row.plannedRate === null ? null : normalizeRate(row.plannedRate),
-      mode: isBudgetMode(row.mode) ? row.mode : "shared",
-      sharedTotal: row.totalAmount,
-      myBudget:
-        row.myTotal === null || row.myCurrency === null
-          ? null
-          : { totalAmount: row.myTotal, currency: row.myCurrency },
-      isOwner: row.isOwner === true,
-    };
+    return budgetConfig(row);
   },
 );
+
+export function budgetConfig(row: {
+  currency: string;
+  localCurrency: string | null;
+  plannedRate: string | null;
+  mode: string;
+  totalAmount: number | null;
+  myTotal: number | null;
+  myCurrency: string | null;
+  isOwner: boolean;
+}): TripBudgetConfig {
+  return {
+    currency: row.currency,
+    localCurrency: row.localCurrency,
+    plannedRate:
+      row.plannedRate === null ? null : normalizeRate(row.plannedRate),
+    mode: isBudgetMode(row.mode) ? row.mode : "shared",
+    sharedTotal: row.totalAmount,
+    myBudget:
+      row.myTotal === null || row.myCurrency === null
+        ? null
+        : { totalAmount: row.myTotal, currency: row.myCurrency },
+    isOwner: row.isOwner === true,
+  };
+}
 
 // 모임 행 + 내 행. 남의 내 돈 행은 오지 않는다.
 export const listBudgetItems = cache(
@@ -348,7 +458,10 @@ export async function upsertTripBudget(
   // blocked 는 visibleToUser 를 걸지 않고 그 여행의 모든 행(남의 내 돈 포함)을 본다(설계 §5.3).
   // 남의 숨은 금액도 그 통화가 설정에서 사라지면 읽을 수 없게 되므로 지켜야 하고,
   // 막혔을 때 문구("이미 적은 금액이 있어 통화를 바꿀 수 없어요.")는 누가·얼마·몇 건인지 드러내지 않는다.
-  const result = await db.execute<{ trip_id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ trip_id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH t AS (
       SELECT ${trips.id} AS id, ${trips.userId} = ${userId}::text AS is_owner FROM ${trips}
       WHERE ${trips.id} = ${tripId}::uuid AND ${editableTrips(userId)}
@@ -382,7 +495,8 @@ export async function upsertTripBudget(
       local_currency = EXCLUDED.local_currency,
       planned_rate = EXCLUDED.planned_rate,
       updated_at = now()
-    RETURNING trip_id`);
+    RETURNING trip_id`,
+  );
   if (result.rows.length > 0) return "ok";
   const [trip] = await db
     .select({ id: trips.id })
@@ -407,7 +521,10 @@ export async function setPersonalBudget(
 ): Promise<PersonalBudgetResult> {
   if (!validIds(tripId)) return "missing";
   if (total === null) {
-    const result = await db.execute<{ id: string }>(sql`
+    const result = await executeTripBudgetWrite<{ id: string }>(
+      userId,
+      tripId,
+      sql`
       WITH removed AS (
         DELETE FROM ${tripPersonalBudgets} p
         WHERE p.trip_id = ${tripId}::uuid AND p.user_id = ${userId}::text
@@ -415,10 +532,14 @@ export async function setPersonalBudget(
         RETURNING p.trip_id
       )
       SELECT ${trips.id} AS id FROM ${trips}
-      WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}`);
+      WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}`,
+    );
     return result.rows.length > 0 ? "ok" : "missing";
   }
-  const result = await db.execute<{ trip_id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ trip_id: string }>(
+    userId,
+    tripId,
+    sql`
     INSERT INTO ${tripPersonalBudgets} (trip_id, user_id, total_amount, currency)
     SELECT tb.trip_id, ${userId}::text, ${total}::bigint, tb.currency
     FROM ${tripBudgets} tb
@@ -428,7 +549,9 @@ export async function setPersonalBudget(
       total_amount = EXCLUDED.total_amount,
       currency = EXCLUDED.currency,
       updated_at = now()
-    RETURNING trip_id`);
+    RETURNING trip_id`,
+    "share",
+  );
   if (result.rows.length > 0) return "ok";
   const [settings] = await db
     .select({ tripId: tripBudgets.tripId })
@@ -478,6 +601,30 @@ function actualValues(actual: ActualMoney | null) {
   };
 }
 
+// 구버전이 통화를 바꾸면 쓰기 문이 읽은 뒤에도 DB의 최종 통화 검사가 실패할 수 있다.
+// 트랜잭션을 되돌린 뒤 기존의 통화 불일치와 같은 결과를 돌려준다.
+async function writeBudgetItem(userId: string, tripId: string, statement: SQL) {
+  try {
+    return await executeTripBudgetWrite<{ id: string }>(
+      userId,
+      tripId,
+      statement,
+    );
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : null;
+    if (
+      cause instanceof Error &&
+      "code" in cause &&
+      cause.code === "23514" &&
+      "constraint" in cause &&
+      cause.constraint === "budget_items_trip_currency"
+    ) {
+      return { rows: [] };
+    }
+    throw error;
+  }
+}
+
 // 일정의 한 쪽(side: 모임 / 내 돈) 예상·실제를 모두 쓴다(일정 양식). 둘 다 null 이면 그 쪽 행을 지운다.
 // 일정이 접근 가능한 여행 tripId 의 것이고 그 여행에 예산 설정이 있으며 통화가 맞을 때만 true.
 // 내 돈 쪽은 owner_user_id = userId 행만 넣고 고치고 지운다.
@@ -507,7 +654,10 @@ export async function setScheduleItemAmounts(
   }
   const e = amounts.estimate;
   const a = actualValues(amounts.actual);
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await writeBudgetItem(
+    userId,
+    tripId,
+    sql`
     INSERT INTO ${budgetItems} (trip_id, schedule_item_id, owner_user_id, estimate_amount, estimate_currency,
       actual_amount, actual_currency, actual_paid_on, actual_rate, actual_rate_source)
     SELECT si.trip_id, si.id, ${owner}::text, ${e?.amount ?? null}::bigint, ${e?.currency ?? null}::text,
@@ -525,7 +675,8 @@ export async function setScheduleItemAmounts(
       actual_rate = EXCLUDED.actual_rate,
       actual_rate_source = EXCLUDED.actual_rate_source,
       updated_at = now()
-    RETURNING id`);
+    RETURNING id`,
+  );
   return result.rows.length > 0;
 }
 
@@ -541,13 +692,18 @@ export async function setScheduleItemActual(
   if (!validIds(tripId, scheduleItemId)) return false;
   const owner = ownerFor(userId, side);
   if (actual === null) {
-    await db.execute(sql`
+    // 예상액이 생긴 뒤 실제만 비우는 요청이 행 전체를 지우지 않도록 한다.
+    await executeTripBudgetWrite(
+      userId,
+      tripId,
+      sql`
       WITH target AS (
         SELECT b.id, b.estimate_amount FROM ${budgetItems} b
         WHERE b.schedule_item_id = ${scheduleItemId}::uuid AND b.trip_id = ${tripId}::uuid
           AND b.trip_id IN ${accessibleTripIdsSql(userId)}
           AND ${visibleToUserSql("b", userId)} AND ${sameOwnerSql("b", owner)}
           AND ${rowScheduleWritableSql("b", userId, tripId, owner)}
+        FOR UPDATE OF b
       ),
       removed AS (
         DELETE FROM ${budgetItems}
@@ -560,11 +716,15 @@ export async function setScheduleItemActual(
         WHERE id IN (SELECT id FROM target WHERE estimate_amount IS NOT NULL)
         RETURNING id
       )
-      SELECT id FROM removed UNION ALL SELECT id FROM cleared`);
+      SELECT id FROM removed UNION ALL SELECT id FROM cleared`,
+    );
     return scheduleSideWritable(userId, tripId, scheduleItemId, owner);
   }
   const a = actualValues(actual);
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await writeBudgetItem(
+    userId,
+    tripId,
+    sql`
     INSERT INTO ${budgetItems} (trip_id, schedule_item_id, owner_user_id,
       actual_amount, actual_currency, actual_paid_on, actual_rate, actual_rate_source)
     SELECT si.trip_id, si.id, ${owner}::text,
@@ -580,7 +740,8 @@ export async function setScheduleItemActual(
       actual_rate = EXCLUDED.actual_rate,
       actual_rate_source = EXCLUDED.actual_rate_source,
       updated_at = now()
-    RETURNING id`);
+    RETURNING id`,
+  );
   return result.rows.length > 0;
 }
 
@@ -602,7 +763,10 @@ export async function createExtraItem(
   const owner = ownerFor(userId, side);
   const e = input.estimate;
   const a = actualValues(input.actual);
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await writeBudgetItem(
+    userId,
+    tripId,
+    sql`
     INSERT INTO ${budgetItems} (trip_id, owner_user_id, title, date, estimate_amount, estimate_currency,
       actual_amount, actual_currency, actual_paid_on, actual_rate, actual_rate_source)
     SELECT tb.trip_id, ${owner}::text, ${input.title}::text, ${input.date}::date,
@@ -612,7 +776,8 @@ export async function createExtraItem(
     WHERE tb.trip_id = ${tripId}::uuid AND tb.trip_id IN ${accessibleTripIdsSql(userId)}
       AND ${sideWritable(userId, owner, tripId)}
       AND ${currencyAllowed(e?.currency ?? null)} AND ${currencyAllowed(a.currency)}
-    RETURNING id`);
+    RETURNING id`,
+  );
   return result.rows[0]?.id ?? null;
 }
 
@@ -628,7 +793,10 @@ export async function updateExtraItem(
   if (!validIds(tripId, itemId)) return false;
   const e = input.estimate;
   const a = actualValues(input.actual);
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await writeBudgetItem(
+    userId,
+    tripId,
+    sql`
     UPDATE ${budgetItems} b SET
       title = ${input.title}::text, date = ${input.date}::date,
       estimate_amount = ${e?.amount ?? null}::bigint, estimate_currency = ${e?.currency ?? null}::text,
@@ -641,7 +809,8 @@ export async function updateExtraItem(
       AND ${rowWritableSql("b", userId, tripId)}
       AND tb.trip_id = b.trip_id
       AND ${currencyAllowed(e?.currency ?? null)} AND ${currencyAllowed(a.currency)}
-    RETURNING b.id`);
+    RETURNING b.id`,
+  );
   return result.rows.length > 0;
 }
 

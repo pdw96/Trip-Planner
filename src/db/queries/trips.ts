@@ -1,4 +1,5 @@
 import "server-only";
+import type { Placeholder } from "drizzle-orm";
 import {
   and,
   eq,
@@ -25,7 +26,7 @@ import { detachMembersCtes } from "./trip-records";
 
 // 이 사용자가 보고 고칠 수 있는 여행의 조건: 주인이거나 함께하는 사람(#15). 여행·일정·장소·기준점·예산의 모든 쿼리가 이것을 거친다.
 // trips 를 별칭 없이 FROM 에 둔 쿼리 안에서만 쓴다(하위 쿼리가 바깥 trips.id 를 가리킨다).
-export function accessibleTrips(userId: string): SQL {
+export function accessibleTrips(userId: string | Placeholder | SQL): SQL {
   return or(
     eq(trips.userId, userId),
     exists(
@@ -39,10 +40,83 @@ export function accessibleTrips(userId: string): SQL {
   ) as SQL;
 }
 
+type TripTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function retryTripWrite<T>(run: () => Promise<T>): Promise<T> {
+  // 구버전 쓰기와 직렬화 충돌 또는 교착이 발생하면, 롤백된 DB 작업만 새 스냅숏에서 한 번 재시도한다.
+  // 탈퇴 기록 등 트랜잭션 밖의 작업은 반복하지 않는다.
+  try {
+    return await run();
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : null;
+    if (
+      cause instanceof Error &&
+      "code" in cause &&
+      (cause.code === "40001" || cause.code === "40P01")
+    )
+      return run();
+    throw error;
+  }
+}
+
+// 탈퇴와 참여는 먼저 같은 회원 행을 잠근다. 탈퇴가 여행 목록을 읽은 뒤 새 참여가 끼거나
+// 이미 탈퇴한 사람이 참여하지 못하게 한다. 여행은 원본 먼저, 기록 나중, 각 그룹 안에서는 id 순이다.
+// 모든 잠금 뒤의 읽기·쓰기는 같은 tx에서 별도 문으로 실행해 앞선 커밋을 본다.
+export async function withMembershipChange<T>(
+  userId: string,
+  change: (tx: TripTransaction) => Promise<T>,
+): Promise<T | null> {
+  const run = () =>
+    db.transaction(
+      async (tx) => {
+        await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+        const [account] = await tx
+          .select({ id: user.id })
+          .from(user)
+          .where(eq(user.id, userId))
+          .for("no key update");
+        if (!account) return null;
+        return change(tx);
+      },
+      { isolationLevel: "read committed" },
+    );
+  return retryTripWrite(run);
+}
+
+// 지출 저장·통화 변경·일정 삭제·기록 분리는 같은 여행 행을 먼저 잠근다.
+// 같은 문 안에서 기다리면 대기 전의 스냅숏으로 금액이나 일정을 읽는다. READ COMMITTED에서
+// 잠금 뒤 별도 문으로 실행해야 앞선 커밋이 보인다. 쓰기 문 자체도 역할·소속을 다시 확인한다.
+// NO KEY UPDATE는 다른 쓰기 잠금과 충돌하지만 일반적인 외래 키 참조는 막지 않는다.
+export async function executeTripBudgetWrite<
+  Row extends Record<string, unknown>,
+>(
+  userId: string,
+  tripId: string,
+  statement: SQL,
+  lock: "share" | "no key update" = "no key update",
+) {
+  // 개인 예산 upsert만 SHARE로 병행한다. 같은 키는 ON CONFLICT가 직렬화한다.
+  return retryTripWrite(() =>
+    db.transaction(
+      async (tx) => {
+        await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
+        const [trip] = await tx
+          .select({ id: trips.id })
+          .from(trips)
+          .where(and(eq(trips.id, tripId), accessibleTrips(userId)))
+          .for(lock);
+        if (!trip) return { rows: [] };
+        return tx.execute<Row>(statement);
+      },
+      { isolationLevel: "read committed" },
+    ),
+  );
+}
+
 // 모두의 것(여행 정보·장소·숙소·예산 설정·척추·모임 돈)을 고칠 수 있는 여행: 기록(#103)이 아니고, 주인이거나
 // 고치기인 함께하는 사람(#104). 보기만인 사람은 보기만 하고 내 몫(잔뼈·내 돈·내 예산)만 쓴다.
 // accessibleTrips 와 같은 제약: trips 를 별칭 없이 FROM 에 둔 쿼리에서만 쓴다.
-export function editableTrips(userId: string): SQL {
+export function editableTrips(userId: string | Placeholder): SQL {
   return and(
     isNull(trips.detachedAt),
     or(
@@ -66,7 +140,10 @@ export function editableTrips(userId: string): SQL {
 // editableTrips 와 같은 판단을 여행 id 로(하위 쿼리라 어느 쿼리에서나 쓴다): 이 사용자가 이 여행의 모두의 것을
 // 쓸 수 있는가. 척추 규칙(item-access.ts 의 spineWritableSql)과 모임 돈 규칙(budget.ts)이 쓴다.
 // userId 에 따라 답이 다르다(보기만이면 거짓). tripId 는 isUuid 를 거친 값이다.
-export function tripWriterSql(userId: string, tripId: string): SQL {
+export function tripWriterSql(
+  userId: string | Placeholder,
+  tripId: string | Placeholder,
+): SQL {
   return sql`EXISTS (SELECT 1 FROM trips w WHERE w.id = ${tripId}::uuid AND w.detached_at IS NULL
     AND (w.user_id = ${userId}::text OR EXISTS (SELECT 1 FROM trip_members wm
       WHERE wm.trip_id = w.id AND wm.user_id = ${userId}::text AND wm.role = 'editor')))`;
@@ -91,6 +168,8 @@ const {
   ...tripColumns
 } = getTableColumns(trips);
 
+export { tripColumns };
+
 export type TripRow = Omit<Trip, "inviteTokenHash" | "inviteTokenCreatedAt">;
 
 function isOwnerColumn(userId: string) {
@@ -108,6 +187,15 @@ export type TripListItem = Omit<TripRow, "notes"> & {
   // 기록이면 그 여행의 주인(was_owner)이었던 사람의 이름, 아니면 null.
   recordOwnerName: string | null;
 };
+
+// 목록은 사용자 색인 두 개로 후보를 먼저 좁힌다. 최종 권한 검사는 accessibleTrips가 한다.
+export function listedTrips(userId: string | Placeholder | SQL) {
+  return and(
+    sql`${trips.id} IN (SELECT id FROM trips WHERE user_id=${userId}
+ UNION ALL SELECT trip_id FROM trip_members WHERE user_id=${userId})`,
+    accessibleTrips(userId),
+  );
+}
 
 // 내 여행과 공유받은 여행. 공유받은 여행 카드에 주인 이름을 보인다(이메일은 고르지 않는다).
 export async function listTrips(userId: string): Promise<TripListItem[]> {
@@ -130,7 +218,7 @@ export async function listTrips(userId: string): Promise<TripListItem[]> {
       ),
     )
     .leftJoin(recordOwner, eq(recordOwner.id, tripRecordCompanions.userId))
-    .where(accessibleTrips(userId));
+    .where(listedTrips(userId));
 }
 
 export type TripWithAccess = TripRow & { isOwner: boolean; canEdit: boolean };
@@ -205,7 +293,10 @@ export async function deleteTrip(
   tripId: string,
 ): Promise<boolean> {
   if (!isUuid(tripId)) return false;
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH ${detachMembersCtes(
       tripId,
       sql`trip_members.trip_id IN (SELECT id FROM trips WHERE ${ownedTrips(userId)})`,
@@ -215,6 +306,7 @@ export async function deleteTrip(
       DELETE FROM trips WHERE id = ${tripId}::uuid AND ${ownedTrips(userId)}
       RETURNING id
     )
-    SELECT id FROM gone`);
+    SELECT id FROM gone`,
+  );
   return result.rows.length > 0;
 }

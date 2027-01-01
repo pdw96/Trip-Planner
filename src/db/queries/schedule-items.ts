@@ -10,6 +10,7 @@ import {
   lte,
   not,
   or,
+  type Placeholder,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -24,6 +25,7 @@ import {
 } from "@/db/schema";
 import { EXTRA_TITLE_MAX } from "@/lib/budget-input";
 import { isUuid } from "@/lib/ids";
+import { lazyProxy } from "@/lib/lazy-proxy";
 import type { FetchedRegion } from "@/lib/region-ids";
 import type {
   GooglePlacePick,
@@ -31,20 +33,29 @@ import type {
   ScheduleInput,
 } from "@/lib/schedule-input";
 import type { OrderItem } from "@/lib/schedule-order";
+import { isValidIsoDate } from "@/lib/trip-input";
 import {
   editableItem,
   editableItemSql,
   spineWritableSql,
   visibleItem,
 } from "./item-access";
-import { accessibleTrips, editableTrips, notDomesticTrip } from "./trips";
+import {
+  accessibleTrips,
+  editableTrips,
+  executeTripBudgetWrite,
+  notDomesticTrip,
+} from "./trips";
 
 // 일정 쿼리. 일정 권한(볼 수 있나·고칠 수 있나)은 item-access.ts 두 규칙만 쓴다.
 // 여행 접근은 trips.ts 의 accessibleTrips 조건 하나로만 판단한다(공유 #15 가 그것만 바꾸도록).
 // 소유권 확인은 읽기·쓰기 문 자체의 where 조건으로 한다(확인과 쓰기 사이에 다른 요청이 끼지 않게. neon-http 때부터의 방식, pg 로 바꾼 뒤에도 유지 #146).
 
 // 이 사용자가 접근할 수 있는 여행 tripId 의 일정.
-function inAccessibleTrip(userId: string, tripId: string): SQL {
+function inAccessibleTrip(
+  userId: string | Placeholder,
+  tripId: string | Placeholder,
+): SQL {
   return and(
     eq(scheduleItems.tripId, tripId),
     inArray(
@@ -55,7 +66,11 @@ function inAccessibleTrip(userId: string, tripId: string): SQL {
 }
 
 // 일정 id 와 여행 id 를 함께 묶는다. 내 여행 id 와 남의 일정 id 를 섞어 보내도 걸리지 않는다.
-function itemCondition(userId: string, tripId: string, itemId: string): SQL {
+function itemCondition(
+  userId: string | Placeholder,
+  tripId: string | Placeholder,
+  itemId: string | Placeholder,
+): SQL {
   return and(
     eq(scheduleItems.id, itemId),
     inAccessibleTrip(userId, tripId),
@@ -109,12 +124,23 @@ function validDate(date: string): boolean {
 
 // 한 화면 요청 안에서 지도 칸과 일정 칸이 같은 결과를 나눠 쓰도록 cache 로 감싼다(요청마다 새로 묻는다).
 export const listScheduleItems = cache(
-  async (userId: string, tripId: string): Promise<ScheduleItem[]> => {
+  async (
+    userId: string,
+    tripId: string,
+    date?: string,
+  ): Promise<ScheduleItem[]> => {
     if (!validIds(tripId)) return [];
+    if (date !== undefined && !isValidIsoDate(date)) return [];
     return db
       .select()
       .from(scheduleItems)
-      .where(and(inAccessibleTrip(userId, tripId), visibleItem(userId)))
+      .where(
+        and(
+          inAccessibleTrip(userId, tripId),
+          visibleItem(userId),
+          date === undefined ? undefined : eq(scheduleItems.date, date),
+        ),
+      )
       .orderBy(...itemOrder);
   },
 );
@@ -696,6 +722,20 @@ export async function updateScheduleItem(
 }
 
 // 끝냄은 고칠 수 있는 일정만(editableItem). 기록 여행(#103)의 척추 사본이나 남의 잔뼈는 0행 → false.
+const markDone = lazyProxy(() => {
+  const userId = sql.placeholder("userId");
+  const tripId = sql.placeholder("tripId");
+  const itemId = sql.placeholder("itemId");
+  return db
+    .update(scheduleItems)
+    .set({ done: sql<boolean>`${sql.placeholder("done")}::boolean` })
+    .where(
+      and(itemCondition(userId, tripId, itemId), editableItem(userId, tripId)),
+    )
+    .returning({ id: scheduleItems.id })
+    .prepare("schedule_done_v1");
+});
+
 export async function setScheduleItemDone(
   userId: string,
   tripId: string,
@@ -703,13 +743,7 @@ export async function setScheduleItemDone(
   done: boolean,
 ): Promise<boolean> {
   if (!validIds(tripId, itemId)) return false;
-  const rows = await db
-    .update(scheduleItems)
-    .set({ done })
-    .where(
-      and(itemCondition(userId, tripId, itemId), editableItem(userId, tripId)),
-    )
-    .returning({ id: scheduleItems.id });
+  const rows = await markDone.execute({ userId, tripId, itemId, done });
   return rows.length > 0;
 }
 
@@ -736,9 +770,7 @@ function moneyMoveSource(where: SQL): SQL {
 // - ON DELETE CASCADE 는 RI 트리거(AFTER ROW)로, 모든 CTE 가 끝난 뒤 문 끝에서 돈다. 그 트리거의
 //   `DELETE FROM budget_items WHERE schedule_item_id = $1` 은 명령 카운터를 올린 뒤의 새 스냅숏으로 돌아
 //   moved 가 이미 schedule_item_id 를 NULL 로 바꾼 행을 보므로 걸리지 않는다. 남은 척추의 모임 행만 지운다.
-// - 다른 연결이 이 문 도중에 같은 일정에 내 돈 금액을 넣고 커밋하면(일정 행 KEY SHARE 잠금을 기다린 뒤) 그 행은
-//   moved 의 스냅숏에 없어 옮겨지지 않고 cascade 로 지워진다. 창은 이 문 하나 길이로 좁고, 받아들인다.
-// 이 동작은 마이그레이션 적용 뒤 실제 DB 에서 확인한다(구현 계획 Task 9 Step 4). 어긋나면 moved 를 먼저 따로 실행한다.
+// - 개인 지출 저장과 삭제는 여행 잠금을 공유한다. 먼저 저장된 행은 moved가 보고, 삭제 뒤 저장은 일정을 찾지 못한다.
 // 잔뼈(s.owner 있음)는 모임 행도 옮긴다: 잔뼈에는 모임 돈이 없어야 하지만, 마이그레이션 적용과 새 배포 READY 사이
 // 옛 코드가 붙인 모임 행이 둘째 마이그레이션 전까지 남을 수 있다(#104 §6). cascade 로 지우면 모임 돈이 되돌릴 수 없게 사라진다.
 // 고칠 수 있는 일정만 지운다(s 에 editableItem. 기록 여행(#103)의 척추 사본이나 남의 잔뼈면 s 가 비어 아무것도 안 바뀜).
@@ -748,7 +780,10 @@ export async function deleteScheduleItem(
   itemId: string,
 ): Promise<boolean> {
   if (!validIds(tripId, itemId)) return false;
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH s AS (${moneyMoveSource(and(itemCondition(userId, tripId, itemId), editableItem(userId, tripId)) as SQL)}),
     moved AS (
       UPDATE budget_items
@@ -761,7 +796,8 @@ export async function deleteScheduleItem(
     d AS (
       DELETE FROM schedule_items WHERE id IN (SELECT id FROM s) RETURNING id
     )
-    SELECT id FROM d`);
+    SELECT id FROM d`,
+  );
   return result.rows.length > 0;
 }
 
@@ -821,14 +857,18 @@ export async function createBoneItem(
     copyFromPlaceId === null && place !== null
       ? boneProviderFits(place)
       : undefined;
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ id: string }>(
+    userId,
+    tripId,
+    sql`
     INSERT INTO schedule_items (trip_id, date, time, title, memo, place_id, position, for_user_id,
       place, place_google_id, place_kakao_id, place_lat, place_lng, place_coords_fetched_at)
     SELECT ${trips.id}, ${input.date}::date, ${input.time}::time, ${input.title}::text, ${input.memo}::text,
       NULL::uuid, NULL::integer, ${userId}::text, ${placeValues}
     FROM ${source}
     WHERE ${trips.id} = ${tripId}::uuid AND ${accessibleTrips(userId)}${fits ? sql` AND ${fits}` : sql``}
-    RETURNING id`);
+    RETURNING id`,
+  );
   return result.rows[0]?.id ?? null;
 }
 
@@ -967,7 +1007,10 @@ export async function setScheduleItemPeople(
     editableItem(userId, tripId),
     isNotNull(scheduleItems.forUserId),
   ) as SQL;
-  const result = await db.execute<{ id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH target AS (${moneyMoveSource(target)}),
     wanted AS (
       SELECT DISTINCT w.id AS user_id
@@ -995,7 +1038,8 @@ export async function setScheduleItemPeople(
       ON CONFLICT DO NOTHING
       RETURNING user_id
     )
-    SELECT id FROM target`);
+    SELECT id FROM target`,
+  );
   return result.rows.length > 0;
 }
 
@@ -1012,7 +1056,10 @@ export async function leaveScheduleItem(
     visibleItem(userId),
     isNotNull(scheduleItems.forUserId),
   ) as SQL;
-  const result = await db.execute<{ user_id: string }>(sql`
+  const result = await executeTripBudgetWrite<{ user_id: string }>(
+    userId,
+    tripId,
+    sql`
     WITH target AS (${moneyMoveSource(target)}),
     removed AS (
       DELETE FROM schedule_item_people sip USING target
@@ -1026,6 +1073,7 @@ export async function leaveScheduleItem(
       WHERE b.schedule_item_id = target.id AND b.owner_user_id = removed.user_id
       RETURNING b.id
     )
-    SELECT user_id FROM removed`);
+    SELECT user_id FROM removed`,
+  );
   return result.rows.length > 0;
 }
