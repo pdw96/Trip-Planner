@@ -33,3 +33,21 @@ test("파일 종류·주소 노출·기기 기능", () => {
     "camera=(), microphone=(), geolocation=()",
   );
 });
+
+test("화면 정책은 기본 제약을 유지하며 nonce 없는 인라인 스크립트를 허용하지 않는다", async () => {
+  const { pagePolicy } = await import("./csp.ts");
+  const policy = pagePolicy("fixture");
+  const directives = policy.split("; ");
+  for (const rule of value("Content-Security-Policy").split("; "))
+    assert.ok(directives.includes(rule));
+  assert.ok(
+    directives.includes("script-src 'self' 'nonce-fixture' 'strict-dynamic'"),
+  );
+  assert.doesNotMatch(policy, /unsafe-inline|unsafe-eval/);
+  for (const type of ["connect-src", "img-src"]) {
+    const rule = directives.find((s) => s.startsWith(type));
+    assert.ok(rule.includes("https://*.googleapis.com"));
+    assert.ok(rule.includes("https://*.kakao.com"));
+    assert.ok(!rule.split(" ").includes("*"));
+  }
+});
