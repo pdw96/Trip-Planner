@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useLayoutEffect, useState } from "react";
+import { useActionState, useId, useLayoutEffect, useState } from "react";
 import {
   errorTextClass,
   fieldAreaClass,
@@ -144,7 +144,8 @@ function Field({
   hint?: string;
   children: (props: ControlProps) => React.ReactNode;
 }) {
-  const id = `trip-${name}`;
+  // 이전 화면의 양식이 숨은 채 남아도 각 라벨은 자기 입력만 가리킨다.
+  const id = useId();
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const describedBy =
@@ -183,12 +184,13 @@ function KindChoice({
   value: string | undefined;
   error: string | undefined;
 }) {
-  const errorId = "trip-kind-error";
+  const hintId = useId();
+  const errorId = useId();
   return (
     <fieldset
       className="flex flex-col gap-1.5"
       aria-invalid={Boolean(error)}
-      aria-describedby={`trip-kind-hint${error ? ` ${errorId}` : ""}`}
+      aria-describedby={`${hintId}${error ? ` ${errorId}` : ""}`}
     >
       <legend className="mb-1.5 text-[13px] font-semibold">여행 종류</legend>
       <div className="flex gap-4">
@@ -209,7 +211,7 @@ function KindChoice({
           </label>
         ))}
       </div>
-      <p id="trip-kind-hint" className="text-[13px] text-sub">
+      <p id={hintId} className="text-[13px] text-sub">
         국내 여행은 카카오맵, 해외 여행은 Google 지도로 장소를 찾고 길을
         안내해요.
         <br />

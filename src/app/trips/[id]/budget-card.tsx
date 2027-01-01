@@ -19,11 +19,11 @@ import {
 import type { Side } from "@/lib/budget-wallets";
 import { lineClass } from "@/lib/day-line";
 import { dateLabel, type TripDay } from "@/lib/schedule";
+import { tripDateChoices } from "./budget-controls";
 import {
   type BudgetConfig,
   BudgetSettingsForm,
   ExtraItemForm,
-  tripDateChoices,
 } from "./budget-forms";
 import { BalanceText, BudgetBar, PrivateBadge } from "./budget-meter";
 import type { PanelBudget, PanelExtra, PanelWallet } from "./map-types";

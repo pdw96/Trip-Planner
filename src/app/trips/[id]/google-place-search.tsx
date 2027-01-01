@@ -1,6 +1,6 @@
 "use client";
 
-import { useMapsLibrary } from "@vis.gl/react-google-maps";
+import { APIProvider, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useEffect, useRef } from "react";
 import { guessCategory, type PlaceCategory } from "@/lib/place-input";
 import { PLACE_NOT_FOUND, PLACE_SEARCH_UNAVAILABLE } from "../messages";
@@ -17,6 +17,16 @@ export type GooglePick = {
 };
 
 export function GooglePlaceSearch({
+  apiKey,
+  ...props
+}: React.ComponentProps<typeof Search> & { apiKey: string }) {
+  return (
+    <APIProvider apiKey={apiKey} language="ko">
+      <Search {...props} />
+    </APIProvider>
+  );
+}
+function Search({
   onPick,
   onError,
   ariaLabel = "장소 검색",

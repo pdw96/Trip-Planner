@@ -5,11 +5,17 @@ import { buttonClass } from "@/app/ui/styles";
 import { formatMoney } from "@/lib/budget";
 import { defaultSide, type Side } from "@/lib/budget-wallets";
 import type { TripDay } from "@/lib/schedule";
-import { ExtraItemForm, SIDE_LABELS, tripDateChoices } from "./budget-forms";
+import { SIDE_LABELS, tripDateChoices } from "./budget-controls";
 import { BalanceText, BudgetBar, LockIcon } from "./budget-meter";
 import type { PanelBudget, PanelWallet } from "./map-types";
+import { onDemand } from "./on-demand";
 import { useSelectedDay } from "./selected-day";
 import { isOnBackdrop, lockPageScroll } from "./sheet-dialog";
+
+const ExtraItemForm = onDemand(
+  () => import("./budget-forms").then((m) => m.ExtraItemForm),
+  "지출 양식",
+);
 
 // 화면 아래에 늘 떠 있는 예산 줄과 [+ 지출] 시트(#53 설계 §5.4.2, #88·#97 설계). 휴대폰·데스크톱 모두.
 // 요약을 누르면 예산 시트가 열린다(onOpen). 예산이 없으면 그 자리에 BudgetSetupDock 이 뜬다.
@@ -27,6 +33,7 @@ export function BudgetDock({
   today,
   mineOnly,
   onOpen,
+  onPrepare,
   openerRef,
 }: {
   tripId: string;
@@ -37,6 +44,7 @@ export function BudgetDock({
   // 모두의 것을 고칠 수 없음(떼어 낸 기록 #103, 보기만 #104): 새 지출은 내 돈만, 모임 예산을 정하라는 문구 없음.
   mineOnly: boolean;
   onOpen: () => void;
+  onPrepare: () => void;
   // 요약 버튼. 예산 시트를 닫았는데 연 버튼이 사라졌을 때(예산을 처음 정함) 초점을 여기로 돌린다.
   openerRef?: React.Ref<HTMLButtonElement>;
 }) {
@@ -86,6 +94,9 @@ export function BudgetDock({
             ref={openerRef}
             type="button"
             aria-haspopup="dialog"
+            onFocus={onPrepare}
+            onPointerEnter={onPrepare}
+            onPointerDown={onPrepare}
             onClick={onOpen}
             className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md text-left"
           >
@@ -112,6 +123,9 @@ export function BudgetDock({
           </button>
           <button
             type="button"
+            onFocus={ExtraItemForm.preload}
+            onPointerEnter={ExtraItemForm.preload}
+            onPointerDown={ExtraItemForm.preload}
             onClick={openSheet}
             className={buttonClass("primary", "small")}
           >
@@ -271,12 +285,21 @@ function WalletLine({
 }
 
 // 예산이 없는 여행의 아래 줄(#97). 누르면 설정 양식이 열린 예산 시트.
-export function BudgetSetupDock({ onOpen }: { onOpen: () => void }) {
+export function BudgetSetupDock({
+  onOpen,
+  onPrepare,
+}: {
+  onOpen: () => void;
+  onPrepare: () => void;
+}) {
   return (
     <div className={dockClass}>
       <button
         type="button"
         aria-haspopup="dialog"
+        onFocus={onPrepare}
+        onPointerEnter={onPrepare}
+        onPointerDown={onPrepare}
         onClick={onOpen}
         className="flex w-full flex-col gap-0.5 rounded-md text-left"
       >

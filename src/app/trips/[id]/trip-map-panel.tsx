@@ -1,6 +1,5 @@
 "use client";
 
-import { APIProvider } from "@vis.gl/react-google-maps";
 import {
   useEffect,
   useId,
@@ -31,7 +30,6 @@ import { SAVE_FAILED } from "../messages";
 import { setTripBaseAction } from "../place-actions";
 import { DayLegs, type LegRow } from "./day-legs";
 import { useDayRoute } from "./day-route-store";
-import { KakaoMapCanvas } from "./kakao-map-canvas";
 import type { MapLine, MapPin } from "./map-pin";
 import {
   CATEGORY_ICONS,
@@ -40,11 +38,20 @@ import {
   type PanelDay,
   type PanelPlace,
 } from "./map-types";
+import { onDemand } from "./on-demand";
 import { PlaceAddForm } from "./place-add-form";
 import { usePlaceProvider } from "./place-provider";
 import { PlaceRow } from "./place-row";
 import { useSelectedDay } from "./selected-day";
-import { TripMapCanvas } from "./trip-map-canvas";
+
+const KakaoMapCanvas = onDemand(
+  () => import("./kakao-map-canvas").then((m) => m.KakaoMapCanvas),
+  "지도",
+);
+const TripMapCanvas = onDemand(
+  () => import("./trip-map-canvas").then((m) => m.TripMapCanvas),
+  "지도",
+);
 
 // 여행 화면의 지도 칸과 "가 볼 곳"(§5.1). 고른 날([전체] + N일차, 날짜 줄이 정함 ./selected-day), 기준점, 구간 목록, 장소 목록을 묶는다.
 // 데이터는 map-section(서버)이 준비한다. 구간 이동 정보는 N일차 탭을 열 때만 페이지 저장소(./day-route-store)로 묻고
@@ -83,16 +90,7 @@ export function TripMapPanel(props: Props) {
     kakaoSearch,
     googleKey: props.maps !== null,
   });
-  const body = (
-    <PanelBody {...props} provider={provider} searchable={searchable} />
-  );
-  // 국내 여행(카카오)은 Google 지도 스크립트를 불러오지 않는다(map-section 도 maps 를 null 로 넘긴다).
-  if (provider === "kakao" || !props.maps) return body;
-  return (
-    <APIProvider apiKey={props.maps.browserKey} language="ko">
-      {body}
-    </APIProvider>
-  );
+  return <PanelBody {...props} provider={provider} searchable={searchable} />;
 }
 
 function PanelBody({
@@ -356,6 +354,7 @@ function PanelBody({
             className="flex scroll-mt-24 scroll-mb-24 flex-col gap-2"
           >
             <TripMapCanvas
+              apiKey={maps.browserKey}
               mapId={maps.mapId}
               pins={view.pins}
               lines={view.lines}

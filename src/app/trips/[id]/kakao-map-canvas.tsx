@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { lineHex } from "@/lib/day-line";
 import {
+  appendKakaoSdkScript,
   KAKAO_DEFAULT_LEVEL,
   KAKAO_FIT_PADDING,
   KAKAO_SINGLE_PIN_LEVEL,
-  kakaoSdkUrl,
 } from "@/lib/kakao-map";
 import { decodePolyline } from "@/lib/polyline";
 import {
@@ -93,15 +93,9 @@ function loadKakaoMaps(appKey: string): Promise<KakaoMapsApi> {
       ready();
       return;
     }
-    const script = document.createElement("script");
-    script.src = kakaoSdkUrl(appKey);
-    script.async = true;
-    script.onload = ready;
-    script.onerror = () => {
-      script.remove();
+    appendKakaoSdkScript(document, appKey, ready, () => {
       reject(new Error("kakao maps sdk"));
-    };
-    document.head.appendChild(script);
+    });
   }).catch((error: unknown) => {
     sdkPromise = null;
     throw error;

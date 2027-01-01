@@ -1,8 +1,17 @@
 "use client";
 
-import { GooglePlaceSearch } from "./google-place-search";
-import { KakaoPlaceSearch } from "./kakao-place-search";
+import { onDemand } from "./on-demand";
+
 import { usePlaceProvider } from "./place-provider";
+
+const GooglePlaceSearch = onDemand(
+  () => import("./google-place-search").then((m) => m.GooglePlaceSearch),
+  "장소 검색",
+);
+const KakaoPlaceSearch = onDemand(
+  () => import("./kakao-place-search").then((m) => m.KakaoPlaceSearch),
+  "장소 검색",
+);
 
 // 장소 검색칸 하나(#287). 이 여행의 공급자(./place-provider)로 Google 검색칸과 카카오 검색칸 중 하나를 그린다.
 // 국내 여행(카카오)에서는 Google 검색칸을 그리지 않으므로 Google 스크립트·요청이 나가지 않는다.
@@ -34,7 +43,7 @@ export function PlaceSearch({
   onError: (message: string) => void;
   ariaLabel?: string;
 }) {
-  const { provider, tripId } = usePlaceProvider();
+  const { provider, tripId, googleKey } = usePlaceProvider();
   if (provider === "kakao") {
     return (
       <KakaoPlaceSearch
@@ -44,8 +53,10 @@ export function PlaceSearch({
       />
     );
   }
+  if (!googleKey) return null;
   return (
     <GooglePlaceSearch
+      apiKey={googleKey}
       ariaLabel={ariaLabel}
       onError={onError}
       onPick={(pick) => onPick({ source: "google", ...pick })}

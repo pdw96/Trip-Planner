@@ -30,7 +30,7 @@ import type {
 import { FormAlert } from "../form-alert";
 import { FormBaseFields } from "../form-base-fields";
 import { PEOPLE_INVALID } from "../messages";
-import { SideSwitch } from "./budget-forms";
+import { SideSwitch } from "./budget-controls";
 import { PrivateBadge } from "./budget-meter";
 import { CATEGORY_ICONS, type PlaceOption } from "./map-types";
 import {

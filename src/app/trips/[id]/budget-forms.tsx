@@ -31,16 +31,16 @@ import {
 import { type BudgetMode, isBudgetMode, type Side } from "@/lib/budget-wallets";
 import { failureText, keepOnFailure } from "../action-failure";
 import {
-  type BudgetSettingsFormState,
   createExtraItemAction,
   deleteExtraItemAction,
   type ExtraItemFormState,
-  saveBudgetSettingsAction,
   updateExtraItemAction,
 } from "../budget-actions";
 import { FormAlert } from "../form-alert";
 import { ADD_FAILED, DELETE_FAILED } from "../messages";
-import { LockIcon, PrivateBadge } from "./budget-meter";
+import type { BudgetSettingsFormState } from "../save-service";
+import { type DateChoice, FieldError, SideSwitch } from "./budget-controls";
+import { PrivateBadge } from "./budget-meter";
 import type { PanelBudget, PanelExtra } from "./map-types";
 import {
   ActualMoneyFields,
@@ -51,6 +51,7 @@ import {
   MoneyField,
   rateUnitLabel,
 } from "./money-fields";
+import { useSavedView } from "./saved-view";
 
 // 예산 카드의 양식(#14): 예산 설정, 일정 밖 항목 넣기·고치기. 검증은 서버에서 하고 오류와 입력값을 돌려받는다.
 
@@ -83,15 +84,6 @@ function closingOnSave<S extends { savedAt: number | null }>(
   };
 }
 
-function FieldError({ id, message }: { id: string; message?: string }) {
-  if (!message) return null;
-  return (
-    <p id={id} className={errorTextClass}>
-      {message}
-    </p>
-  );
-}
-
 export const MODE_LABELS: Record<BudgetMode, string> = {
   shared: "모임 통장",
   personal: "각자",
@@ -103,11 +95,6 @@ const MODE_HINTS: Record<BudgetMode, string> = {
     "모임 예산을 함께 봐요. 함께 가면 내 돈으로 쓴 것도 따로 적을 수 있어요.",
   personal: "예산과 지출을 사람마다 따로 적어요. 내 것은 나만 봐요.",
   both: "모임 예산과 내 예산을 함께 써요. 지출마다 누구 돈인지 골라요.",
-};
-
-export const SIDE_LABELS: Record<Side, string> = {
-  shared: "모임",
-  mine: "내 돈",
 };
 
 export type BudgetConfig = NonNullable<PanelBudget>["config"];
@@ -170,12 +157,20 @@ export function BudgetSettingsForm({
   mineOnly?: boolean;
   onClose: () => void;
 }) {
+  const { save } = useSavedView();
   const [state, formAction, pending] = useActionState<
     BudgetSettingsFormState,
     FormData
   >(
     closingOnSave(
-      keepOnFailure(saveBudgetSettingsAction.bind(null, tripId)),
+      keepOnFailure(async (prev: BudgetSettingsFormState, form: FormData) => {
+        const { patch, ...result } = await save(tripId, {
+          kind: "settings",
+          form,
+        });
+        if (!result.savedAt) result.savedAt = prev.savedAt;
+        return result;
+      }),
       onClose,
     ),
     {
@@ -510,18 +505,6 @@ function MineOnlyFields({ state }: { state: BudgetSettingsFormState }) {
   );
 }
 
-export type DateChoice = { value: string; label: string };
-
-// 일정 밖 지출의 날짜 고르기: "여행 전체" + 여행의 날들. 예산 카드와 아래 예산 줄 시트가 같이 쓴다.
-export function tripDateChoices(
-  days: { date: string; label: string }[],
-): DateChoice[] {
-  return [
-    { value: "", label: "여행 전체" },
-    ...days.map((d) => ({ value: d.date, label: d.label })),
-  ];
-}
-
 function extraFields(
   item: PanelExtra | null,
   currencies: BudgetCurrencies,
@@ -733,55 +716,5 @@ function ExtraFields({
         errors={errors}
       />
     </>
-  );
-}
-
-// 누구 돈 고르기 [모임] [내 돈](#89). 라디오 그룹이라 화살표 키로 움직인다.
-// value·onChange 를 주면 제어한다(일정 양식: 어느 쪽 칸을 보일지 고르기만 하고 값은 서버가 읽지 않음).
-export function SideSwitch({
-  name,
-  sides,
-  defaultValue,
-  value,
-  onChange,
-  error,
-}: {
-  name: string;
-  sides: Side[];
-  defaultValue?: Side;
-  value?: Side;
-  onChange?: (side: Side) => void;
-  error?: string;
-}) {
-  const id = useId();
-  const controlled = value !== undefined;
-  return (
-    <fieldset
-      className="flex flex-col gap-1"
-      aria-describedby={error ? `${id}-error` : undefined}
-    >
-      <legend className="mb-1 text-sm font-medium">누구 돈</legend>
-      <div className="inline-flex self-start rounded-[10px] border border-field-line bg-field p-0.5">
-        {sides.map((side) => (
-          <label
-            key={side}
-            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-[8px] px-3 text-[13px] font-semibold text-sub transition-colors has-checked:bg-foreground has-checked:text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground"
-          >
-            <input
-              type="radio"
-              name={name}
-              value={side}
-              {...(controlled
-                ? { checked: side === value, onChange: () => onChange?.(side) }
-                : { defaultChecked: side === defaultValue })}
-              className="sr-only"
-            />
-            {SIDE_LABELS[side]}
-            {side === "mine" && <LockIcon />}
-          </label>
-        ))}
-      </div>
-      <FieldError id={`${id}-error`} message={error} />
-    </fieldset>
   );
 }

@@ -10,6 +10,7 @@ export function BackLink() {
   const router = useRouter();
   return (
     <Link
+      prefetch={false}
       href="/"
       className="text-sm text-sub hover:underline"
       onClick={(event) => {

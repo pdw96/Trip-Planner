@@ -155,7 +155,7 @@ export async function loadDayRoute(
     [placeRows, baseRows, itemRows] = await Promise.all([
       listPlaces(userId, trip.id),
       listTripBases(userId, trip.id),
-      listScheduleItems(userId, trip.id),
+      listScheduleItems(userId, trip.id, date),
     ]);
   } catch {
     return { ok: false };
